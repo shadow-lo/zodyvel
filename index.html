@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0a0b0e">
 <meta property="og:title" content="Zodyvel">
 <meta property="og:description" content="A dynamic island for Windows 11 that keeps your AI agents, music and day one glance away.">
-<meta property="og:image" content="assets/logo.svg">
-<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<meta property="og:image" content="https://shadow-lo.github.io/zodyvel/assets/logo.svg">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiIHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZiIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNhM2Q0YSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE1MTYxZCIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJlIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYjlmM2ZmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNWFkOGZmIi8+PC9saW5lYXJHcmFkaWVudD48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIuNSIgY3k9Ii41NSIgcj0iLjYiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzVhZDhmZiIgc3RvcC1vcGFjaXR5PSIuMzUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM1YWQ4ZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHJ4PSIyMzAiIGZpbGw9IiMwYzBkMTIiLz48cmVjdCB4PSIxMjAiIHk9IjE5MCIgd2lkdGg9Ijc4NCIgaGVpZ2h0PSI2NDQiIHJ4PSIxNzAiIGZpbGw9InVybCgjZikiLz48cmVjdCB4PSIxMjQiIHk9IjE5NCIgd2lkdGg9Ijc3NiIgaGVpZ2h0PSI2MzYiIHJ4PSIxNjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLW9wYWNpdHk9Ii4yMiIgc3Ryb2tlLXdpZHRoPSI4Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSIjMDQwNTA3Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSJ1cmwoI2cpIi8+PHJlY3QgeD0iMzUyIiB5PSI0MDAiIHdpZHRoPSIxMDQiIGhlaWdodD0iMjI0IiByeD0iNTIiIGZpbGw9InVybCgjZSkiLz48cmVjdCB4PSI1NjgiIHk9IjQwMCIgd2lkdGg9IjEwNCIgaGVpZ2h0PSIyMjQiIHJ4PSI1MiIgZmlsbD0idXJsKCNlKSIvPjxwYXRoIGQ9Ik0yMDAgMzAwIEw0MzAgMzAwIEwyOTAgNDcwIEwyMDAgNDcwIFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii4wNSIvPjwvc3ZnPg==" type="image/svg+xml">
 <style>
   :root {
     color-scheme: dark;
@@ -193,11 +193,11 @@
   .swatches i { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--a), var(--b)); }
 
   /* final */
-  .final { margin: 110px auto 0; text-align: center; padding: 60px 24px; border-radius: 28px; border: 1px solid var(--rim-2);
+  .final { overflow: hidden; margin: 110px auto 0; text-align: center; padding: 60px 24px; border-radius: 28px; border: 1px solid var(--rim-2);
     background: radial-gradient(500px 220px at 50% 0%, rgb(139 124 255 / .18), transparent 70%), var(--bg-2); }
   .final img { width: 72px; height: 72px; margin: 0 auto 18px; }
   .final p { color: var(--text-2); max-width: 560px; margin: 0 auto 26px; font-size: 17px; }
-  .req { margin-top: 18px; font-size: 13.5px; color: var(--text-3); }
+  .req { margin: 18px auto 0; max-width: 620px; font-size: 13.5px; line-height: 1.5; color: var(--text-3); overflow-wrap: anywhere; }
 
   footer { margin-top: 80px; border-top: 1px solid var(--rim); padding: 28px 0 40px; color: var(--text-3); font-size: 14px; }
   footer .wrap { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
@@ -232,7 +232,7 @@
 
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="30" height="30">Zodyvel</a>
+    <a class="brand" href="#top"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiIHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZiIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNhM2Q0YSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE1MTYxZCIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJlIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYjlmM2ZmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNWFkOGZmIi8+PC9saW5lYXJHcmFkaWVudD48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIuNSIgY3k9Ii41NSIgcj0iLjYiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzVhZDhmZiIgc3RvcC1vcGFjaXR5PSIuMzUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM1YWQ4ZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHJ4PSIyMzAiIGZpbGw9IiMwYzBkMTIiLz48cmVjdCB4PSIxMjAiIHk9IjE5MCIgd2lkdGg9Ijc4NCIgaGVpZ2h0PSI2NDQiIHJ4PSIxNzAiIGZpbGw9InVybCgjZikiLz48cmVjdCB4PSIxMjQiIHk9IjE5NCIgd2lkdGg9Ijc3NiIgaGVpZ2h0PSI2MzYiIHJ4PSIxNjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLW9wYWNpdHk9Ii4yMiIgc3Ryb2tlLXdpZHRoPSI4Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSIjMDQwNTA3Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSJ1cmwoI2cpIi8+PHJlY3QgeD0iMzUyIiB5PSI0MDAiIHdpZHRoPSIxMDQiIGhlaWdodD0iMjI0IiByeD0iNTIiIGZpbGw9InVybCgjZSkiLz48cmVjdCB4PSI1NjgiIHk9IjQwMCIgd2lkdGg9IjEwNCIgaGVpZ2h0PSIyMjQiIHJ4PSI1MiIgZmlsbD0idXJsKCNlKSIvPjxwYXRoIGQ9Ik0yMDAgMzAwIEw0MzAgMzAwIEwyOTAgNDcwIEwyMDAgNDcwIFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii4wNSIvPjwvc3ZnPg==" alt="" width="30" height="30">Zodyvel</a>
     <nav aria-label="Sections">
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
@@ -481,7 +481,7 @@
 
 <div class="wrap">
   <div class="final" id="download">
-    <img src="assets/logo.svg" alt="" width="72" height="72">
+    <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiIHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZiIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNhM2Q0YSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE1MTYxZCIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJlIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYjlmM2ZmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNWFkOGZmIi8+PC9saW5lYXJHcmFkaWVudD48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIuNSIgY3k9Ii41NSIgcj0iLjYiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzVhZDhmZiIgc3RvcC1vcGFjaXR5PSIuMzUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM1YWQ4ZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHJ4PSIyMzAiIGZpbGw9IiMwYzBkMTIiLz48cmVjdCB4PSIxMjAiIHk9IjE5MCIgd2lkdGg9Ijc4NCIgaGVpZ2h0PSI2NDQiIHJ4PSIxNzAiIGZpbGw9InVybCgjZikiLz48cmVjdCB4PSIxMjQiIHk9IjE5NCIgd2lkdGg9Ijc3NiIgaGVpZ2h0PSI2MzYiIHJ4PSIxNjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLW9wYWNpdHk9Ii4yMiIgc3Ryb2tlLXdpZHRoPSI4Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSIjMDQwNTA3Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSJ1cmwoI2cpIi8+PHJlY3QgeD0iMzUyIiB5PSI0MDAiIHdpZHRoPSIxMDQiIGhlaWdodD0iMjI0IiByeD0iNTIiIGZpbGw9InVybCgjZSkiLz48cmVjdCB4PSI1NjgiIHk9IjQwMCIgd2lkdGg9IjEwNCIgaGVpZ2h0PSIyMjQiIHJ4PSI1MiIgZmlsbD0idXJsKCNlKSIvPjxwYXRoIGQ9Ik0yMDAgMzAwIEw0MzAgMzAwIEwyOTAgNDcwIEwyMDAgNDcwIFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii4wNSIvPjwvc3ZnPg==" alt="" width="72" height="72">
     <h2>Meet Zody.</h2>
     <p>Free, light and self-updating. Install once, connect your agents, and stop alt-tabbing to approve.</p>
     <div class="cta">
@@ -495,7 +495,7 @@
 
 <footer>
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="24" height="24">Zodyvel</a>
+    <a class="brand" href="#top"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiIHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZiIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNhM2Q0YSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE1MTYxZCIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJlIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYjlmM2ZmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNWFkOGZmIi8+PC9saW5lYXJHcmFkaWVudD48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIuNSIgY3k9Ii41NSIgcj0iLjYiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzVhZDhmZiIgc3RvcC1vcGFjaXR5PSIuMzUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM1YWQ4ZmYiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHJ4PSIyMzAiIGZpbGw9IiMwYzBkMTIiLz48cmVjdCB4PSIxMjAiIHk9IjE5MCIgd2lkdGg9Ijc4NCIgaGVpZ2h0PSI2NDQiIHJ4PSIxNzAiIGZpbGw9InVybCgjZikiLz48cmVjdCB4PSIxMjQiIHk9IjE5NCIgd2lkdGg9Ijc3NiIgaGVpZ2h0PSI2MzYiIHJ4PSIxNjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLW9wYWNpdHk9Ii4yMiIgc3Ryb2tlLXdpZHRoPSI4Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSIjMDQwNTA3Ii8+PHJlY3QgeD0iMTgwIiB5PSIyNTAiIHdpZHRoPSI2NjQiIGhlaWdodD0iNTI0IiByeD0iMTE1IiBmaWxsPSJ1cmwoI2cpIi8+PHJlY3QgeD0iMzUyIiB5PSI0MDAiIHdpZHRoPSIxMDQiIGhlaWdodD0iMjI0IiByeD0iNTIiIGZpbGw9InVybCgjZSkiLz48cmVjdCB4PSI1NjgiIHk9IjQwMCIgd2lkdGg9IjEwNCIgaGVpZ2h0PSIyMjQiIHJ4PSI1MiIgZmlsbD0idXJsKCNlKSIvPjxwYXRoIGQ9Ik0yMDAgMzAwIEw0MzAgMzAwIEwyOTAgNDcwIEwyMDAgNDcwIFoiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii4wNSIvPjwvc3ZnPg==" alt="" width="24" height="24">Zodyvel</a>
     <nav aria-label="Footer">
       <a href="https://github.com/shadow-lo/zodyvel-releases/releases">Release notes</a>
       <a href="https://github.com/shadow-lo/zodyvel-releases/releases/latest">Download</a>
