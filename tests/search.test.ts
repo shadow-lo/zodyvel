@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildIndex, fold, rowsOf, search } from '../src/lib/search';
-import { THEMES } from '../src/lib/theme';
+import { LAYOUTS, THEMES } from '../src/lib/theme';
 import { GROUPS, PAGES, SOURCES } from '../src/settings/pages';
 
 const page = (file: string) => readFileSync(new URL(`../src/settings/pages/${file}.svelte`, import.meta.url), 'utf8');
 const sources = Object.fromEntries(PAGES.map(p => [p.id, page(SOURCES[p.id])]));
-const themes = THEMES.map(t => ({ page: 'gorunum', group: 'Tema', title: t.name, hint: t.note }));
+const themes = [
+  ...LAYOUTS.map(l => ({ page: 'gorunum', group: 'Tema', title: l.name, hint: l.note })),
+  ...THEMES.map(t => ({ page: 'gorunum', group: 'Renk tonu', title: t.name, hint: t.note })),
+];
 const index = buildIndex(PAGES, sources, themes);
 
 describe('arama: Türkçe katlama', () => {
@@ -88,9 +91,12 @@ describe('arama sıralaması', () => {
     expect(search(index, 'a').length).toBeLessThanOrEqual(8);
   });
 
-  it('tema adı ve açıklaması Görünüm sayfasına götürür', () => {
+  it('renk tonu ve tema adı Görünüm sayfasına götürür', () => {
     const hit = search(index, 'okyanus')[0];
     expect(hit?.page).toBe('gorunum');
-    expect(hit?.group).toBe('Tema');
+    expect(hit?.group).toBe('Renk tonu');
+    const cockpit = search(index, 'kokpit')[0];
+    expect(cockpit?.page).toBe('gorunum');
+    expect(cockpit?.group).toBe('Tema');
   });
 });

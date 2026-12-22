@@ -94,7 +94,10 @@ fn audit_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
 fn kaydet(app: &AppHandle, seviye: spec::Erisim, istek: &str, eylem: &str, ozet: &str, onay: &str, onay_ms: u64, sonuc: &str) {
     let Some(dir) = audit_dir(app) else { return };
     // Yazılan metin ve mail gövdesi parola içerebilir: kayda yalnız eylemin adı gider, içerik yazılmaz.
-    let ozet = if matches!(eylem, "window.type" | "mail.draft") { "içerik kayda yazılmaz" } else { ozet };
+    // Z6: yapılacaklar diskte şifreli; metni ne istek ne özet olarak düz kayda girer.
+    let todo = eylem.starts_with("today.todo_");
+    let ozet = if todo || matches!(eylem, "window.type" | "mail.draft") { "içerik kayda yazılmaz" } else { ozet };
+    let istek = if todo && !istek.is_empty() { "içerik kayda yazılmaz" } else { istek };
     let (y, mo, d, h, mi, s, _) = crate::win::local_time();
     let kayit = audit::Kayit {
         t: now_ms(),
@@ -165,11 +168,22 @@ pub fn audit_clear(app: AppHandle) -> usize {
     audit_dir(&app).map(|d| audit::temizle(&d)).unwrap_or(0)
 }
 
+/// Onay kartı gerekir mi: Confirm her zaman; tek istisna, kullanıcının Ayarlar'dan "Uygulama açarken onay iste"yi kapattığı
+/// `app.open`. Dış içerik yüzünden zorunlu kart (`zorunlu`) bu ayarla da kalkmaz.
+pub(crate) fn kart_gerekir_mi(action: &Action, zorunlu: bool, kartsiz_app_open: bool) -> bool {
+    zorunlu || (action.risk == Risk::Confirm && !(action.name == "app.open" && kartsiz_app_open))
+}
+
 /// Ortak yol: onay gerekiyorsa sıraya, değilse çalıştır. Hem arayüz/sohbet isteği hem araç çağrısı buradan geçer.
 async fn dispatch(app: &AppHandle, action: &'static Action, args: Map<String, Value>, source: &str, istek: &str, zorunlu_kart: bool) -> Result<Outcome, String> {
     let seviye = access::erisim_seviyesi(app);
     let call = spec::plan(action, args.clone())?;
-    if zorunlu_kart || action.risk == Risk::Confirm {
+    // Engelli uygulama (kabuk, terminal…) iki modda da karta bile girmeden reddedilir.
+    if action.name == "app.open" && let Some(ad) = args.get("name").and_then(Value::as_str) && ops::acma_yasak(ad) {
+        return Err(format!("\"{ad}\" Zody tarafından açılmaz (kabuk ve sistem araçları)."));
+    }
+    let kartsiz_app_open = action.name == "app.open" && settings::current(app).brain.app_open_no_confirm;
+    if kart_gerekir_mi(action, zorunlu_kart, kartsiz_app_open) {
         let request = app.state::<Center>().lock().push(action, args, source, istek, now_ms());
         publish(app);
         sure_bekcisi(app);
@@ -189,7 +203,15 @@ pub async fn actions_request(app: AppHandle, action: String, args: Option<Value>
     let action = spec::find(&action).ok_or("Bilinmeyen eylem.")?;
     let args = spec::validate(action, &args.unwrap_or(Value::Null))?;
     let source = source.unwrap_or_else(|| "zody".into());
-    dispatch(&app, action, args, &source, &source, false).await
+    let zorunlu = ses_karti(&source, action);
+    dispatch(&app, action, args, &source, &source, zorunlu).await
+}
+
+/// Sesle gelen istek (SES_PLANI §6 kural 5): ses onay vermez ve ek yetki sağlamaz. Yalnız okuma eylemleri doğrudan
+/// çalışır; Güvenli (müzik, zamanlayıcı…) dahil her değişiklik kart ister. Ayarlardaki "kartsız uygulama aç" da
+/// sese uygulanmaz.
+pub(crate) fn ses_karti(source: &str, action: &Action) -> bool {
+    source == "voice" && action.risk != Risk::Read
 }
 
 /// Zody'nin araç çağrısı (araç sunucusundan). `rules::hazirla` kapısından geçmiş olmalıdır; burada seviye
@@ -198,12 +220,17 @@ pub async fn arac_calistir(app: &AppHandle, tur: &rules::Tur, action: &'static A
     if !rules::izinli(access::erisim_seviyesi(app), action) {
         return Err(rules::Red::Izinsiz.ileti());
     }
-    dispatch(app, action, args, "zody", &tur.istek, rules::kart_gerekir(action, tur.dis_icerik)).await
+    let kaynak = if tur.ses { "voice" } else { "zody" };
+    dispatch(app, action, args, kaynak, &tur.istek, rules::kart_gerekir(action, tur.dis_icerik || tur.ses)).await
 }
 
 /// Bekleyen isteğe kullanıcının kararı. Yalnız arayüzün onay kartı çağırır; Zody ve ses çağırmaz.
 #[tauri::command]
-pub async fn actions_decide(app: AppHandle, id: u64, allow: bool) -> Result<Outcome, String> {
+pub async fn actions_decide(app: AppHandle, window: tauri::WebviewWindow, id: u64, allow: bool) -> Result<Outcome, String> {
+    // Onay yalnız adadaki karttan verilir (derin analiz 3-#12): başka pencere onay kapısını atlayamaz.
+    if window.label() != crate::island::LABEL {
+        return Err("Bu pencereden kullanılamaz.".into());
+    }
     let pending = app.state::<Center>().lock().take(id, now_ms());
     publish(&app);
     let pending = pending.ok_or("Bu istek artık geçerli değil.")?;
@@ -233,6 +260,11 @@ fn flag(args: &Map<String, Value>, name: &str) -> Option<bool> {
 
 fn json<T: Serialize>(value: T) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
+}
+
+/// Engelleyici işi Tauri'nin bloklayan havuzunda çalıştırır (async iş parçacıkları tıkanmasın).
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| "İş yarıda kaldı.".to_owned())?
 }
 
 /// Denetlenmiş çağrıyı arkasındaki komutla çalıştırır; komutun kendi denetimleri (özellik kapalı vb.)
@@ -274,13 +306,18 @@ async fn run(app: &AppHandle, call: Call) -> Result<Value, String> {
         "agents_note" => json(agents::agents_note(app.clone(), agents(), text(&a, "session"), text(&a, "text"), flag(&a, "now").unwrap_or(false))?),
         "agents_note_remove" => json(agents::agents_note_remove(agents(), text(&a, "session"), int(&a, "id").unwrap_or(0))?),
         "agents_task" => json(agents::agents_task(app.clone(), agents(), text(&a, "session"), text(&a, "text"))?),
+        "agents_limit_resume" => json(agents::agents_limit_resume(agents(), text(&a, "session"))?),
+        "agents_limit_dismiss" => {
+            agents::agents_limit_dismiss(agents(), text(&a, "session"));
+            Ok(Value::Null)
+        }
         "sources_snapshot" => json(sources::sources_snapshot()),
         "source_action" => json(sources::source_action(text(&a, "id"), text(&a, "itemId"), text(&a, "action")).await?),
         "source_preview" => json(sources::source_preview(text(&a, "id"), text(&a, "itemId")).await?),
         "source_refresh" => json(sources::source_refresh(app.clone(), text(&a, "id")).await?),
         "get_settings" => json(settings::get_settings(app.state())),
         "open_settings" => {
-            settings::open_settings(app.clone()).await;
+            settings::open_settings(app.clone(), None).await;
             Ok(Value::Null)
         }
         "open_data_folder" => json(settings::open_data_folder(app.clone())?),
@@ -290,10 +327,20 @@ async fn run(app: &AppHandle, call: Call) -> Result<Value, String> {
         "web_open" => json(ops::web_open(text(&a, "url"))?),
         "web_search" => json(ops::web_search(text(&a, "query"), a.get("engine").and_then(Value::as_str).map(str::to_owned))?),
         "claude_chat" => json(ops::claude_chat(text(&a, "text"))?),
-        "app_open" => json(ops::app_open(text(&a, "name"))?),
+        // Başlat menüsü taraması + PowerShell (~1 sn) ve dosya kopyalama engelleyicidir: async iş parçacığı yerine bloklayan havuzda (1-P1-02, 3-#11).
+        "app_open" => {
+            let name = text(&a, "name");
+            json(blocking(move || ops::app_open(name)).await?)
+        }
         "app_close" => json(ops::app_close(text(&a, "name"))?),
-        "files_copy" => json(ops::files_copy(app.clone(), text(&a, "source"), text(&a, "targetDir"))?),
-        "files_move" => json(ops::files_move(app.clone(), text(&a, "source"), text(&a, "targetDir"))?),
+        "files_copy" => {
+            let (app, source, target) = (app.clone(), text(&a, "source"), text(&a, "targetDir"));
+            json(blocking(move || ops::files_copy(app, source, target)).await?)
+        }
+        "files_move" => {
+            let (app, source, target) = (app.clone(), text(&a, "source"), text(&a, "targetDir"));
+            json(blocking(move || ops::files_move(app, source, target)).await?)
+        }
         "window_type" => json(ops::window_type(text(&a, "text"))?),
         "mail_draft" => json(ops::mail_draft(a.get("to").and_then(Value::as_str).map(str::to_owned), text(&a, "subject"), text(&a, "body"))?),
         _ => Err("Bu eylem Zody'ye kapalı.".into()),
@@ -303,6 +350,23 @@ async fn run(app: &AppHandle, call: Call) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sesle_gelen_istek_okuma_disinda_kart_ister() {
+        for action in spec::ACTIONS.iter() {
+            assert_eq!(ses_karti("voice", action), action.risk != Risk::Read, "{}", action.name);
+            assert!(!ses_karti("zody", action));
+        }
+        // Model beyninin sesli turu: araç çağrıları da aynı kurala uyar (dış içerik bayrağı sonradan değişse bile).
+        let mut sesli = rules::Tur::yeni("ilk 3 forku analiz et", true);
+        sesli.ses = true;
+        // (Internal eylemler araç listesinde hiç yok: `rules::izinli` hiçbir seviyede geçirmez.)
+        for action in spec::ACTIONS.iter().filter(|a| a.risk != Risk::Internal) {
+            assert_eq!(rules::kart_gerekir(action, sesli.dis_icerik || sesli.ses), action.risk != Risk::Read, "{}", action.name);
+        }
+        let app_open = spec::find("app.open").expect("var");
+        assert!(kart_gerekir_mi(app_open, ses_karti("voice", app_open), true), "kartsız açma ayarı sese uygulanmaz");
+    }
 
     /// Yalnız Windows'ta derlenir (Tauri): `today.*` eylemlerinin planı gerçek `today::Op`'a çevrilmeli.
     #[test]
@@ -324,5 +388,20 @@ mod tests {
             let Call::Today(op) = spec::plan(action, args).unwrap() else { panic!("{}", action.name) };
             serde_json::from_value::<Op>(op).unwrap_or_else(|e| panic!("{}: {e}", action.name));
         }
+    }
+}
+
+#[cfg(test)]
+mod app_open_ayari {
+    use super::*;
+
+    #[test]
+    fn app_open_karti_yalniz_ayarla_kalkar() {
+        let a = spec::find("app.open").unwrap();
+        assert!(kart_gerekir_mi(a, false, false), "varsayılan: kartlı");
+        assert!(!kart_gerekir_mi(a, false, true), "ayar açık: kartsız");
+        assert!(kart_gerekir_mi(a, true, true), "dış içerik zorunlu kartı ayarla kalkmaz");
+        let kapat = spec::find("app.close").unwrap();
+        assert!(kart_gerekir_mi(kapat, false, true), "ayar yalnız app.open için");
     }
 }

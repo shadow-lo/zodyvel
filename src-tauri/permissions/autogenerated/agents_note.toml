@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-note"
+description = "Enables the agents_note command without any pre-configured scope."
+commands.allow = ["agents_note"]
+
+[[permission]]
+identifier = "deny-agents-note"
+description = "Denies the agents_note command without any pre-configured scope."
+commands.deny = ["agents_note"]

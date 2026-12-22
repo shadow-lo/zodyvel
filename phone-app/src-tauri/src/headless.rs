@@ -117,6 +117,7 @@ impl Platform for Jni {
             Notice::Finished { session } => ("finished", "", session.as_str(), "", false),
             Notice::Failed { session } => ("failed", "", session.as_str(), "", false),
             Notice::Info(t) => ("info", "", "", t.as_str(), false),
+            Notice::FileReceived => ("received", "", "", "", false),
         };
         let _ = self.call("notice", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V", &[kind, id, session, text], Some(perm));
     }

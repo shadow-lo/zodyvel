@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Zody: ekran çerçeveli iki göz. Gözün rengi durumu, çerçevenin rengi aracı söyler. Hiçbir animasyon yok (boşta CPU kuralı).
-  type Tone = 'accent' | 'amber' | 'green' | 'red' | 'idle';
-  let { size = 'md', tone = 'accent', tool = '' }: { size?: 'sm' | 'md' | 'lg' | 'big'; tone?: Tone; tool?: string } = $props();
+  // Zody: ekran çerçeveli iki göz (Sade B). Çerçeve hep nötr; gözün rengi yalnız durumu söyler (ajan rengi yok).
+  // Hiçbir animasyon yok (boşta CPU kuralı).
+  import type { Tone } from './lib/view';
+  let { size = 'md', tone = 'idle' }: { size?: 'sm' | 'md' | 'lg' | 'big'; tone?: Tone } = $props();
 </script>
 
-<div class="zody {size === 'md' ? '' : size} {tone === 'accent' ? '' : tone} {tool ? 'tool-' + tool : ''}" aria-hidden="true"><i></i><i></i></div>
+<div class="zody {size === 'md' ? '' : size} st-{tone}" aria-hidden="true"><i></i><i></i></div>

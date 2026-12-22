@@ -1,7 +1,8 @@
 // Ekranların saf yardımcıları (testli: tests/view.test.ts). Hiçbiri zamanlayıcı ya da durum tutmaz.
-import type { AgendaItem, ApprovalInfo, SessionInfo } from './types';
+import type { AgendaItem, ApprovalInfo, LiveState, RemoteInfo, SessionInfo } from './types';
 
-export type Tone = 'accent' | 'amber' | 'green' | 'red' | 'idle';
+/** Sade B: renk yalnız durumdan. work turuncu, ask sarı, done yeşil, err kırmızı, remote mor (Uzaktan Kontrol), idle gri. */
+export type Tone = 'work' | 'ask' | 'done' | 'err' | 'remote' | 'idle';
 
 /** Bilinen durumlar; bilinmeyen "idle" sayılır. */
 export function statusOf(s: string): 'running' | 'waiting_input' | 'waiting_approval' | 'done' | 'error' | 'idle' {
@@ -21,16 +22,37 @@ export function statusText(s: string): string {
 
 export function statusTone(s: string): Tone {
   switch (statusOf(s)) {
-    case 'running': return 'accent';
+    case 'running': return 'work';
     case 'waiting_approval':
-    case 'waiting_input': return 'amber';
-    case 'done': return 'green';
-    case 'error': return 'red';
+    case 'waiting_input': return 'ask';
+    case 'done': return 'done';
+    case 'error': return 'err';
     default: return 'idle';
   }
 }
 
 export const needsMe = (s: SessionInfo) => s.status === 'waiting_approval' || s.status === 'waiting_input';
+
+/** Başlıktaki Zody gözü ve zemindeki zayıf renk alanı: en acil durum (onay > çalışıyor > hata > uzaktan kontrol); yoksa gri. */
+export function headTone(live: LiveState | null): Tone {
+  if (!live || live.link !== 'connected') return 'idle';
+  const st = live.sessions.map((s) => statusOf(s.status));
+  if (live.approvals.length || st.some((x) => x === 'waiting_approval' || x === 'waiting_input')) return 'ask';
+  if (st.includes('running')) return 'work';
+  if (st.includes('error')) return 'err';
+  if (live.remote) return 'remote';
+  return 'idle';
+}
+
+/** M2 · Uzaktan Kontrol etiketi: "Zody bilgisayarı kontrol ediyor · 3 dk" (duraklıysa söyler). Dakika çözünürlüğü. */
+export function remoteLabel(r: RemoteInfo | null | undefined, nowMs: number): string | null {
+  if (!r) return null;
+  const head = r.paused ? 'Zody bilgisayar kontrolünü duraklattı' : 'Zody bilgisayarı kontrol ediyor';
+  if (!r.started) return head;
+  const m = Math.max(0, Math.floor((nowMs / 1000 - r.started) / 60));
+  const h = Math.floor(m / 60);
+  return `${head} · ${h ? `${h} sa ${m % 60} dk` : `${m} dk`}`;
+}
 
 /** Onay/soru bekleyenler üstte, sonra çalışanlar, sonra geri kalanlar; her grupta yeni olan önce. */
 export function sortSessions(list: SessionInfo[]): SessionInfo[] {
@@ -43,14 +65,14 @@ export function approvalFor(s: SessionInfo, approvals: ApprovalInfo[]): Approval
   return approvals.find((a) => a.session_id === s.id) ?? approvals.find((a) => !a.session_id && a.session === s.name);
 }
 
-/** Çalışan oturumda geçen süre "0:42" / "1:05:10"; diğerlerinde kısa yaş "şimdi", "18 dk", "3 sa", "dün", "4 gün". */
+/** Çalışan oturumda geçen süre "12 dk" / "1 sa 5 dk"; diğerlerinde kısa yaş "şimdi", "18 dk", "3 sa", "dün", "4 gün". */
 export function timeLabel(s: SessionInfo, nowMs: number): string {
   if (s.started == null) return '';
   const sec = Math.max(0, Math.floor(nowMs / 1000 - s.started));
   if (statusOf(s.status) === 'running') {
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return h ? `${h}:${pad(m)}:${pad(x)}` : `${m}:${pad(x)}`;
+    // Dakika çözünürlüğü: ekran olaylar arasında dakikada bir yenilenir (saniye sayacı yok).
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    return h ? `${h} sa ${m} dk` : `${m} dk`;
   }
   return ageText(sec);
 }

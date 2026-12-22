@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-flyout-fit"
+description = "Enables the dock_flyout_fit command without any pre-configured scope."
+commands.allow = ["dock_flyout_fit"]
+
+[[permission]]
+identifier = "deny-dock-flyout-fit"
+description = "Denies the dock_flyout_fit command without any pre-configured scope."
+commands.deny = ["dock_flyout_fit"]

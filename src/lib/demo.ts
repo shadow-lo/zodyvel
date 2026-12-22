@@ -3,6 +3,7 @@
 
 import type { FileChange, Overview } from './localgit';
 import type { SourceItem, SourceState } from './sources';
+import { cleanTag } from './todos';
 import { defaultModes, isoDate, MAX_METERS, pauseMode, resumeMode, startMode, timerAdd } from './today';
 import type {
   AgentSession,
@@ -267,9 +268,9 @@ export function demoToday(): TodayData {
       { id: 3, date: day(3), time: null, title: 'Doğum günü' },
     ],
     todos: [
-      { id: 4, text: 'Eskizi onayla', done: true },
-      { id: 5, text: 'Zodyvel 0.6 notları', done: false },
-      { id: 6, text: 'Market', done: false },
+      { id: 4, text: 'Eskizi onayla', done: true, tag: 'Zodyvels' },
+      { id: 5, text: 'Zodyvel 0.6 notları', done: false, tag: 'Zodyvels' },
+      { id: 6, text: 'Market', done: false, tag: '' },
     ],
     meters: [
       { id: 7, name: 'Okuma', color: '', sound: true, minutes: 25, endsAt: null, leftMs: 25 * 60_000, day: day(0), rounds: 2, doneMs: 50 * 60_000 },
@@ -299,7 +300,9 @@ export function demoTodayApply(t: TodayData, op: TodayOp, now: number): void {
       e.date !== op.date || !e.time ? e : op.on && (e.repeat ?? 'none') === 'none' ? { ...e, repeat: 'daily' } : !op.on && e.repeat === 'daily' ? { ...e, repeat: 'none' } : e,
     );
   } else if (op.op === 'removeEvent') t.events = t.events.filter(e => e.id !== op.id);
-  else if (op.op === 'addTodo') t.todos.push({ id: id(), text: op.text.trim(), done: false });
+  else if (op.op === 'addTodo') t.todos.push({ id: id(), text: op.text.trim(), done: false, tag: demoTag(t.todos, op.tag) });
+  else if (op.op === 'tagTodo') t.todos = t.todos.map(x => (x.id === op.id ? { ...x, tag: demoTag(t.todos, op.tag) } : x));
+  else if (op.op === 'clearDone') t.todos = t.todos.filter(x => !x.done || (op.tag !== undefined && x.tag !== op.tag));
   else if (op.op === 'toggleTodo') t.todos = t.todos.map(x => (x.id === op.id ? { ...x, done: !x.done } : x));
   else if (op.op === 'removeTodo') t.todos = t.todos.filter(x => x.id !== op.id);
   else if (op.op === 'meterAdd' && t.meters.length < MAX_METERS)
@@ -473,7 +476,7 @@ export function demoShelf(): ShelfData {
   const items = [
     { id: 3, path: 'C:\\Users\\demo\\Desktop\\zody-logo.png', name: 'zody-logo.png', dir: false },
     { id: 2, path: 'C:\\Users\\demo\\Belgeler\\Teklif\\teklif-ekim.pdf', name: 'teklif-ekim.pdf', dir: false },
-    { id: 1, path: 'C:\\Users\\demo\\work\\Psrc', name: 'Psrc', dir: true },
+    { id: 1, path: 'C:\\Users\\demo\\work\\Demo', name: 'Demo', dir: true },
   ];
   return { items, nextId: 3 };
 }
@@ -481,7 +484,7 @@ export function demoShelf(): ShelfData {
 /** Örnek son projeler (yeni görev klasör listesi). */
 export function demoRecentProjects(): RecentProject[] {
   return [
-    { path: 'C:\\work\\Psrc', name: 'Psrc', lastUsed: minutesAgo(5) },
+    { path: 'C:\\work\\Demo', name: 'Demo', lastUsed: minutesAgo(5) },
     { path: 'C:\\work\\blog', name: 'blog', lastUsed: minutesAgo(60 * 20) },
     { path: 'C:\\work\\fatura-api', name: 'fatura-api', lastUsed: minutesAgo(60 * 26) },
   ];
@@ -496,7 +499,7 @@ export function demoClosedSessions(): ClosedSession[] {
   ];
 }
 
-/** Örnek yeni görev: listeye numaralı, çalışan bir Claude oturumu ekler. */
+/** Örnek yeni görev: listeye numaralı, çalışan bir AI aracı oturumu ekler. */
 export function demoStartTask(agents: AgentSession[], cwd: string, prompt: string): { sessionId: string; taskNo: number } {
   const taskNo = agents.reduce((n, a) => Math.max(n, a.taskNo ?? 0), 0) + 1;
   const sessionId = `demo-t${taskNo}`;
@@ -611,8 +614,8 @@ export function demoLocalRepos(): Overview {
     git: true,
     repos: [
       {
-        path: base + 'Psrc',
-        name: 'Psrc',
+        path: base + 'Demo',
+        name: 'Demo',
         branch: 'bulut-senkron',
         upstream: null,
         ahead: 0,
@@ -638,4 +641,10 @@ export function demoLocalRepos(): Overview {
       { path: base + 'Api', name: 'Api', branch: 'master', upstream: 'origin/master', ahead: 0, behind: 0, files: [], more: 0, slug: 'ornek/api', error: null },
     ],
   };
+}
+
+/** Rust `todo_tag` ile aynı: temizlenir, var olan etiketin yazımı kullanılır. */
+function demoTag(todos: TodayData['todos'], raw: string | undefined): string {
+  const tag = cleanTag(raw);
+  return todos.find(t => t.tag && t.tag.toLocaleLowerCase('tr') === tag.toLocaleLowerCase('tr'))?.tag ?? tag;
 }

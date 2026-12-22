@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-tiles"
+description = "Enables the dock_tiles command without any pre-configured scope."
+commands.allow = ["dock_tiles"]
+
+[[permission]]
+identifier = "deny-dock-tiles"
+description = "Denies the dock_tiles command without any pre-configured scope."
+commands.deny = ["dock_tiles"]

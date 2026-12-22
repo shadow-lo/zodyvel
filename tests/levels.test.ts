@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insetFor, LARGEST, MINI, morphArea, NOTCH, OVERSHOOT, radiusFor, sizeFor, WINDOW } from '../src/island/levels';
+import { barFor, FLAT_GAP, FLAT_H, hasSubRow, insetFor, LARGEST, MINI, morphArea, NOTCH, OVERSHOOT, radiusFor, sizeFor, WINDOW } from '../src/island/levels';
 import { TABS } from '../src/lib/tabs';
 
 describe('ada geometrisi', () => {
@@ -22,7 +22,8 @@ describe('ada geometrisi', () => {
 
   it('K11: yalnız AI minili; sabit sekmeler her seviyede kendi boyunda', () => {
     expect(sizeFor(1, 'ai')).toEqual(MINI);
-    expect(sizeFor(2, 'pc')).toEqual({ w: 720, h: 244 });
+    // Ü1: ayrıntıda alt sayfa satırı (28 px) pencere boyuna eklenir.
+    expect(sizeFor(2, 'pc')).toEqual({ w: 720, h: 244 + 28 });
     expect(sizeFor(1, 'pc')).toEqual(sizeFor(2, 'pc'));
   });
 
@@ -41,8 +42,41 @@ describe('ada geometrisi', () => {
     expect(radiusFor(sizeFor(2, 'ai'))).toBe(22);
   });
 
+  it('Ü1: alt sayfa satırı yalnız ayrıntıda ve çok sayfalı grupta; pencereyi aşmaz', () => {
+    expect(hasSubRow(1, 'ai')).toBe(false);
+    expect(barFor(1, 'ai')).toBe(36);
+    expect(hasSubRow(2, 'ai')).toBe(true);
+    expect(barFor(2, 'clock')).toBe(64);
+    expect(hasSubRow(2, 'zody')).toBe(false);
+    expect(sizeFor(2, 'zody').h).toBe(360);
+    // Kokpit (K1): AI tek sayfalı Kokpit grubunda, alt satır yok; K4'ten beri Bağlam da tek sayfa.
+    expect(hasSubRow(2, 'ai', 'cockpit')).toBe(false);
+    expect(sizeFor(2, 'ai', null, 'cockpit').h).toBe(440);
+    expect(barFor(2, 'shelf', 'cockpit')).toBe(36);
+    expect(barFor(2, 'context', 'cockpit')).toBe(36);
+    expect(sizeFor(2, 'agenda').h).toBe(WINDOW.h);
+    for (const t of TABS) expect(sizeFor(2, t.id).h, t.id).toBeLessThanOrEqual(WINDOW.h);
+  });
+
+  it('Sekmeler: ada yalnız iki boy kullanır, pencereyi aşmaz; diğer temaların boyu aynı kalır', () => {
+    const sizes = new Set(TABS.map(t => sizeFor(2, t.id, null, 'tabs').h));
+    expect([...sizes].sort()).toEqual([FLAT_H.short, FLAT_H.tall]);
+    expect(FLAT_H.tall).toBeLessThanOrEqual(WINDOW.h);
+    expect(sizeFor(2, 'ai', null, 'tabs')).toEqual({ w: 720, h: FLAT_H.tall });
+    expect(sizeFor(2, 'music', null, 'tabs')).toEqual({ w: 720, h: FLAT_H.short });
+    expect(sizeFor(2, 'zody').h).toBe(360);
+    expect(barFor(2, 'zody', 'tabs')).toBe(36 + FLAT_GAP);
+    expect(sizeFor(1, 'ai', null, 'tabs')).toEqual({ w: MINI.w, h: MINI.h + FLAT_GAP });
+  });
+
   it('seviye 0: çentik boyu verilirse o, yoksa ince şerit', () => {
     expect(sizeFor(0, 'ai')).toEqual(NOTCH);
     expect(sizeFor(0, 'ai', { w: 320, h: 36 })).toEqual({ w: 320, h: 36 });
+  });
+  it('Z3: AI minisi kısa satırlar kadar uzar, pencereyi aşmaz; başka sekmede ek boy yok', () => {
+    expect(sizeFor(1, 'ai', null, 'zody', 60)).toEqual({ w: MINI.w, h: MINI.h + 60 });
+    expect(sizeFor(1, 'ai', null, 'zody', 9999).h).toBe(WINDOW.h);
+    expect(sizeFor(1, 'pc', null, 'zody', 60)).toEqual(sizeFor(1, 'pc'));
+    expect(sizeFor(2, 'ai', null, 'zody', 60)).toEqual(sizeFor(2, 'ai'));
   });
 });

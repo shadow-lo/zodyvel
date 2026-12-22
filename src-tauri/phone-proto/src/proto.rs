@@ -33,7 +33,7 @@ pub struct SessionView {
     pub steps: Vec<StepView>,
 }
 
-/// Oturum ayrıntısında gösterilen adım sayısı (tasarım kararı, 14.11.2026).
+/// Oturum ayrıntısında gösterilen adım sayısı (karar, 14.11.2026).
 pub const MAX_STEPS_VIEW: usize = 3;
 /// Bir adım satırının (`label` + `target`) en çok karakteri.
 pub const MAX_STEP_LINE: usize = 80;
@@ -137,17 +137,29 @@ impl AgendaView {
     }
 }
 
+/// M2 · Faz 14 Uzaktan Kontrol telefonda yalnız etiket: görev sürüyor mu, duraklı mı, ne zaman başladı.
+/// Görev metni, izinli uygulamalar, pencere adları ve ekran görüntüsü bilerek gitmez (az veri).
+#[derive(Serialize, Clone, PartialEq, Debug, Default)]
+pub struct RemoteView {
+    pub active: bool,
+    pub paused: bool,
+    /// Görevin başladığı an, unix saniye.
+    pub started: i64,
+}
+
 #[derive(Serialize, Clone, PartialEq, Debug, Default)]
 pub struct StateView {
     pub sessions: Vec<SessionView>,
     pub approvals: Vec<ApprovalView>,
+    /// Uzaktan Kontrol görevi yoksa `None` (iletide `null`).
+    pub remote: Option<RemoteView>,
 }
 
 /// O9 · korumasız cihaz politikası (TEK yer). Kanıtı doğrulanamayan telefon reddedilmez, masaüstünde
 /// "Korumasız" etiketlenir ve her etkileşimi telefonda parmak izi/PIN ile imzalar.
 /// `false`: korumasız cihaz da tüm eylemleri yapar (yalnız etiket). `true`: korumasız cihazdan yalnız onay/ret,
 /// soru cevabı, durdurma; not/görev/yeni görev ve klasör listesi kapalı.
-/// tasarım kararı (14.11.2026): "Kısıtlı kalsın" → `true`.
+/// Kullanıcı kararı (14.11.2026): "Kısıtlı kalsın" → `true`.
 pub const RESTRICT_UNPROTECTED: bool = true;
 
 /// Telefondan gelebilecek eylemler. Yok olanlar bilerek yok: "her zaman izin ver", "revize et",

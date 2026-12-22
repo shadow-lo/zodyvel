@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jobs-saved-list"
+description = "Enables the jobs_saved_list command without any pre-configured scope."
+commands.allow = ["jobs_saved_list"]
+
+[[permission]]
+identifier = "deny-jobs-saved-list"
+description = "Denies the jobs_saved_list command without any pre-configured scope."
+commands.deny = ["jobs_saved_list"]

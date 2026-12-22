@@ -69,6 +69,8 @@ let last: { url: string; tone: CoverTone | null } | null = null;
 
 async function measure(url: string): Promise<CoverTone | null> {
   const img = new Image();
+  // Kapak `zart` protokolünden gelir (1-P1-05): tuval okunabilsin diye CORS ile.
+  img.crossOrigin = 'anonymous';
   img.src = url;
   await img.decode();
   const canvas = document.createElement('canvas');

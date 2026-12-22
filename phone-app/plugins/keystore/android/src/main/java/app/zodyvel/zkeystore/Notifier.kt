@@ -36,6 +36,22 @@ object Notifier {
         b.joinToString("") { "%02x".format(it) }
     }
 
+    /** Bildirim eyleminden çıkan karar: onay kimliği + izin ver/reddet. */
+    class Decision(val id: String, val allow: Boolean)
+
+    /**
+     * Bildirim eylemi intent'ini doğrular: eylem adı ACTION_DECIDE, jeton bu sürecin jetonu ve kimlik dolu olmalı;
+     * aksi halde (başka uygulamanın sahte intent'i, eski süreçten kalan düğme) null. Tüketme çağıranın işi.
+     */
+    fun parseDecision(intent: Intent?): Decision? {
+        if (intent == null || intent.action != ACTION_DECIDE) return null
+        val given = intent.getStringExtra(X_NONCE) ?: return null
+        if (!java.security.MessageDigest.isEqual(given.toByteArray(Charsets.UTF_8), nonce.toByteArray(Charsets.UTF_8))) return null
+        val id = intent.getStringExtra(X_ID)
+        if (id.isNullOrEmpty()) return null
+        return Decision(id, intent.getBooleanExtra(X_ALLOW, false))
+    }
+
     @Volatile var activityClass: Class<*>? = null
     @Volatile var serviceText: String = "Bağlanıyor"
     private val counter = AtomicInteger(5000)
@@ -170,6 +186,18 @@ object Notifier {
         nm(ctx).notify(counter.incrementAndGet(), b.build())
     }
 
+    /** G8b: bilgisayardan dosya geldi. Dosya adı HİÇBİR yerde (kilit ekranı dahil) yazılmaz; dokununca uygulama açılır. */
+    fun received(ctx: Context) {
+        val b = builder(ctx, CH_INFO)
+            .setContentTitle("Dosya geldi")
+            .setContentText("Bilgisayardan bir dosya geldi")
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(ctx, CH_INFO, "Zodyvel: 1 dosya geldi"))
+        nm(ctx).notify(counter.incrementAndGet(), b.build())
+    }
+
     fun info(ctx: Context, text: String) {
         val b = builder(ctx, CH_INFO)
             .setContentTitle("Zodyvel")
@@ -191,6 +219,7 @@ object Notifier {
             "finished" -> finished(ctx, session, true)
             "failed" -> finished(ctx, session, false)
             "info" -> info(ctx, text)
+            "received" -> received(ctx)
         }
     }
 

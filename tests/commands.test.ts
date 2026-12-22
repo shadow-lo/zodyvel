@@ -83,6 +83,13 @@ describe('takvim ve yapılacaklar', () => {
     expect(p('faturayı öde diye listeye ekle')).toEqual({ kind: 'todo', text: 'Faturayı öde' });
     expect(p('yapılacaklarda ne var')).toEqual({ kind: 'ask', topic: 'todos' });
   });
+  it('Z6: proje etiketi ve kısa biçim', () => {
+    expect(p('yapılacaklara testleri düzelt #Zodyvels ekle')).toEqual({ kind: 'todo', text: 'Testleri düzelt', tag: 'Zodyvels' });
+    expect(p('Zodyvels projesine sürüm notunu yapılacaklara ekle')).toEqual({ kind: 'todo', text: 'Sürüm notunu', tag: 'Zodyvels' });
+    expect(p("zodys'in projesine bak yapılacaklara ekle").kind).toBe('todo');
+    expect(p('yapılacak: faturayı öde')).toEqual({ kind: 'todo', text: 'Faturayı öde' });
+    expect(p('yapılacak: README #docs')).toEqual({ kind: 'todo', text: 'Readme', tag: 'docs' });
+  });
   it('sorular', () => {
     expect(p('bugün ne var')).toEqual({ kind: 'ask', topic: 'today' });
     expect(p('yarın ne var')).toEqual({ kind: 'ask', topic: 'tomorrow' });

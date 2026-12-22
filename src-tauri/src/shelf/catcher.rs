@@ -1,7 +1,7 @@
 //! Adanın kendi bırakma hedefi: şeridin üstünde görünmez (alfa 1/255) küçük bir alt pencere.
 //!
 //! Neden: WebView2'nin pencereleri ayrı süreçte; Windows sürüklenen dosyayı imlecin altındaki en
-//! derin pencereye sorar ve Tauri'nin kaydettiği hedefe hiç ulaşmayabilir (geliştirme bilgisayarında
+//! derin pencereye sorar ve Tauri'nin kaydettiği hedefe hiç ulaşmayabilir (bir bilgisayarda
 //! ada sürüklemede hiç açılmadı). Bu pencere bizim süreçte ve şeridin en üstünde olduğundan hedef
 //! kesin bizim. Boşta iş yapmaz: yalnız Windows mesajı gelince uyanır.
 //!

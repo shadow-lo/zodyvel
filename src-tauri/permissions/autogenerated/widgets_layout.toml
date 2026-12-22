@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-layout"
+description = "Enables the widgets_layout command without any pre-configured scope."
+commands.allow = ["widgets_layout"]
+
+[[permission]]
+identifier = "deny-widgets-layout"
+description = "Denies the widgets_layout command without any pre-configured scope."
+commands.deny = ["widgets_layout"]

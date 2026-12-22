@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-typing"
+description = "Enables the widgets_typing command without any pre-configured scope."
+commands.allow = ["widgets_typing"]
+
+[[permission]]
+identifier = "deny-widgets-typing"
+description = "Denies the widgets_typing command without any pre-configured scope."
+commands.deny = ["widgets_typing"]

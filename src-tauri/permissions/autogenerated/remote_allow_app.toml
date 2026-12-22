@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remote-allow-app"
+description = "Enables the remote_allow_app command without any pre-configured scope."
+commands.allow = ["remote_allow_app"]
+
+[[permission]]
+identifier = "deny-remote-allow-app"
+description = "Denies the remote_allow_app command without any pre-configured scope."
+commands.deny = ["remote_allow_app"]

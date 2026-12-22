@@ -27,6 +27,8 @@ export interface IslandState {
   tab: Tab;
   /** Yazma sahnesi açık (yalnız seviye 1, AI bölümü). Kapalıyken alan hiç yoktur. */
   write?: true;
+  /** Arama çubuğu açık (F6; seviye 1, AI bölümünün yerinde). Yazma sahnesiyle aynı anda olmaz. */
+  search?: true;
 }
 
 export type IslandInput =
@@ -41,27 +43,42 @@ export type IslandInput =
   | { type: 'leave' }
   | { type: 'outside' }
   | { type: 'escape' }
-  /** Yeni onay isteği ya da soru geldi. */
-  | { type: 'attention' }
+  /** Yeni onay isteği ya da soru geldi. `tab: 'cockpit'` (Kokpit teması): onay Kokpit minisinde, tek başına. */
+  | { type: 'attention'; tab?: Tab }
   | { type: 'hide' }
   /** Genel kısayol: kapalıyken mini açar, açıkken küçültür. */
   | { type: 'toggle'; tab: Tab }
   /** ✎ ya da yazma kısayolu: yazma sahnesini açar; sahne açıkken kısayol adayı kapatır. */
   | { type: 'write' }
   /** Sahnedeki ‹ ya da gönderimden sonra: mini AI'ya dönüş. */
-  | { type: 'back' };
+  | { type: 'back' }
+  /** Arama çubuğu kısayolu: çubuğu açar; açıkken adayı kapatır. */
+  | { type: 'search' };
 
 export const initial: IslandState = { level: 0, tab: 'ai' };
 
 const plain = ({ level, tab }: IslandState): IslandState => ({ level, tab });
 const closed = (state: IslandState): IslandState => ({ ...plain(state), level: 0 });
 
-export function step(state: IslandState, input: IslandInput): IslandState {
+/** T2 Sekmeler teması (`flat`): mini seviye yok; her sekme (AI dahil) açılınca doğrudan panel (seviye 2). Yazma
+ *  sahnesi ve arama çubuğu kendi seviyelerinde kalır. `welcome` açıksa yalnız AI sekmesi mini (karşılama) kalır. */
+export function step(state: IslandState, input: IslandInput, flat = false, welcome = false): IslandState {
+  const next = stepOnce(state, input);
+  // `welcome` (Sekmeler › Açılış ekranı "Karşılama Ekranı"): ilk sekme (AI) mini kalır; karşılama ekranıdır, tıklayınca
+  // AI ayrıntısı (seviye 2) açılır. Diğer sekmeler zaten sabit (seviye 2).
+  if (flat && welcome && next.tab === 'ai') return next;
+  return flat && next.level === 1 && !next.write && !next.search ? { ...next, level: 2 } : next;
+}
+
+function stepOnce(state: IslandState, input: IslandInput): IslandState {
   if (state.write) return writing(state, input);
+  if (state.search) return searching(state, input);
   switch (input.type) {
     case 'hover':
       return state.level === 0 ? { ...state, level: levelFor(input.tab), tab: input.tab } : state;
     case 'tab':
+      // Kokpit (K3): şeritten gelince mini, açık adada (miniden ya da başka sayfadan) tam ana ekran.
+      if (input.tab === 'cockpit') return { ...state, tab: 'cockpit', level: state.level === 0 ? 1 : 2 };
       // AI'nın kendi seviyesi korunur (mini ya da ayrıntı); sabit ekrandan ya da şeritten gelince mini.
       return { ...state, tab: input.tab, level: levelFor(input.tab, state.level === 0 || isFixed(state.tab) ? 1 : state.level) };
     case 'open':
@@ -75,10 +92,14 @@ export function step(state: IslandState, input: IslandInput): IslandState {
       return closed(state);
     case 'attention':
       // Kapalıyken çentik bildirimi gösterilir; açıkken onay AI bölümünde görünür (seviye korunur:
-      // sabit bir ekrandan gelince AI ayrıntısı, minideyken mini).
-      return state.level === 0 ? state : { ...state, tab: 'ai' };
+      // sabit bir ekrandan gelince AI ayrıntısı, minideyken mini). Kokpit'te (K3) hangi sayfada olunursa
+      // olunsun Kokpit minisi açılır: ada yalnız onayı gösterir.
+      if (state.level === 0) return state;
+      return input.tab === 'cockpit' ? { level: 1, tab: 'cockpit' } : { ...state, tab: 'ai' };
     case 'toggle':
       return state.level === 0 ? { ...state, level: levelFor(input.tab), tab: input.tab } : closed(state);
+    case 'search':
+      return { level: 1, tab: 'ai', search: true };
     case 'write':
       return { level: 1, tab: 'ai', write: true };
     case 'back':
@@ -100,7 +121,33 @@ function writing(state: IslandState, input: IslandInput): IslandState {
       return { level: levelFor(input.tab), tab: input.tab };
     case 'open':
       return { level: 2, tab: 'ai' };
+    case 'search':
+      return { level: 1, tab: 'ai', search: true };
     case 'write':
+    case 'toggle':
+    case 'outside':
+    case 'hide':
+      return closed(state);
+  }
+}
+
+// Arama çubuğu: fare uzaklaşınca kapanmaz (yazarken imleç kayabilir); Esc, dışarı tıklama ve kısayol kapatır.
+// Dönülecek mini sahne yok: geri de kapatır. Bir sekme seçilirse o açılır.
+function searching(state: IslandState, input: IslandInput): IslandState {
+  switch (input.type) {
+    case 'leave':
+    case 'hover':
+    case 'shrink':
+    case 'attention':
+    case 'open':
+      return state;
+    case 'write':
+      return { level: 1, tab: 'ai', write: true };
+    case 'tab':
+      return { level: levelFor(input.tab), tab: input.tab };
+    case 'escape':
+    case 'back':
+    case 'search':
     case 'toggle':
     case 'outside':
     case 'hide':

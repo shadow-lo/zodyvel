@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-brain-pick-folder"
+description = "Enables the brain_pick_folder command without any pre-configured scope."
+commands.allow = ["brain_pick_folder"]
+
+[[permission]]
+identifier = "deny-brain-pick-folder"
+description = "Denies the brain_pick_folder command without any pre-configured scope."
+commands.deny = ["brain_pick_folder"]

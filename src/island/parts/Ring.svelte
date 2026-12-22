@@ -30,6 +30,6 @@
     stroke-linecap: round;
   }
   .track {
-    stroke: rgb(255 255 255 / 0.12);
+    stroke: var(--wa-12);
   }
 </style>

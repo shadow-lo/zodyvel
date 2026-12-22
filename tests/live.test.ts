@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, clip, meterItem, meterItems, MINI_SIZE, MINI_TABS_H, miniFor, miniHeight, modeItem, musicItem, notchShown, notchView, notchWidth, NOTCH_MAX_W, NOTCH_MIN_W, noticeStays, peekable, targetKey, workingItem } from '../src/lib/live';
+import { baseName, clip, meterItem, meterItems, MINI_SIZE, MINI_TABS_H, miniFor, miniHeight, minimalPrefs, minimalView, modeItem, musicItem, notchShown, notchView, notchWidth, NOTCH_MAX_W, NOTCH_MIN_W, noticeStays, peekable, targetKey, workingItem } from '../src/lib/live';
 import type { Notice } from '../src/lib/notice';
 import { defaultModes, startMode, timerAdd } from '../src/lib/today';
 import { defaultSettings, type AgentSession, type AgentStatus, type AgentStep, type MeterState, type NowPlaying } from '../src/lib/types';
@@ -24,7 +24,7 @@ const song: NowPlaying = {
 const meter = (o: Partial<MeterState> = {}): MeterState => ({ id: 1, name: 'Zodymetre', color: '', sound: true, minutes: 25, endsAt: null, leftMs: 25 * MIN, day: '', rounds: 0, doneMs: 0, ...o });
 const running = (left: number, minutes = 25, o: Partial<MeterState> = {}): MeterState => meter({ minutes, endsAt: 1_000 + left, leftMs: left, ...o });
 
-const notice: Notice = { key: 'a', mood: 'attention', title: 'Onay bekleniyor', detail: 'Claude · Psrc', tab: 'ai', more: 0 };
+const notice: Notice = { key: 'a', mood: 'attention', title: 'Onay bekleniyor', detail: 'Claude · Demo', tab: 'ai', more: 0 };
 
 describe('canlı çentik: süren etkinlikler', () => {
   it('Zodymetre: çalışırken halka ve kalan süre; duraklatılmış da görünür', () => {
@@ -63,8 +63,10 @@ describe('canlı çentik: süren etkinlikler', () => {
     expect(w).toMatchObject({ kind: 'working', title: 'Düzenliyor', detail: 'auth.ts', mono: true, time: '4 dk', session: 's1', tab: 'ai', over: 'Gezgin · Claude' });
     expect(w?.steps).toEqual(['done', 'now']);
     expect(w?.stepNo).toBe(2);
-    // Faz 7.3: çentik hapında tek kısa satır; dosya adı yalnız ara boyda.
-    expect(w?.short).toBe('Claude · Düzenliyor');
+    // Sade B Ç1: çentik hapında görevin adı; fiil, dosya adı ve araç yalnız ara boyda.
+    expect(w?.short).toBe('Gezgin');
+    const todo = { ...a, todos: [{ text: 'Testleri düzelt', active: 'Testleri düzeltiyor', status: 'in_progress' as const }] };
+    expect(workingItem([todo], 0)?.short).toBe('Testleri düzeltiyor');
   });
 
   it('kısa hap: uzun şarkı adı 26 karaktere iner, Türkçe harfler bölünmez', () => {
@@ -114,6 +116,28 @@ describe('canlı çentik: öncelik', () => {
     const v = notchView({ notice: null, prefs, agents, meters: [], mode: null, music: song, now: 0 });
     expect(v.lead?.kind).toBe('music');
     expect(v.bubbles.map(i => i.kind)).toEqual(['working']);
+  });
+
+  it('Sekmeler: AI çalışırken müzik çalıyorsa geniş hapta AI ve ne yaptığı, müzik yanında', () => {
+    const v = notchView({ notice: null, prefs, agents, meters: [], mode: null, music: song, now: 0, aiFirst: true });
+    expect(v.lead?.kind).toBe('working');
+    expect(v.lead?.who).toBe(agents[0]!.project);
+    expect(v.lead?.doing).toBeTruthy();
+    expect(v.bubbles.map(i => i.kind)).toEqual(['music']);
+    // Çalışan Zodymetre yine öndedir; AI yoksa müzik geniş haptadır.
+    expect(notchView({ notice: null, prefs, agents, meters, mode: null, music: song, now: 0, aiFirst: true }).lead?.kind).toBe('timer');
+    expect(notchView({ notice: null, prefs, agents: [], meters: [], mode: null, music: song, now: 0, aiFirst: true }).lead?.kind).toBe('music');
+  });
+
+  it('çalışan Zodymetre müzikten önce gelir: hapta kronometre, müzik baloncukta', () => {
+    const v = notchView({ notice: null, prefs, agents: [], meters, mode: null, music: song, now: 1_000 });
+    expect(v.lead?.kind).toBe('timer');
+    expect(v.bubbles.map(i => i.kind)).toContain('music');
+  });
+
+  it('duraklatılmış Zodymetre müziği geçmez: müzik hapta', () => {
+    const v = notchView({ notice: null, prefs, agents: [], meters: [meter({ leftMs: 10 * MIN })], mode: null, music: song, now: 1_000 });
+    expect(v.lead?.kind).toBe('music');
   });
 
   it('müzik yoksa Zodymetre › mod › AI çalışıyor', () => {
@@ -215,5 +239,37 @@ describe('mini pencereler (Faz 9)', () => {
     expect(musicItem(paused)).toBeNull();
     expect(musicItem(paused, true)?.key).toBe('music');
     expect(notchView({ notice: null, prefs, agents: [], meters: [], mode: null, music: paused, now: 0, hold: 'music' }).lead?.key).toBe('music');
+  });
+});
+
+describe('minimal mod: yalnız Zody', () => {
+  const agents = [session('s', 'running')];
+  const meters = [running(10 * MIN)];
+  const off = minimalPrefs({ ...prefs, live: false, ai: false, music: false, timer: false, minimal: true });
+  const view = (o: { notice?: Notice | null; agents?: AgentSession[]; meters?: MeterState[]; music?: NowPlaying | null }) =>
+    minimalView(notchView({ notice: o.notice ?? null, prefs: off, agents: o.agents ?? [], meters: o.meters ?? [], mode: null, music: o.music ?? null, now: 1_000 }));
+
+  it('tür anahtarları kapalı olsa da her etkinlik gelir', () => {
+    expect(off).toMatchObject({ live: true, ai: true, music: true, timer: true, mode: true });
+  });
+
+  it('boşta beyaz gözler; AI çalışırken turuncu ve tıklayınca o oturum', () => {
+    expect(view({})).toMatchObject({ state: 'idle', target: 'idle', music: null, timer: null });
+    const v = view({ agents });
+    expect(v.state).toBe('working');
+    expect(v.target).toMatchObject({ kind: 'working', session: 's' });
+  });
+
+  it('onay ve bitti olayı gözleri boyar; tıklama olayı açar', () => {
+    expect(view({ notice, agents })).toMatchObject({ state: 'attention', target: 'notice' });
+    expect(view({ notice: { ...notice, mood: 'done' } }).state).toBe('done');
+    expect(view({ notice: { ...notice, mood: 'idle' } }).state).toBe('idle');
+  });
+
+  it('müzik solda, Zodymetre sağda; olay varken de kalırlar', () => {
+    const v = view({ notice, agents, meters, music: song });
+    expect(v.music?.kind).toBe('music');
+    expect(v.timer?.kind).toBe('timer');
+    expect(view({ music: { ...song, playing: false } }).music).toBeNull();
   });
 });

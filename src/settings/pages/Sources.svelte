@@ -1,6 +1,6 @@
 <script lang="ts">
   // Ayarlar › Kaynaklar: "Ne kullanıyorsun?". Açık kaynaklar adada Kaynaklar ızgarasında en başta görünür;
-  // altında her Claude/Codex oturumu ayrı kutucuk (en çok 6). Müzik ve Bugün ızgarada yok, kendi sekmeleri var
+  // altında her AI aracı/Codex oturumu ayrı kutucuk (en çok 6). Müzik ve Bugün ızgarada yok, kendi sekmeleri var
   // (açıp kapatmak Ayarlar › Modüller'de).
   // Mail ve GitHub kutucuğu seçilince altında kurulumu açılır (MailSetup / GithubSetup). Bağlantı bilgileri
   // Windows Kimlik Bilgisi Yöneticisi'nde durur; ayar dosyasına yazılmaz.

@@ -36,7 +36,7 @@
 <div class="appbar"><button class="back" onclick={onback} aria-label="Geri"><Icon name="back" size={22} /></button></div>
 <div class="body papp">
   <div class="qtop">
-    <Zody size="lg" tone="amber" tool={session.tool} />
+    <Zody size="lg" tone="ask" />
     <div class="tx"><b>Soru soruyor</b><small>{session.name} · {toolName(session.tool)}</small></div>
   </div>
   {#if !unlocked || ap.questions === null}
@@ -64,6 +64,6 @@
 </div>
 <div class="foot col papp-foot">
   <div class="fp"><Icon name="finger" size={14} />Gönderirken parmak izi istenecek</div>
-  <button class="btn amber" onclick={submit} disabled={busy || !ready}>Gönder</button>
+  <button class="btn pri" onclick={submit} disabled={busy || !ready}>Gönder</button>
   <button class="btn gh" onclick={onback} disabled={busy}>Bilgisayarda cevaplarım</button>
 </div>

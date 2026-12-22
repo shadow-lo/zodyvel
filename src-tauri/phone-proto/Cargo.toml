@@ -15,14 +15,17 @@ p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"]
 mdns-sd = { version = "0.11", optional = true }
 # O9: Key Attestation zinciri doğrulaması (yalnız masaüstü köprüsü). Google kökleri RSA-4096 ve ECDSA P-384;
 # ara sertifikalar P-256/P-384/RSA olabilir. rsa yalnız açık anahtar doğrulamasında kullanılır (gizli işlem yok).
-sha2 = { version = "0.10", features = ["oid"], optional = true }
+sha2 = { version = "0.10", features = ["oid"] }
 p384 = { version = "0.13", default-features = false, features = ["ecdsa", "std"], optional = true }
 rsa = { version = "0.9", default-features = false, features = ["std"], optional = true }
 # T2: eşleştirme QR görseli (SVG metni).
 qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
 
+# Ağ türü (Özel/Ortak) Windows Ağ Listesi Yöneticisi'nden (COM), PowerShell süreci açmadan (3-#8).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Networking_NetworkListManager", "Win32_System_Com"] }
 
 [features]
 # Masaüstü köprüsü (dinleyici, ağ denetimi, mDNS duyurusu, QR çizimi). Telefon uygulaması bunu kapatır: yalnız istemci ve ileti biçimi.
 default = ["bridge"]
-bridge = ["dep:mdns-sd", "dep:qrcode", "dep:sha2", "dep:p384", "dep:rsa"]
+bridge = ["dep:mdns-sd", "dep:qrcode", "dep:p384", "dep:rsa"]

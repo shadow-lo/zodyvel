@@ -1,28 +1,28 @@
 //! Zodyvel hook protokolü. Hem `zodyvel-hook.exe` hem Zodyvel uygulaması bu modülü kullanır.
 //!
-//! Akış: Claude Code / Codex bir olayda `zodyvel-hook.exe`'yi çalıştırır ve olay JSON'unu stdin'den
+//! Akış: AI aracı / Codex bir olayda `zodyvel-hook.exe`'yi çalıştırır ve olay JSON'unu stdin'den
 //! verir. Köprü yalnız gereken alanları ayıklar, tek satır JSON olarak Zodyvel'in named pipe'ına yazar.
 //! Yalnız "adadan onay" modunda yanıt bekler: `PermissionRequest` (onay) ve seçenekli soru aracının
 //! `PreToolUse` olayı (cevaplar). Karar gelirse aracın beklediği JSON'u stdout'a yazar. Zodyvel
 //! kapalıysa, karar gelmezse veya bir şey ters giderse hiçbir şey yazmaz: araç kendi normal akışına
 //! döner. Hiçbir istek kendiliğinden onaylanmaz, hiçbir soru kendiliğinden cevaplanmaz.
 //!
-//! Plan incelemesi: Claude Code plan modunda planı `ExitPlanMode` ile sunar; araç bunun için
+//! Plan incelemesi: AI aracı plan modunda planı `ExitPlanMode` ile sunar; araç bunun için
 //! `PermissionRequest` gönderir ve planın metni `tool_input.plan`'dadır. Plan okunmak için uzun
 //! olduğundan tam metin ayrıca (sınırlı) gider ve karar daha uzun beklenir. Araç kendi onay penceresini
 //! köprüyle aynı anda gösterir; köprünün beklemesi kullanıcıyı araçta bekletmez.
 //!
-//! Ajana not (yalnız Claude Code, adadan onay modu): kullanıcı adadan bir not sıraya koyabilir.
-//! "Sonra" notu araç turu bitirirken (`Stop`) `decision: block` + gerekçe olarak gider; Claude durmaz,
+//! Ajana not (yalnız AI aracı, adadan onay modu): kullanıcı adadan bir not sıraya koyabilir.
+//! "Sonra" notu araç turu bitirirken (`Stop`) `decision: block` + gerekçe olarak gider; AI aracı durmaz,
 //! notu yeni istek gibi okuyup devam eder. "Şimdi" notu bir sonraki araç çağrısında (`PreToolUse`) o
 //! çağrıyı reddeder ve notu gerekçe olarak iletir. Bunun için köprü bu iki olayda kısa bir süre yanıt
 //! bekler; sırada not yoksa Zodyvel hemen bağlantıyı kapatır ve hiçbir şey yazılmaz.
 //!
-//! Görünürlük: Claude Code hook'tan gelen metni sohbete kullanıcı mesajı olarak koyamaz. Gerekçe ve
-//! `asyncRewake` metni Claude'a gider ama sohbette ya hiç görünmez (boştaki oturum) ya da arayüze göre
+//! Görünürlük: AI aracı hook'tan gelen metni sohbete kullanıcı mesajı olarak koyamaz. Gerekçe ve
+//! `asyncRewake` metni AI aracına gider ama sohbette ya hiç görünmez (boştaki oturum) ya da arayüze göre
 //! en fazla "Stop hook feedback" gibi bir geri bildirim satırı olur; arka plan hook'unun `systemMessage`'ı
-//! da kullanıcıya gösterilmez. Bu yüzden her not ve görev, Claude'dan yanıtına notu alıntılayarak başlamasını ister:
-//! kullanıcı ne yazdığını sohbette Claude'un yanıtının başında görür.
+//! da kullanıcıya gösterilmez. Bu yüzden her not ve görev, AI aracından yanıtına notu alıntılayarak başlamasını ister:
+//! kullanıcı ne yazdığını sohbette AI aracının yanıtının başında görür.
 
 use serde_json::{Map, Value, json};
 
@@ -32,6 +32,17 @@ pub mod limits;
 /// Ayar dosyalarında bizim kayıtlarımızı tanıyan işaret.
 pub const MARKER: &str = "--zodyvel-hook-v1";
 pub const PROTOCOL_VERSION: u64 = 1;
+/// W3 (DERIN 3.5): Zodyvel her açılışta tam exe yolunu köprünün yanına bu dosyaya yazar; köprü pipe'ın karşısındaki
+/// sürecin yolunu bununla karşılaştırır (yalnız ada bakmak yetmiyordu).
+pub const SERVER_MARKER: &str = "server.path";
+
+/// Pipe sunucusunun yolu, Zodyvel'in yazdığı yolla aynı mı (büyük/küçük harf ve `/` farkı yok sayılır).
+pub fn server_path_matches(actual: &str, expected: &str) -> bool {
+    let norm = |p: &str| p.trim().trim_start_matches(r"\\?\").replace('/', "\\").to_lowercase();
+    let (a, e) = (norm(actual), norm(expected));
+    !e.is_empty() && a == e && e.ends_with("\\zodyvel.exe")
+}
+
 /// Köprünün kendi zaman aşımı; adadaki bekleme süresinden biraz uzun.
 pub const WAIT_LIMIT_SECS: u64 = 100;
 /// Adada kararın beklendiği süre.
@@ -101,11 +112,11 @@ pub enum Decision {
     Note(String),
 }
 
-/// Claude Code'un seçenekli soru aracı. Cevabı yalnız `PreToolUse` + `updatedInput` ile verilebilir.
+/// AI aracının seçenekli soru aracı. Cevabı yalnız `PreToolUse` + `updatedInput` ile verilebilir.
 pub const ASK_TOOL: &str = "AskUserQuestion";
 /// Codex'in seçenekli soru aracı. Hook ile cevaplanamaz; ada yalnız bilgi kartı gösterir.
 pub const CODEX_ASK_TOOL: &str = "request_user_input";
-/// Claude Code'un plan sunma aracı (plan modundan çıkış). Onayı `PermissionRequest`'tedir.
+/// AI aracının plan sunma aracı (plan modundan çıkış). Onayı `PermissionRequest`'tedir.
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 /// Adaya giden plan metninin üst sınırı (karakter).
 pub const MAX_PLAN: usize = 60_000;
@@ -118,18 +129,29 @@ pub fn decision_timeout(tool: &str) -> u64 {
 /// Not sorulan olaylarda köprünün en çok beklediği süre: Zodyvel yanıtı hemen verir, bu yalnız güvenlik.
 pub const NOTE_WAIT_SECS: u64 = 3;
 
-/// Tur sonunda arka planda adadan görev bekleyen köprü (Claude Code `asyncRewake` hook'u). Görev
-/// gelince köprü 2 ile çıkar, Claude uyanır ve görevi yeni istek gibi alır.
+/// Tur sonunda arka planda adadan görev bekleyen köprü (AI aracı `asyncRewake` hook'u). Görev
+/// gelince köprü 2 ile çıkar, AI aracı uyanır ve görevi yeni istek gibi alır.
 pub const AWAIT_FLAG: &str = "--await-task";
 /// Görev bekleme süresi; boştaki oturum bu kadar sonra adadan görev almaz (yeni turda yeniden başlar).
 pub const AWAIT_TIMEOUT_SECS: u64 = 3 * 60 * 60;
 
-/// Uyanan Claude'un okuyacağı metin (köprünün stderr'i).
+/// L1: plan limitine takılan turda (`StopFailure`, `rate_limit`) arka planda Zodyvel'in "devam" kararını
+/// bekleyen köprü. Karar gelince 2 ile çıkar, AI aracı uyanır ve yarım kalan işe devam eder.
+pub const LIMIT_FLAG: &str = "--await-limit";
+/// Limit bekleme süresi: 5 saatlik pencere + pay. Haftalık limitte Zodyvel karar vermez, köprü süre dolunca çıkar.
+pub const LIMIT_TIMEOUT_SECS: u64 = 6 * 60 * 60;
+
+/// Limit yenilenince uyanan AI aracının okuyacağı sabit metin (dış içerik taşımaz).
+pub fn resume_message() -> String {
+    "Plan limitin yenilendi; Zodyvel bu oturumu sürdürmeni istedi. Limit yüzünden yarım kalan işe kaldığın yerden devam et.".to_owned()
+}
+
+/// Uyanan AI aracının okuyacağı metin (köprünün stderr'i).
 pub fn task_message(task: &str) -> String {
     format!("Kullanıcı Zodyvel adasından yeni bir istek gönderdi; bunu kullanıcının yeni mesajı olarak ele al. {}", echo(task))
 }
 
-/// Notu sohbette görünür kılan istek + alıntı: Claude yanıtına alıntıyı aynen yazarak başlar.
+/// Notu sohbette görünür kılan istek + alıntı: AI aracı yanıtına alıntıyı aynen yazarak başlar.
 fn echo(note: &str) -> String {
     let note = note_text(note);
     let mut lines = note.lines().map(str::trim_end);
@@ -150,7 +172,7 @@ pub fn wait_limit(event: &str, tool: &str) -> u64 {
     if event == "PermissionRequest" && tool == PLAN_TOOL { PLAN_TIMEOUT_SECS + 10 } else { WAIT_LIMIT_SECS }
 }
 
-/// Sıradaki not sorulan olaylar: yalnız Claude Code, adadan onay modu; tur sonu ve araç çağrısı
+/// Sıradaki not sorulan olaylar: yalnız AI aracı, adadan onay modu; tur sonu ve araç çağrısı
 /// (soru aracı hariç, onun cevabı ayrı). Codex'in bu yanıtları desteklediği doğrulanmadı.
 pub fn wants_note(provider: Provider, mode: Mode, event: &str, tool: &str) -> bool {
     provider == Provider::Claude
@@ -188,8 +210,19 @@ pub fn always_choice(payload: &Value) -> Option<usize> {
 }
 
 /// Kullanıcıya özel pipe adı. Ayrıca pipe yalnız bu Windows kullanıcısına açık oluşturulur.
+/// ASCII dışı harf kod noktasıyla yazılır ("İ" → `x130`): "İlker" ile "_lker" aynı ada düşmez (1-H1-05).
+/// Yalnız ASCII olan adlarda ad eskisiyle aynı kalır (eski köprü de bağlanır).
 pub fn pipe_name(user: &str) -> String {
-    let clean: String = user.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let mut clean = String::with_capacity(user.len());
+    for c in user.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            clean.push(c);
+        } else if c.is_ascii() {
+            clean.push('_');
+        } else {
+            clean.push_str(&format!("x{:x}", u32::from(c)));
+        }
+    }
     format!(r"\\.\pipe\zodyvel-hooks-v1-{clean}")
 }
 
@@ -374,7 +407,7 @@ pub fn parse_reply(line: &str) -> Option<Decision> {
 }
 
 /// Aracın beklediği karar JSON'u. `payload` köprünün aldığı özgün (kırpılmamış) olaydır.
-/// - Onay (`PermissionRequest`): Claude Code ve Codex'te aynı biçim.
+/// - Onay (`PermissionRequest`): AI aracı ve Codex'te aynı biçim.
 /// - Soru (`PreToolUse`, soru aracı): özgün `tool_input` + `answers`. Yalnız sorulan soruların
 ///   cevapları ve metin değerleri geçer; boş kalan bir cevapta hiçbir şey yazılmaz.
 pub fn decision_output(event: &str, decision: &Decision, payload: &Value) -> Option<String> {
@@ -409,12 +442,12 @@ pub fn decision_output(event: &str, decision: &Decision, payload: &Value) -> Opt
             let what = if plan { "planı onaylamadı ve şunu istedi" } else { "bu işlemi reddetti ve şunu yazdı" };
             Some(permission(json!({ "behavior": "deny", "message": format!("Kullanıcı Zodyvel adasından {what}: {note}") })))
         }
-        // Tur bitmez: Claude gerekçeyi okur ve devam eder.
+        // Tur bitmez: AI aracı gerekçeyi okur ve devam eder.
         ("Stop", Decision::Note(note)) => Some(
             json!({ "decision": "block", "reason": format!("Kullanıcı Zodyvel adasından bir sonraki iş için not yazdı. {}", echo(note)) })
                 .to_string(),
         ),
-        // Bu çağrı yapılmaz; Claude notu gerekçe olarak görür ve ona göre devam eder.
+        // Bu çağrı yapılmaz; AI aracı notu gerekçe olarak görür ve ona göre devam eder.
         ("PreToolUse", Decision::Note(note)) if payload.get("tool_name").and_then(Value::as_str) != Some(ASK_TOOL) => Some(
             json!({ "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
@@ -456,8 +489,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn server_path_must_match_marker() {
+        let e = r"C:\Users\a\AppData\Local\Programs\Zodyvel\Zodyvel.exe";
+        assert!(server_path_matches(r"c:\users\a\appdata\local\programs\zodyvel\zodyvel.exe", e));
+        assert!(server_path_matches(r"\\?\C:\Users\a\AppData\Local\Programs\Zodyvel\Zodyvel.exe", e));
+        assert!(!server_path_matches(r"C:\Users\a\Downloads\zodyvel.exe", e), "başka klasördeki aynı ad");
+        assert!(!server_path_matches(e, ""), "işaret yoksa kabul yok");
+        assert!(!server_path_matches(r"C:\x\evil.exe", r"C:\x\evil.exe"), "işaret de Zodyvel olmalı");
+    }
+
+    #[test]
     fn pipe_name_is_safe() {
-        assert_eq!(pipe_name("Ömer A."), r"\\.\pipe\zodyvel-hooks-v1-_mer_A_");
+        assert_eq!(pipe_name("İlker A."), r"\\.\pipe\zodyvel-hooks-v1-x130lker_A_");
+        assert!(pipe_name("ali").ends_with("-v1-ali"));
+        assert_ne!(pipe_name("İlker"), pipe_name("_lker"));
     }
 
     #[test]
@@ -602,7 +647,7 @@ mod tests {
         let pre = output("PreToolUse", &note, &json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }));
         assert_eq!(pre["hookSpecificOutput"]["permissionDecision"], "deny");
         assert!(pre["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().contains("README"));
-        // Not sohbette görünsün diye Claude'dan alıntıyla başlaması istenir.
+        // Not sohbette görünsün diye AI aracından alıntıyla başlaması istenir.
         assert!(stop["reason"].as_str().unwrap().contains("\n\n> **Zodyvel adasından:** README'ye bir satır ekle"));
         assert!(pre["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().contains("> **Zodyvel adasından:** README"));
         // Soru aracı notla reddedilmez; onay olaylarında not anlamsız.

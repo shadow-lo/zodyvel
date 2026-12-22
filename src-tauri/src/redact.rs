@@ -22,7 +22,9 @@ pub fn redact(text: &str, extra: &[&str]) -> String {
 fn redact_line(line: &str, extra: &[&str]) -> String {
     let line = paths(line);
     let line = emails(&line);
-    let mut line = names(&line, extra);
+    let line = names(&line, extra);
+    // W3 (DERIN 3.8): kayda biri ileride içerik yazarsa jeton sızmasın; boşluklar korunur.
+    let mut line = line.split(' ').map(|w| if looks_secret(w) { "…" } else { w }).collect::<Vec<_>>().join(" ");
     if line.chars().count() > LINE_MAX {
         line = line.chars().take(LINE_MAX).collect::<String>() + "…";
     }
@@ -236,14 +238,14 @@ mod tests {
 
     #[test]
     fn emails_and_names() {
-        assert_eq!(redact("giriş ornek@example.com tamam", &[]), "giriş …@… tamam\n");
-        let out = redact("Kullanıcı DEMIR makine Masaustu1; demirli ayrı", &["demir", "masaustu1", "ab"]);
-        assert_eq!(out, "Kullanıcı … makine …; demirli ayrı\n");
+        assert_eq!(redact("giriş deneme.kisi@example.com tamam", &[]), "giriş …@… tamam\n");
+        let out = redact("Kullanıcı MEHMET makine Evdekipc; mehmetli ayrı", &["mehmet", "evdekipc", "ab"]);
+        assert_eq!(out, "Kullanıcı … makine …; mehmetli ayrı\n");
     }
 
     #[test]
     fn names_go_even_next_to_dotted_capital_i() {
-        assert_eq!(redact("İzin istendi: demir", &["demir"]), "İzin istendi: …\n");
+        assert_eq!(redact("İzin istendi: mehmet", &["mehmet"]), "İzin istendi: …\n");
     }
 
     #[test]

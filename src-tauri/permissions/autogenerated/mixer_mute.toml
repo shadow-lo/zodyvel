@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mixer-mute"
+description = "Enables the mixer_mute command without any pre-configured scope."
+commands.allow = ["mixer_mute"]
+
+[[permission]]
+identifier = "deny-mixer-mute"
+description = "Denies the mixer_mute command without any pre-configured scope."
+commands.deny = ["mixer_mute"]

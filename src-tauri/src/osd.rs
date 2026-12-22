@@ -325,6 +325,50 @@ fn send(app: &AppHandle, level: f32, muted: bool) {
     let _ = app.emit_to(island::LABEL, "volume://osd", Osd { level: percent(level), muted });
 }
 
+/// Windows'un kaydırıcısı sürüklenince saniyede onlarca bildirim gelir: en çok 30 ms'de bir gösterge (1-P1-12).
+/// İlk değer hemen gider; aradakiler birikir, 30 ms sonra yalnız en sonuncusu gönderilir (tek seferlik iş parçacığı).
+fn coalesced(app: &AppHandle, level: f32, muted: bool) {
+    use std::time::{Duration, Instant};
+    const GAP: Duration = Duration::from_millis(30);
+    struct Gate {
+        last: Option<Instant>,
+        pending: Option<(f32, bool)>,
+        flushing: bool,
+    }
+    static GATE: Mutex<Gate> = Mutex::new(Gate { last: None, pending: None, flushing: false });
+    let lock = || GATE.lock().unwrap_or_else(|p| p.into_inner());
+    {
+        let mut gate = lock();
+        if !gate.flushing && gate.last.is_none_or(|at| at.elapsed() >= GAP) {
+            gate.last = Some(Instant::now());
+            drop(gate);
+            send(app, level, muted);
+            return;
+        }
+        gate.pending = Some((level, muted));
+        if gate.flushing {
+            return;
+        }
+        gate.flushing = true;
+    }
+    let app = app.clone();
+    let spawned = thread::Builder::new().name("zodyvel-osd-flush".into()).spawn(move || {
+        thread::sleep(GAP);
+        let next = {
+            let mut gate = lock();
+            gate.flushing = false;
+            gate.last = Some(Instant::now());
+            gate.pending.take()
+        };
+        if let Some((level, muted)) = next {
+            send(&app, level, muted);
+        }
+    });
+    if spawned.is_err() {
+        lock().flushing = false;
+    }
+}
+
 fn percent(level: f32) -> u8 {
     (level * 100.0).round().clamp(0.0, 100.0) as u8
 }
@@ -347,7 +391,7 @@ impl IAudioEndpointVolumeCallback_Impl for Changes_Impl {
         let Some(data) = (unsafe { data.as_ref() }) else { return Ok(()) };
         // Kendi değişikliğimiz: ses iş parçacığı göstergeyi zaten gönderiyor.
         if data.guidEventContext != OURS {
-            send(&self.app, data.fMasterVolume, data.bMuted.as_bool());
+            coalesced(&self.app, data.fMasterVolume, data.bMuted.as_bool());
         }
         Ok(())
     }

@@ -58,14 +58,14 @@ export function whenLabel(at: number, now = Date.now()): string {
   return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
 }
 
-/** Raftan "Claude'a sor" ile yazma sahnesine eklenen dosya ya da klasör. */
+/** Raftan "AI aracına sor" ile yazma sahnesine eklenen dosya ya da klasör. */
 export interface Attachment {
   path: string;
   name: string;
   dir: boolean;
 }
 
-/** Eklerin yolları metnin sonuna yazılır: dosyanın kendisi gönderilmez, Claude yolu alıp kendisi okur. */
+/** Eklerin yolları metnin sonuna yazılır: dosyanın kendisi gönderilmez, AI aracı yolu alıp kendisi okur. */
 export function withAttachments(text: string, attached: Attachment[]): string {
   if (attached.length === 0) return text;
   if (attached.length === 1) {

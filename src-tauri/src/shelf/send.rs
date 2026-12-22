@@ -1,9 +1,9 @@
 //! Raf → AI (Faz 6, K5): rafa ya da adaya sürüklenen dosyayı açık bir AI oturumuna gönderir.
 //!
-//! Claude Code etkileşimli bir oturuma dışarıdan dosya eklemeye izin vermez. Bu yüzden iki yol var:
-//! - Zodyvel'in başlattığı, süreci açık görev (`claude -p`, girdi stream-json): dosya gerçekten eklenir.
-//!   Resimler resim bloğu olarak gider, diğer dosyalar (ve büyük resimler) yollarıyla; Claude onları okur.
-//! - Diğer oturumlar (terminal, VS Code, Claude masaüstü, Codex): yollar panoya kopyalanır ve oturumun
+//! AI aracı etkileşimli bir oturuma dışarıdan dosya eklemeye izin vermez. Bu yüzden iki yol var:
+//! - Zodyvel'in başlattığı, süreci açık görev (`ai -p`, girdi stream-json): dosya gerçekten eklenir.
+//!   Resimler resim bloğu olarak gider, diğer dosyalar (ve büyük resimler) yollarıyla; AI aracı onları okur.
+//! - Diğer oturumlar (terminal, VS Code, AI aracı masaüstü, Codex): yollar panoya kopyalanır ve oturumun
 //!   penceresi öne getirilir; kullanıcı yapıştırır.
 //!
 //! Boşta iş yok: yalnız bırakma anında çalışır.
@@ -41,7 +41,7 @@ pub struct Sent {
     pub error: Option<String>,
 }
 
-/// Resim bloğu olabilecek dosyanın türü (Claude'un kabul ettikleri); değilse `None`.
+/// Resim bloğu olabilecek dosyanın türü (AI aracının kabul ettikleri); değilse `None`.
 pub fn image_type(path: &str) -> Option<&'static str> {
     let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
@@ -53,10 +53,16 @@ pub fn image_type(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Panoya yazılacak metin: yollar boşlukla ayrılır, boşluk içereni tırnağa alınır (terminale yapıştırılınca
-/// tek yol sayılsın).
+/// Panoya yazılacak metin: yollar boşlukla ayrılır ve her biri tırnağa alınır (W3, DERIN 3.7): `a&calc.txt` gibi
+/// bir ad (telefondan gelen dosyalar da rafa girer) terminale yapıştırılıp Enter'a basılınca komut sayılmasın.
+/// Çift tırnak cmd'de `& | < > ^`'yi etkisiz kılar; PowerShell'in çift tırnak içinde de açtığı `$` ya da ters tırnak
+/// geçen adlar tek tırnağa alınır (Windows dosya adında `"` olamaz).
 pub fn clip_text(paths: &[String]) -> String {
-    paths.iter().map(|p| if p.contains(' ') { format!("\"{p}\"") } else { p.clone() }).collect::<Vec<_>>().join(" ")
+    paths
+        .iter()
+        .map(|p| if p.contains(['$', '`']) { format!("'{}'", p.replace('\'', "''")) } else { format!("\"{p}\"") })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Göreve giden mesajın içeriği: önce yolları sayan metin, sonra okunabilen resimler. `read` resmin
@@ -186,7 +192,9 @@ mod tests {
     #[test]
     fn clipboard_text_quotes_paths_with_spaces() {
         let paths = vec![r"C:\a\b.txt".to_string(), r"C:\Yeni klasör\ş ç.png".to_string()];
-        assert_eq!(clip_text(&paths), r#"C:\a\b.txt "C:\Yeni klasör\ş ç.png""#);
+        assert_eq!(clip_text(&paths), r#""C:\a\b.txt" "C:\Yeni klasör\ş ç.png""#);
+        let odd = vec![r"C:\a&calc.txt".to_string(), r"C:\$(calc)'x.txt".to_string()];
+        assert_eq!(clip_text(&odd), r#""C:\a&calc.txt" 'C:\$(calc)''x.txt'"#);
     }
 
     #[test]

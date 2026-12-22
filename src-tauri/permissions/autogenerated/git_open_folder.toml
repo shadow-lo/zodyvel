@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-git-open-folder"
+description = "Enables the git_open_folder command without any pre-configured scope."
+commands.allow = ["git_open_folder"]
+
+[[permission]]
+identifier = "deny-git-open-folder"
+description = "Denies the git_open_folder command without any pre-configured scope."
+commands.deny = ["git_open_folder"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-connections-prepare"
+description = "Enables the connections_prepare command without any pre-configured scope."
+commands.allow = ["connections_prepare"]
+
+[[permission]]
+identifier = "deny-connections-prepare"
+description = "Denies the connections_prepare command without any pre-configured scope."
+commands.deny = ["connections_prepare"]

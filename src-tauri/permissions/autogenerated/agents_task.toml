@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-task"
+description = "Enables the agents_task command without any pre-configured scope."
+commands.allow = ["agents_task"]
+
+[[permission]]
+identifier = "deny-agents-task"
+description = "Denies the agents_task command without any pre-configured scope."
+commands.deny = ["agents_task"]

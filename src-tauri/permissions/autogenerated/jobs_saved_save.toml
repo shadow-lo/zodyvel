@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jobs-saved-save"
+description = "Enables the jobs_saved_save command without any pre-configured scope."
+commands.allow = ["jobs_saved_save"]
+
+[[permission]]
+identifier = "deny-jobs-saved-save"
+description = "Denies the jobs_saved_save command without any pre-configured scope."
+commands.deny = ["jobs_saved_save"]

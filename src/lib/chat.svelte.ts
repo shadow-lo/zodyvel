@@ -1,17 +1,23 @@
 // Zody sohbetinin durumu ve yürütücüsü. Mesajlar yalnız bellekte durur (uygulama kapanınca silinir).
 // Beyin cevabındaki adımlar eylem kaydından geçer: read/safe hemen çalışır, confirm sohbete kart düşer.
 // Kartın Onayla/Vazgeç düğmesi tek onay yoludur; yazı (ileride ses) onay veremez (actions.ts).
-// Bas-konuş ertelendi (analiz/bas-konus/rapor.md): eklenince sözü `say(text, 'voice')` ile buraya verir.
+// Sesle konuş (SES_PLANI S1b): ada sözü `say(text, 'voice')` ile buraya verir; ses kaynaklı eylemler Rust'ta
+// okuma dışında her zaman kart ister (`ses_karti`), model beyni turu dış içerik gibi sınırlıdır.
 
-import { decideAction, onPendingActions, requestAction, type ActionOutcome } from './actions';
-import { MAX_MESSAGES, needsVolume, rulesBrain, think, type Brain, type Card, type ChatMessage, type ChatMood, type Reply, type World } from './chat';
+import { decideAction, onPendingActions, pendingActions, requestAction, type ActionOutcome } from './actions';
+import { jobsBrain, MAX_MESSAGES, needsVolume, rulesBrain, think, type Brain, type Card, type ChatMessage, type ChatMood, type JobCard, type MergeCard, type Reply, type SaveCard, type WatchCard, type World } from './chat';
 import { claudeBrain } from './brain.svelte';
-import { call, inTauri } from './ipc';
+import { call, callOrThrow, inTauri, on } from './ipc';
+import { jobRequest, TEMPLATES, type JobChoice, type JobPlan } from './job-match';
+import { defaultName, matchSave, quickReport, type RepoStat, type SavedJob } from './small-jobs';
+import type { Overview } from './localgit';
+import { watchText, type JobEffort, type JobModel, type MergeAsk, type WatchFound } from './jobs';
+import { computerTaskHint } from './remote';
 import { context, data } from './store.svelte';
 import type { ControlsState } from './types';
 
-/** Zincir: önce kurallar. İleride model beyni buraya eklenir (anlaşılmayan cümleler ona gider). */
-const brains: Brain[] = [rulesBrain, claudeBrain];
+/** Zincir: önce kurallar, sonra iş eşleştirici (J2), en son model beyni (anlaşılmayan cümleler ona gider). */
+const brains: Brain[] = [rulesBrain, jobsBrain, claudeBrain];
 
 let nextId = 1;
 
@@ -24,6 +30,8 @@ export const chat = $state({
   draft: '',
   /** Son Zody mesajı geldiğinde artar: maskot bir kez "konuşur". */
   spoke: 0,
+  /** Son istek bilgisayar kontrolü gibiyse metni: sohbet "Bilgisayarı kullan" kartını önerir (görevi başlatmaz). */
+  remoteHint: null as string | null,
 });
 
 export const brainLabel = () => brains.map(b => b.label).join(' + ');
@@ -62,6 +70,7 @@ async function world(text: string): Promise<World> {
     battery: ctx.battery,
     volume,
     modules: { agents: m.agents, music: m.music, today: m.today, system: m.system, modes: m.modes },
+    saved: saved.list,
   };
 }
 
@@ -79,6 +88,12 @@ async function request(action: string, args: Record<string, unknown> | undefined
 const afterAllow = new Map<number, { text: string; rest: Reply['steps']; source: string }>();
 
 async function run(reply: Reply, source: string) {
+  if (reply.job) {
+    setMood('happy', 1400);
+    push({ from: 'zody', text: reply.text, tone: 'info', job: { plan: reply.job, state: 'waiting', ...(source === 'voice' && { via: 'voice' as const }) } });
+    chat.spoke++;
+    return;
+  }
   const steps = reply.steps ?? [];
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]!;
@@ -108,16 +123,33 @@ async function run(reply: Reply, source: string) {
   chat.spoke++;
 }
 
+/**
+ * AI aracı araç çağrısı onay kartı doğurduysa (brain_ask yalnız metin döner) kartı sohbete koyar; yoksa kart
+ * arka uçta bekler ama kullanıcı onu hiç göremez. Sohbette zaten kartı olan istekler atlanır.
+ */
+async function showToolCards() {
+  if (!inTauri) return;
+  const list = await pendingActions().catch(() => []);
+  const shown = new Set(chat.messages.flatMap(m => (m.card ? [m.card.id] : [])));
+  for (const p of list ?? []) {
+    if (shown.has(p.id)) continue;
+    push({ from: 'zody', text: 'Bunu yapmadan önce onayın lazım:', tone: 'info', card: { id: p.id, summary: p.summary, state: 'waiting' } });
+  }
+}
+
 /** Kullanıcının sözü (yazı ya da bas-konuş). */
 export async function say(text: string, via: 'text' | 'voice' = 'text') {
   const clean = text.trim().slice(0, 500);
   if (!clean || chat.busy) return;
   push({ from: 'me', text: clean, ...(via === 'voice' && { via }) });
+  chat.remoteHint = computerTaskHint(clean) ? clean : null;
+  if (askSave(clean)) return;
   chat.busy = true;
   setMood('thinking');
   try {
     const reply = await think(brains, { text: clean, via, world: await world(clean) });
     await run(reply, via === 'voice' ? 'voice' : 'zody');
+    await showToolCards();
   } finally {
     chat.busy = false;
     if (chat.mood === 'thinking') setMood('idle');
@@ -146,16 +178,230 @@ export async function decide(card: Card, allow: boolean) {
   }
 }
 
+function patchJob(messageId: number, patch: Partial<JobCard>) {
+  chat.messages = chat.messages.map(m => (m.id === messageId && m.job ? { ...m, job: { ...m.job, ...patch } } : m));
+}
+
+/**
+ * Başlatma kartının düğmesi (yalnız fare/klavye; yazı ya da ses iş başlatamaz). Başlat işi Defter'e yazıp
+ * sıraya koyar. Seviye şablondan gelir (bugün hep Yaz: araç yok); GitHub verisi Rust'ta toplanır ve
+ * güvenilmeyen veri bloğu olarak verilir. `choice` null: vazgeç.
+ */
+export async function decideJob(messageId: number, plan: JobPlan, choice: JobChoice | null) {
+  const m = chat.messages.find(x => x.id === messageId);
+  if (!m?.job || m.job.state !== 'waiting') return;
+  if (!choice) {
+    patchJob(messageId, { state: 'cancelled' });
+    push({ from: 'zody', text: 'Tamam, başlatmadım.' });
+    return;
+  }
+  try {
+    const jobId = inTauri ? await callOrThrow<number>('jobs_start', { req: jobRequest(plan, choice, m.job.via) }) : 1;
+    patchJob(messageId, { state: 'started', jobId, choice });
+    setMood('happy', 1400);
+    push(
+      choice.afterReset
+        ? { from: 'zody', text: 'Tamam, limitin açılınca başlarım (boş hesap varsa hemen). Bitince haber veririm.', tone: 'ok' }
+        : { from: 'zody', text: 'Başladım! Sen işine bak, bitince haber veririm.', tone: 'ok' },
+    );
+    chat.spoke++;
+  } catch (error) {
+    patchJob(messageId, { state: 'failed', note: typeof error === 'string' ? error : 'Başlatamadım.' });
+    setMood('confused', 1600);
+  }
+}
+
+// ---- J6 küçük işler ----
+
+/** Kayıtlı işlerim (şifreli dosya Rust'ta; burada yalnız bellekte kopya, olayla tazelenir). */
+export const saved = $state({ list: [] as SavedJob[] });
+
+/** Adada bir kez okur ve değişince tazeler. Yoklama yok. */
+export function watchSaved(): () => void {
+  if (inTauri) void call<SavedJob[]>('jobs_saved_list').then(l => (saved.list = l ?? []));
+  return on<SavedJob[]>('jobs-saved-changed', l => (saved.list = l));
+}
+
+/**
+ * "bunu her pazartesi yap" / "bunu kaydet": sohbetteki son iş kartını kaydetme kartına çevirir. Kaydetmez:
+ * yalnız kartın Kaydet düğmesi kaydeder. Cümle kaydetme isteği değilse false (sohbet beyinlere geçer).
+ */
+function askSave(text: string): boolean {
+  const ask = matchSave(text);
+  if (!ask) return false;
+  const last = [...chat.messages].reverse().find(m => m.job && m.job.state !== 'cancelled')?.job;
+  if (!last) {
+    push({ from: 'zody', text: 'Hangi işi kaydedeyim? Önce işi söyle (ör. "proje durum raporu hazırla"), sonra "bunu her cuma yap" de.' });
+    chat.spoke++;
+    return true;
+  }
+  const tpl = TEMPLATES[last.plan.template];
+  const pick = last.choice ?? last.plan.pick ?? { model: tpl.model, effort: tpl.effort };
+  const plan: JobPlan = { template: last.plan.template, ask: last.plan.ask, repo: last.choice?.repo ?? last.plan.repo };
+  const card: SaveCard = { plan, model: pick.model, effort: pick.effort, when: ask.when, name: ask.name ?? last.plan.saved ?? defaultName(plan, ask.when), state: 'waiting' };
+  setMood('happy', 1400);
+  push({ from: 'zody', text: 'Bunu kaydedeyim mi? Adıyla çağırman yeter.', tone: 'info', save: card });
+  chat.spoke++;
+  return true;
+}
+
+function patchSave(messageId: number, patch: Partial<SaveCard>) {
+  chat.messages = chat.messages.map(m => (m.id === messageId && m.save ? { ...m, save: { ...m.save, ...patch } } : m));
+}
+
+/** Kaydetme kartının düğmesi (yalnız fare/klavye). `name` null: vazgeç. */
+export async function decideSave(messageId: number, name: string | null) {
+  const m = chat.messages.find(x => x.id === messageId);
+  if (!m?.save || m.save.state !== 'waiting') return;
+  if (name === null) {
+    patchSave(messageId, { state: 'cancelled' });
+    return;
+  }
+  const s = m.save;
+  const item = { name: name.trim(), template: s.plan.template, ask: s.plan.ask, repo: s.plan.repo, model: s.model, effort: s.effort, when: s.when };
+  try {
+    if (inTauri) await callOrThrow<number>('jobs_saved_save', { item });
+    patchSave(messageId, { state: 'saved', name: item.name });
+    setMood('happy', 1400);
+    push({ from: 'zody', text: `Kaydettim! "${item.name} çalıştır" demen yeter.`, tone: 'ok' });
+    chat.spoke++;
+  } catch (error) {
+    patchSave(messageId, { state: 'failed', note: typeof error === 'string' ? error : 'Kaydedemedim.' });
+    setMood('confused', 1600);
+  }
+}
+
+/** İş bitti ve sonucunda "Sıradaki adım" var: Zody tek tıklık "yapılacaklara ekle" önerir (Bugün modülü açıksa). */
+export function offerTodo(text: string) {
+  if (!data.settings.modules.today) return;
+  if (chat.messages.some(m => m.todo?.text === text)) return;
+  push({ from: 'zody', text: `Sıradaki adım: ${text}`, tone: 'info', todo: { text, state: 'waiting' } });
+}
+
+/** Önerilen adımı yapılacaklara ekler (eylem kaydından, onaysız güvenli eylem; Bugün'den geri silinebilir). */
+export async function addTodo(messageId: number) {
+  const m = chat.messages.find(x => x.id === messageId);
+  if (!m?.todo || m.todo.state !== 'waiting') return;
+  const text = m.todo.text.slice(0, 120);
+  try {
+    const out = inTauri ? await requestAction('today.todo_add', { text }, 'zody') : { status: 'done' as const };
+    const ok = out.status === 'done';
+    chat.messages = chat.messages.map(x => (x.id === messageId && x.todo ? { ...x, todo: { ...x.todo, state: ok ? 'added' : 'failed' } } : x));
+  } catch {
+    chat.messages = chat.messages.map(x => (x.id === messageId && x.todo ? { ...x, todo: { ...x.todo, state: 'failed' } } : x));
+  }
+}
+
+/**
+ * Durum raporu kartındaki "Hemen kısa rapor": AI'sız, AI aracı limiti harcamaz. Yerel depolar (Depolarım açıksa)
+ * ve GitHub sayıları (erişim açıksa); yalnız ad ve sayı. Kart açık kalır (istersen AI'lı raporu da başlatırsın).
+ */
+export async function quickReportNow() {
+  const local = inTauri ? await call<Overview>('git_overview').catch(() => undefined) : undefined;
+  const gh = inTauri ? await call<RepoStat[]>('zody_github_repo_stats').catch(() => undefined) : undefined;
+  const r = quickReport(local?.git ? local.repos : null, gh ?? null, new Date());
+  setMood('happy', 1400);
+  push({ from: 'zody', text: 'Kısa durum raporu (AI\'sız):', tone: 'info', lines: r.lines });
+  if (r.next) offerTodo(r.next);
+  chat.spoke++;
+}
+
+function patchMerge(messageId: number, patch: Partial<MergeCard>) {
+  chat.messages = chat.messages.map(m => (m.id === messageId && m.merge ? { ...m, merge: { ...m.merge, ...patch } } : m));
+}
+
+/** N1: nöbet bir şey buldu (ya da ilk kez forkları tanıdı) → Zody sohbete yazar. Ağ, AI yok. */
+export function watchFound(f: WatchFound) {
+  const { text, ask, lines } = watchText(f);
+  if (!text) return;
+  // Bekleyen eski soru varsa düşer (Rust yalnız son bakışın listesini tutar).
+  chat.messages = chat.messages.map(m => (m.watch?.state === 'waiting' ? { ...m, watch: { state: 'later' } } : m));
+  setMood('happy', 1400);
+  push({ from: 'zody', text, tone: f.extra?.ciRed.length ? 'warn' : 'info', ...(lines.length ? { lines } : {}), ...(ask ? { watch: { state: 'waiting' as const } } : {}) });
+  chat.spoke++;
+}
+
+function patchWatch(messageId: number, watch: WatchCard) {
+  chat.messages = chat.messages.map(m => (m.id === messageId && m.watch ? { ...m, watch } : m));
+}
+
+/** N2: nöbet sorusunda İncele / Sonra. Fork listesi Rust'ta; buradan yalnız "başla" gider. */
+export async function decideWatch(messageId: number, review: boolean) {
+  const m = chat.messages.find(x => x.id === messageId);
+  if (m?.watch?.state !== 'waiting') return;
+  if (!review) {
+    patchWatch(messageId, { state: 'later' });
+    push({ from: 'zody', text: 'Tamam, dokunmadım. İstersen sonra "forklarımı tara" de.' });
+    return;
+  }
+  try {
+    const jobId = inTauri ? await callOrThrow<number>('zody_watch_review') : 1;
+    patchWatch(messageId, { state: 'started', jobId });
+    setMood('happy', 1400);
+    push({ from: 'zody', text: 'Başladım! Yalnız yeni forklara bakıyorum; bitince haber veririm.', tone: 'ok' });
+    chat.spoke++;
+  } catch (error) {
+    patchWatch(messageId, { state: 'failed', note: typeof error === 'string' ? error : 'Başlatamadım.' });
+    setMood('confused', 1600);
+  }
+}
+
+/** J5: Defter'deki "Projeye ekle" → sohbete onay kartı. Aynı seçim için bekleyen kart varsa yenisi açılmaz. */
+export function askMerge(ask: MergeAsk) {
+  const key = (a: MergeAsk) => `${a.source}|${a.folder}|${a.forks.map(f => f.name).join(',')}`;
+  if (chat.messages.some(m => m.merge?.state === 'waiting' && key(m.merge.ask) === key(ask))) return;
+  const risky = ask.forks.some(f => f.risk === 'tehlikeli');
+  setMood(risky ? 'idle' : 'happy', 1400);
+  push({
+    from: 'zody',
+    text: risky ? 'Seçtiklerinden biri tehlikeli işaretli. Yine de ayrı bir dalda hazırlayayım mı?' : `Şu forkları ${ask.base} projesine ayrı bir dalda hazırlayayım mı?`,
+    tone: risky ? 'warn' : 'info',
+    merge: { ask, state: 'waiting' },
+  });
+  chat.spoke++;
+}
+
+export async function decideMerge(messageId: number, choice: { model: JobModel; effort: JobEffort; dangerOk: boolean } | null) {
+  const m = chat.messages.find(x => x.id === messageId);
+  if (!m?.merge || m.merge.state !== 'waiting') return;
+  if (!choice) {
+    patchMerge(messageId, { state: 'cancelled' });
+    push({ from: 'zody', text: 'Tamam, hiçbir şeye dokunmadım.' });
+    return;
+  }
+  const { ask } = m.merge;
+  try {
+    const jobId = inTauri
+      ? await callOrThrow<number>('jobs_merge_start', { req: { source: ask.source, forks: ask.forks.map(f => f.name), folder: ask.folder, model: choice.model, effort: choice.effort, dangerOk: choice.dangerOk } })
+      : 1;
+    patchMerge(messageId, { state: 'started', jobId });
+    setMood('happy', 1400);
+    push({ from: 'zody', text: 'Başladım! Ana dalına dokunmuyorum; dal hazır olunca haber veririm.', tone: 'ok' });
+    chat.spoke++;
+  } catch (error) {
+    patchMerge(messageId, { state: 'failed', note: typeof error === 'string' ? error : 'Başlatamadım.' });
+    setMood('confused', 1600);
+  }
+}
+
 export function clearChat() {
   chat.messages = [];
+  chat.remoteHint = null;
   afterAllow.clear();
   setMood('idle');
 }
 
-/** Bekleyen kartın süresi dolarsa (2 dk) kart "süresi doldu" olur. */
+/** Bekleyen kartın süresi dolarsa (2 dk) kart "süresi doldu" olur. Zody sohbeti kapanınca geçmiş bellekten
+ *  silinir (denetim D2). */
 export function watchChat(): () => void {
-  return onPendingActions(list => {
-    const live = new Set(list.map(p => p.id));
-    for (const m of chat.messages) if (m.card?.state === 'waiting' && !live.has(m.card.id)) patchCard(m.card.id, { state: 'expired' });
-  });
+  const stops = [
+    onPendingActions(list => {
+      const live = new Set(list.map(p => p.id));
+      for (const m of chat.messages) if (m.card?.state === 'waiting' && !live.has(m.card.id)) patchCard(m.card.id, { state: 'expired' });
+    }),
+    on<{ features: { zodyChat: boolean } }>('settings://changed', next => {
+      if (!next.features.zodyChat && chat.messages.length > 0) clearChat();
+    }),
+  ];
+  return () => stops.forEach(stop => stop());
 }

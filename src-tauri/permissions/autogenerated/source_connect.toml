@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-source-connect"
+description = "Enables the source_connect command without any pre-configured scope."
+commands.allow = ["source_connect"]
+
+[[permission]]
+identifier = "deny-source-connect"
+description = "Denies the source_connect command without any pre-configured scope."
+commands.deny = ["source_connect"]

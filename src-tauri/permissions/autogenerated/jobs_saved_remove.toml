@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jobs-saved-remove"
+description = "Enables the jobs_saved_remove command without any pre-configured scope."
+commands.allow = ["jobs_saved_remove"]
+
+[[permission]]
+identifier = "deny-jobs-saved-remove"
+description = "Denies the jobs_saved_remove command without any pre-configured scope."
+commands.deny = ["jobs_saved_remove"]

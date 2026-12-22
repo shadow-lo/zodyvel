@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-actions-list"
+description = "Enables the actions_list command without any pre-configured scope."
+commands.allow = ["actions_list"]
+
+[[permission]]
+identifier = "deny-actions-list"
+description = "Denies the actions_list command without any pre-configured scope."
+commands.deny = ["actions_list"]

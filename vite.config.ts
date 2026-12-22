@@ -1,3 +1,4 @@
+import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
@@ -11,8 +12,12 @@ export default defineConfig({
     cssCodeSplit: true,
     modulePreload: { polyfill: false },
     rollupOptions: {
-      input: { island: 'index.html', settings: 'settings.html', update: 'update.html' },
+      input: { island: 'index.html', settings: 'settings.html', update: 'update.html', frame: 'frame.html', ask: 'ask.html', widgets: 'widgets.html', 'widgets-drawer': 'widgets-drawer.html', dock: 'dock.html', flyout: 'flyout.html', preview: 'preview.html' },
     },
   },
-  test: { include: ['tests/**/*.test.ts'] },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    // Ada kabuğunu ekransız çalıştıran ortam (dosya başında: @vitest-environment ada).
+    alias: { 'vitest-environment-ada': fileURLToPath(new URL('./tests/ada-ortam.ts', import.meta.url)) },
+  },
 });

@@ -22,18 +22,15 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use serde_json::Map;
 use zodyvel_phone_proto::proto::{Action, RESTRICT_UNPROTECTED};
-use std::io::Write as _;
-use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, TcpStream};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use zeroize::Zeroize;
-use zodyvel_phone_proto::devices::signing_bytes;
-use zodyvel_phone_proto::proto::{clip, MAX_INCOMING};
-use zodyvel_phone_proto::session::{Channel, Trust};
-use zodyvel_phone_proto::MODE_NORMAL;
+use zodyvel_phone_proto::client::Link;
+use zodyvel_phone_proto::proto::clip;
+use zodyvel_phone_proto::xfer::Outgoing;
 
-/// Bağlanma ve tek çerçeve okuma/yazma için en çok bekleme (`client::Link` ile aynı).
-const CONNECT_WAIT: Duration = Duration::from_secs(4);
+/// Bekçi veri gördükten sonra tek ileti okuma için en çok bekleme.
 const IO_WAIT: Duration = Duration::from_secs(5);
 /// İmza bitip ileti yollandıktan sonra masaüstünün `ack`'ı için en çok bekleme.
 const ACK_WAIT: Duration = Duration::from_secs(10);
@@ -78,6 +75,8 @@ pub enum Notice {
     Failed { session: String },
     /// İçeriksiz kısa bilgi ("Onay gönderilemedi.").
     Info(String),
+    /// G8b: bilgisayardan dosya geldi. Dosya adı bildirime GİRMEZ (kilit ekranı dahil).
+    FileReceived,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -124,6 +123,14 @@ pub struct SessionInfo {
     pub reply: Option<String>,
 }
 
+/// M2 · Faz 14 Uzaktan Kontrol etiketi: yalnız bayrak ve başlangıç (görev metni, uygulama, ekran gelmez).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct RemoteInfo {
+    pub paused: bool,
+    /// Görevin başladığı an, unix saniye.
+    pub started: i64,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct LiveState {
     /// Kullanıcı arka planda bağlı kalmayı kapatmadı.
@@ -149,9 +156,15 @@ pub struct LiveState {
     pub reminder_count: Option<u32>,
     /// G3: telefon açılınca bağlan (varsayılan kapalı).
     pub autostart: bool,
+    /// G8b: dosya aktarımları (bilgisayarın bekleyen teklifleri dahil), hazırlanan dosyalar, gelen kutusu.
+    pub xfers: Vec<crate::xfer::XferInfo>,
+    pub staged: Vec<crate::xfer::StagedInfo>,
+    pub inbox: Vec<crate::xfer::InboxFile>,
+    /// M2: bilgisayarda Uzaktan Kontrol görevi sürüyorsa; bağlı değilken ya da görev yokken `None`.
+    pub remote: Option<RemoteInfo>,
 }
 
-type Reply<T> = Sender<Result<T, String>>;
+pub(crate) type Reply<T> = Sender<Result<T, String>>;
 
 pub(crate) enum Cmd {
     /// Onay/ret. `reply` yoksa (bildirim eylemi) sonuç bildirimle söylenir.
@@ -160,6 +173,12 @@ pub(crate) enum Cmd {
     Act { action: Value, prompt: Prompt, reply: Reply<()> },
     /// İmzasız salt okunur istek: "folders" | "agenda".
     Ask { what: &'static str, reply: Reply<Value> },
+    /// G8b: hazırlanan dosyaları gönder (cihaz kilidi doğrulaması canlı iş parçacığında; ancak ondan sonra teklif gider).
+    XSend { files: Vec<(Outgoing, PathBuf)>, prompt: Prompt, reply: Reply<()> },
+    /// G8b: bilgisayarın dosya teklifini kabul et (cihaz kilidi imzası) / reddet / süren aktarımı iptal et.
+    XAccept { id: String, reply: Reply<()> },
+    XDecline { id: String },
+    XCancel { id: String },
     Stop,
     /// T-O2: bekçiden: `gen` numaralı bağlantıda okunacak veri var (`open`) ya da bağlantı kapandı. Eski bağlantının
     /// geç kalan haberi `gen` ile ayıklanır.
@@ -189,6 +208,10 @@ pub(crate) struct Shared {
     pub(crate) folders: Vec<(String, String)>,
     /// G3: Android'e son gönderilen hatırlatma listesinin özeti (aynısı tekrar gönderilmez).
     pub(crate) remind_sig: Option<u64>,
+    /// G8b: arayüzdeki aktarım satırları, gönderilmeyi bekleyen hazırlanmış dosyalar.
+    pub(crate) xfers: Vec<crate::xfer::XferInfo>,
+    pub(crate) staged: Vec<crate::xfer::Staged>,
+    pub(crate) remote: Option<RemoteInfo>,
 }
 
 fn now_ms() -> u64 {
@@ -208,6 +231,7 @@ impl Core {
         let until = self.unlocked_until();
         let open = until.is_some();
         let saved_hw = self.load().and_then(|s| s.hw);
+        let (xfers, staged, inbox) = self.xfer_lists();
         let s = self.live_shared.lock().unwrap_or_else(|e| e.into_inner());
         LiveState {
             enabled: self.live_enabled(),
@@ -231,6 +255,10 @@ impl Core {
             reminders: self.reminders_enabled(),
             reminder_count: self.reminder_count(),
             autostart: self.autostart(),
+            xfers,
+            staged,
+            inbox,
+            remote: s.remote.clone(),
         }
     }
 
@@ -352,6 +380,7 @@ impl Core {
             s.detail = detail.into();
             if link != "connected" {
                 s.approvals.clear();
+                s.remote = None;
             }
             changed
         };
@@ -431,13 +460,13 @@ impl Core {
         }
     }
 
-    fn send_cmd(&self, c: Cmd) -> Result<(), String> {
+    pub(crate) fn send_cmd(&self, c: Cmd) -> Result<(), String> {
         let h = self.live.lock().unwrap_or_else(|e| e.into_inner());
         let Some(h) = h.as_ref() else { return Err(ERR_OFFLINE.into()) };
         h.tx.send(c).map_err(|_| ERR_OFFLINE.to_string())
     }
 
-    fn wait<T>(rx: Receiver<Result<T, String>>) -> Result<T, String> {
+    pub(crate) fn wait<T>(rx: Receiver<Result<T, String>>) -> Result<T, String> {
         match rx.recv_timeout(CALLER_WAIT) {
             Ok(r) => r,
             Err(RecvTimeoutError::Timeout) => Err(ERR_NO_ANSWER.into()),
@@ -546,7 +575,9 @@ struct Pending {
 }
 
 #[derive(Default)]
-struct Mem {
+pub(crate) struct Mem {
+    /// G8b: aktarım belleği (yalnız canlı iş parçacığı).
+    pub(crate) x: crate::xfer::XMem,
     /// Bildirimi verilmiş onay kimlikleri (yeniden bağlanmada tekrar bildirilmez).
     notified: HashSet<String>,
     /// Son bilinen oturum durumları ("done"/"error" geçişini yakalamak için).
@@ -619,59 +650,18 @@ fn ident<'a>(core: &Core, slot: &'a mut Option<Ident>) -> Result<&'a Ident, Stri
     slot.as_ref().ok_or_else(|| "Anahtar açılamadı.".to_string())
 }
 
-/// T-O2: canlı bağlantı. `client::Link` ile aynı iletileri konuşur; farkı, ham soketin bir kopyasının bekçi iş
-/// parçacığına verilebilmesi (bağlıyken yoklama gerekmez).
-struct Conn {
-    ch: Channel<TcpStream>,
-    raw: TcpStream,
-    n: u64,
+/// T-O2: canlı bağlantı `client::Link`; ham soketin kopyası (`try_clone_stream`) bekçi iş parçacığına verilir
+/// (bağlıyken yoklama gerekmez).
+fn dial(addr: &str, id: &Ident) -> Result<Link, String> {
+    connect_normal(addr, &id.kp, &id.desk)
 }
 
-fn dial(addr: &str, id: &Ident) -> Result<Conn, String> {
-    let sa: SocketAddr = addr.trim().to_socket_addrs().map_err(|_| "Adres geçersiz.".to_string())?.next().ok_or("Adres geçersiz.")?;
-    let mut s = TcpStream::connect_timeout(&sa, CONNECT_WAIT).map_err(|_| "Bilgisayara ulaşılamadı.".to_string())?;
-    let _ = s.set_nodelay(true);
-    s.set_read_timeout(Some(IO_WAIT)).map_err(|_| "Bağlantı kurulamadı.".to_string())?;
-    s.set_write_timeout(Some(IO_WAIT)).map_err(|_| "Bağlantı kurulamadı.".to_string())?;
-    s.write_all(&[MODE_NORMAL]).map_err(|_| "Bilgisayara ulaşılamadı.".to_string())?;
-    let raw = s.try_clone().map_err(|_| "Bağlantı kurulamadı.".to_string())?;
-    let ch = zodyvel_phone_proto::session::connect(s, &id.kp, b"", Trust::PinnedKey(&id.desk))
-        .map_err(|_| "Bu bilgisayarla eşli değilsin ya da bağlantı reddedildi.".to_string())?;
-    Ok(Conn { ch, raw, n: 0 })
-}
-
-impl Conn {
-    fn send(&mut self, v: Value) -> Result<(), String> {
-        self.ch.send(v.to_string().as_bytes()).map_err(|_| ERR_DROPPED.to_string())
-    }
-    /// Bekçi veri olduğunu söyledi: tek ileti okunur (yarım çerçeve için en çok `IO_WAIT`). Sonra soketin bekleme
-    /// süresi bekçininkine döner.
-    fn recv_now(&mut self) -> Result<Value, String> {
-        let _ = self.raw.set_read_timeout(Some(IO_WAIT));
-        let r = self.ch.recv().map_err(|_| ERR_DROPPED.to_string()).and_then(|b| {
-            if b.len() > MAX_INCOMING * 8 {
-                return Err("İleti çok büyük.".to_string());
-            }
-            serde_json::from_slice(&b).map_err(|_| "İleti okunamadı.".to_string())
-        });
-        let _ = self.raw.set_read_timeout(Some(DEAD_AFTER));
-        r
-    }
-    fn ping(&mut self) -> Result<(), String> {
-        self.send(json!({"t": "ping"}))
-    }
-    /// "agenda" | "folders"
-    fn request(&mut self, what: &str) -> Result<(), String> {
-        self.send(json!({"t": what}))
-    }
-    /// Eylemi imzalayıp yollar; dönen sayı `ack` ile eşleşir. Kullanıcı doğrulaması `signer` içinde olur.
-    fn act(&mut self, action: &Value, signer: &dyn Signer) -> Result<u64, String> {
-        self.n += 1;
-        let a = action.to_string();
-        let sig = signer.sign(&signing_bytes(&self.ch.handshake_hash, self.n, &a))?;
-        self.send(json!({"t": "act", "n": self.n, "a": a, "sig": hex(&sig)}))?;
-        Ok(self.n)
-    }
+/// Bekçi veri olduğunu söyledi: tek ileti okunur (yarım çerçeve için en çok `IO_WAIT`). Sonra soketin bekleme
+/// süresi bekçininkine döner (`raw` aynı soketin kopyası).
+fn recv_now(link: &mut Link, raw: &TcpStream) -> Result<Value, String> {
+    let r = link.recv(IO_WAIT).and_then(|m| m.ok_or_else(|| ERR_DROPPED.to_string()));
+    let _ = raw.set_read_timeout(Some(DEAD_AFTER));
+    r
 }
 
 /// T-O2: bekçi. Soketi engelleyerek bekler (en çok `DEAD_AFTER`; bağlı oturumda ping cevabı ondan çok önce gelir),
@@ -711,7 +701,7 @@ impl Drop for Multicast<'_> {
 }
 
 enum Found {
-    Conn(Box<Conn>),
+    Conn(Box<Link>),
     Stop,
     Nothing,
 }
@@ -938,6 +928,15 @@ fn refuse(core: &Core, c: Cmd) -> bool {
         Cmd::Ask { reply, .. } => {
             let _ = reply.send(Err(ERR_OFFLINE.into()));
         }
+        Cmd::XSend { files, reply, .. } => {
+            // Bağlı değilken hazırlanan dosyalar listede kalır (çağıran `Err` alınca onları silmez).
+            drop(files);
+            let _ = reply.send(Err(ERR_OFFLINE.into()));
+        }
+        Cmd::XAccept { reply, .. } => {
+            let _ = reply.send(Err(ERR_OFFLINE.into()));
+        }
+        Cmd::XDecline { .. } | Cmd::XCancel { .. } => {}
         // Bitmiş bağlantının bekçisinden geç kalan haber.
         Cmd::Wire { .. } => {}
     }
@@ -972,10 +971,11 @@ fn notify_text(core: &Core, mem: &mut Mem, t: &str) {
 }
 
 /// Bağlı oturum. Dönen `bool`: durum iletisi geldi mi (T-O1).
-fn session(core: &Arc<Core>, mut conn: Conn, rx: &Receiver<Cmd>, wake: &Sender<Cmd>, gen: u64, mem: &mut Mem, early: Vec<Cmd>) -> (End, bool) {
+fn session(core: &Arc<Core>, mut conn: Link, rx: &Receiver<Cmd>, wake: &Sender<Cmd>, gen: u64, mem: &mut Mem, early: Vec<Cmd>) -> (End, bool) {
     let (resume, resumed) = channel::<()>();
-    let started = conn.raw.try_clone().and_then(|s| {
-        conn.raw.set_read_timeout(Some(DEAD_AFTER))?;
+    let Ok(raw) = conn.try_clone_stream() else { return (End::Dropped, false) };
+    let started = raw.try_clone().and_then(|s| {
+        raw.set_read_timeout(Some(DEAD_AFTER))?;
         let tx = wake.clone();
         std::thread::Builder::new().name("zv-watch".into()).spawn(move || watch(s, tx, gen, resumed)).map(|_| ())
     });
@@ -983,15 +983,17 @@ fn session(core: &Arc<Core>, mut conn: Conn, rx: &Receiver<Cmd>, wake: &Sender<C
         return (End::Dropped, false);
     }
     let mut got_state = false;
-    let end = session_loop(core, &mut conn, rx, gen, mem, early, &mut got_state, &resume);
+    let end = session_loop(core, &mut conn, &raw, rx, gen, mem, early, &mut got_state, &resume);
+    // G8b: bağlantı bitti: süren aktarımlar iptal, yarım dosyalar ve hazırlanmış geçici kopyalar silinir.
+    crate::xfer::drop_all(core, mem);
     // Bekçi soket kapanınca (Linux'ta hemen, aksi hâlde en geç `DEAD_AFTER` sonra) çıkar; geç kalan haberi `gen` ayıklar.
-    let _ = conn.raw.shutdown(Shutdown::Both);
+    let _ = raw.shutdown(Shutdown::Both);
     drop(resume);
     (end, got_state)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn session_loop(core: &Arc<Core>, conn: &mut Conn, rx: &Receiver<Cmd>, gen: u64, mem: &mut Mem, early: Vec<Cmd>, got_state: &mut bool, resume: &Sender<()>) -> End {
+fn session_loop(core: &Arc<Core>, conn: &mut Link, raw: &TcpStream, rx: &Receiver<Cmd>, gen: u64, mem: &mut Mem, early: Vec<Cmd>, got_state: &mut bool, resume: &Sender<()>) -> End {
     let mut last_rx = Instant::now();
     let mut last_ping = Instant::now();
     // Bağlantı kurulmadan gelen komutlar (bildirimden soğuk açılış) ilk durum gelene dek bekler: yoksa "geçersiz" sayılırdı.
@@ -1005,6 +1007,9 @@ fn session_loop(core: &Arc<Core>, conn: &mut Conn, rx: &Receiver<Cmd>, gen: u64,
             }
         }
         mem.expire();
+        if crate::xfer::tick(core, conn, mem).is_err() {
+            return End::Dropped;
+        }
         let now = Instant::now();
         if now.duration_since(last_rx) >= DEAD_AFTER {
             return End::Dropped;
@@ -1020,13 +1025,17 @@ fn session_loop(core: &Arc<Core>, conn: &mut Conn, rx: &Receiver<Cmd>, gen: u64,
         if let Some(d) = mem.next_deadline() {
             until = until.min(d);
         }
+        // G8b: aktarım sürerken sessizlik süresi denetimi için en çok 5 sn'de bir uyanır.
+        if mem.x.busy() {
+            until = until.min(Instant::now() + Duration::from_secs(5));
+        }
         match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
             Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => return End::Stop,
             Ok(Cmd::Wire { gen: g, open }) if g == gen => {
                 if !open {
                     return End::Dropped;
                 }
-                let m = conn.recv_now();
+                let m = recv_now(conn, raw);
                 let _ = resume.send(());
                 let Ok(m) = m else { return End::Dropped };
                 last_rx = Instant::now();
@@ -1036,6 +1045,12 @@ fn session_loop(core: &Arc<Core>, conn: &mut Conn, rx: &Receiver<Cmd>, gen: u64,
                     if core.reminders_enabled() && conn.request("agenda").is_err() {
                         return End::Dropped;
                     }
+                }
+                if matches!(m.get("t").and_then(Value::as_str), Some("xo" | "xy" | "xc" | "xa" | "xf" | "xx")) {
+                    if crate::xfer::on_message(core, conn, mem, &m).is_err() {
+                        return End::Dropped;
+                    }
+                    continue;
                 }
                 if let Some(end) = on_message(core, mem, &m) {
                     return end;
@@ -1054,7 +1069,7 @@ fn session_loop(core: &Arc<Core>, conn: &mut Conn, rx: &Receiver<Cmd>, gen: u64,
 }
 
 /// `Err(())`: bağlantı koptu.
-fn run_cmd(core: &Core, link: &mut Conn, mem: &mut Mem, c: Cmd) -> Result<(), ()> {
+fn run_cmd(core: &Core, link: &mut Link, mem: &mut Mem, c: Cmd) -> Result<(), ()> {
     match c {
         Cmd::Decide { id, allow, reply } => decide_now(core, link, mem, &id, allow, reply),
         Cmd::Act { action, prompt, reply } => send_signed(core, link, mem, &action, prompt, None, Some(reply)),
@@ -1066,12 +1081,16 @@ fn run_cmd(core: &Core, link: &mut Conn, mem: &mut Mem, c: Cmd) -> Result<(), ()
             mem.asks.push((what, Instant::now() + ASK_WAIT, reply));
             Ok(())
         }
+        Cmd::XSend { files, prompt, reply } => crate::xfer::run_send(core, link, mem, files, prompt, reply),
+        Cmd::XAccept { id, reply } => crate::xfer::run_accept(core, link, mem, &id, reply),
+        Cmd::XDecline { id } => crate::xfer::run_decline(core, link, mem, &id),
+        Cmd::XCancel { id } => crate::xfer::run_cancel(core, link, mem, &id),
         Cmd::Stop | Cmd::Wire { .. } => Ok(()),
     }
 }
 
 /// İmzalar ve yollar. Kimlik doğrulama iptali/hatası bağlantıyı bozmaz; hiçbir şey gitmez.
-fn send_signed(core: &Core, link: &mut Conn, mem: &mut Mem, action: &Value, prompt: Prompt, approval: Option<String>, reply: Option<Reply<()>>) -> Result<(), ()> {
+fn send_signed(core: &Core, link: &mut Link, mem: &mut Mem, action: &Value, prompt: Prompt, approval: Option<String>, reply: Option<Reply<()>>) -> Result<(), ()> {
     let signer = core.signer(prompt);
     let rec = Recording { inner: &signer, err: Default::default() };
     match link.act(action, &rec) {
@@ -1104,7 +1123,7 @@ fn send_signed(core: &Core, link: &mut Conn, mem: &mut Mem, action: &Value, prom
     }
 }
 
-fn decide_now(core: &Core, link: &mut Conn, mem: &mut Mem, id: &str, allow: bool, reply: Option<Reply<()>>) -> Result<(), ()> {
+fn decide_now(core: &Core, link: &mut Link, mem: &mut Mem, id: &str, allow: bool, reply: Option<Reply<()>>) -> Result<(), ()> {
     let fail = |reply: Option<Reply<()>>, msg: &str| match reply {
         Some(r) => {
             let _ = r.send(Err(msg.into()));
@@ -1265,10 +1284,15 @@ fn on_state(core: &Arc<Core>, mem: &mut Mem, m: &Value) {
         }
     }
     mem.status = sessions.iter().map(|s| (s.id.clone(), s.status.clone())).collect();
+    let remote = m
+        .get("remote")
+        .filter(|r| r.get("active").and_then(Value::as_bool) == Some(true))
+        .map(|r| RemoteInfo { paused: r.get("paused").and_then(Value::as_bool).unwrap_or(false), started: r.get("started").and_then(Value::as_i64).unwrap_or(0) });
 
     let changed = {
         let mut s = core.live_shared.lock().unwrap_or_else(|e| e.into_inner());
-        let changed = s.link != "connected" || !s.detail.is_empty() || s.approvals != approvals || s.sessions != sessions;
+        let changed = s.link != "connected" || !s.detail.is_empty() || s.approvals != approvals || s.sessions != sessions || s.remote != remote;
+        s.remote = remote;
         s.link = "connected".into();
         s.detail = String::new();
         s.approvals = approvals.clone();

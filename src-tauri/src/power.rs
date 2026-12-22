@@ -4,19 +4,30 @@
 //! penceresine `WM_POWERBROADCAST` ile bildirir; durum yalnız o an okunur (`GetSystemPowerStatus`, ucuz
 //! bir çekirdek çağrısı). Özellik kapalıyken kayıt bırakılır, gelen ileti yok sayılır ve hiçbir şey
 //! okunmaz. Pili olmayan bilgisayarda arayüze hiçbir şey gitmez (pil görünmez).
+//!
+//! `GetSystemPowerStatus` USB UPS'i de pil sayar; bu yüzden pil aygıtları bir kez (SetupAPI + pil IOCTL'leri)
+//! sorulur ve yalnız gerçek sistem pili (dizüstü) olan bilgisayarda pil var sayılır.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, HDEVINFO, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SetupDiDestroyDeviceInfoList,
+    SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+};
+use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Power::{
-    GetSystemPowerStatus, HPOWERNOTIFY, RegisterPowerSettingNotification, SYSTEM_POWER_STATUS, UnregisterPowerSettingNotification,
+    BATTERY_INFORMATION, BATTERY_IS_SHORT_TERM, BATTERY_QUERY_INFORMATION, BATTERY_SYSTEM_BATTERY, BatteryInformation, GUID_DEVICE_BATTERY,
+    GetSystemPowerStatus, HPOWERNOTIFY, IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG, RegisterPowerSettingNotification,
+    SYSTEM_POWER_STATUS, UnregisterPowerSettingNotification,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{DEVICE_NOTIFY_WINDOW_HANDLE, PBT_APMPOWERSTATUSCHANGE, PBT_POWERSETTINGCHANGE, WM_POWERBROADCAST};
-use windows::core::GUID;
+use windows::core::{GUID, PCWSTR};
 
 use crate::win::Hwnd;
 
@@ -58,7 +69,104 @@ pub fn battery_from(status: &SYSTEM_POWER_STATUS) -> Option<Battery> {
     })
 }
 
+/// Aygıtların `BATTERY_INFORMATION.Capabilities` değerlerinden karar: en az biri sistem pili mi.
+/// UPS de `BATTERY_SYSTEM_BATTERY` bildirebilir; onu `BATTERY_IS_SHORT_TERM` (kısa kesintiler için) ayırır.
+fn is_laptop(capabilities: &[u32]) -> bool {
+    capabilities.iter().any(|c| c & BATTERY_SYSTEM_BATTERY != 0 && c & BATTERY_IS_SHORT_TERM == 0)
+}
+
+/// Takılı her pil aygıtının yetenekleri; sorulamayan aygıt atlanır.
+fn battery_capabilities() -> Vec<u32> {
+    let mut found = Vec::new();
+    let flags = DIGCF_PRESENT | DIGCF_DEVICEINTERFACE;
+    let Ok(set) = (unsafe { SetupDiGetClassDevsW(Some(&GUID_DEVICE_BATTERY), PCWSTR::null(), None, flags) }) else {
+        return found;
+    };
+    for index in 0..32 {
+        let mut interface = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+        if unsafe { SetupDiEnumDeviceInterfaces(set, None, &GUID_DEVICE_BATTERY, index, &mut interface) }.is_err() {
+            break;
+        }
+        found.extend(device_capabilities(set, &interface));
+    }
+    let _ = unsafe { SetupDiDestroyDeviceInfoList(set) };
+    found
+}
+
+/// Aygıt yolunu bulur, açar ve pilin yeteneklerini sorar.
+fn device_capabilities(set: HDEVINFO, interface: &SP_DEVICE_INTERFACE_DATA) -> Option<u32> {
+    let mut needed = 0u32;
+    // İlk çağrı yalnız gereken boyutu verir (hata döner).
+    let _ = unsafe { SetupDiGetDeviceInterfaceDetailW(set, interface, None, 0, Some(&mut needed), None) };
+    if (needed as usize) < size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() {
+        return None;
+    }
+    // u32 dizisi: yapının hizası sağlanır.
+    let mut buffer = vec![0u32; (needed as usize).div_ceil(4)];
+    let detail = buffer.as_mut_ptr().cast::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>();
+    unsafe {
+        (*detail).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+        SetupDiGetDeviceInterfaceDetailW(set, interface, Some(detail), needed, None, None).ok()?;
+    }
+    let path = PCWSTR(unsafe { &raw const (*detail).DevicePath }.cast::<u16>());
+    let access = (GENERIC_READ | GENERIC_WRITE).0;
+    let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    let device = unsafe { CreateFileW(path, access, share, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) }.ok()?;
+    let capabilities = query_capabilities(device);
+    let _ = unsafe { CloseHandle(device) };
+    capabilities
+}
+
+/// Açık pil aygıtına etiketini, sonra bilgisini sorar (boş yuvada `None`).
+fn query_capabilities(device: HANDLE) -> Option<u32> {
+    let mut returned = 0u32;
+    // Bekleme 0: boş yuva hemen döner.
+    let wait = 0u32;
+    let mut tag = 0u32;
+    unsafe {
+        DeviceIoControl(
+            device,
+            IOCTL_BATTERY_QUERY_TAG,
+            Some((&raw const wait).cast()),
+            size_of::<u32>() as u32,
+            Some((&raw mut tag).cast()),
+            size_of::<u32>() as u32,
+            Some(&mut returned),
+            None,
+        )
+    }
+    .ok()?;
+    if tag == 0 {
+        return None;
+    }
+    let query = BATTERY_QUERY_INFORMATION { BatteryTag: tag, InformationLevel: BatteryInformation, AtRate: 0 };
+    let mut info = BATTERY_INFORMATION::default();
+    unsafe {
+        DeviceIoControl(
+            device,
+            IOCTL_BATTERY_QUERY_INFORMATION,
+            Some((&raw const query).cast()),
+            size_of::<BATTERY_QUERY_INFORMATION>() as u32,
+            Some((&raw mut info).cast()),
+            size_of::<BATTERY_INFORMATION>() as u32,
+            Some(&mut returned),
+            None,
+        )
+    }
+    .ok()?;
+    Some(info.Capabilities)
+}
+
+/// Bu bilgisayarda sistem pili var mı. İlk soruda bir kez bakılır, sonra önbellekten (yoklama yok).
+fn system_battery_present() -> bool {
+    static PRESENT: OnceLock<bool> = OnceLock::new();
+    *PRESENT.get_or_init(|| is_laptop(&battery_capabilities()))
+}
+
 fn read() -> Option<Battery> {
+    if !system_battery_present() {
+        return None;
+    }
     let mut status = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
     battery_from(&status)
@@ -104,12 +212,14 @@ fn publish() {
         return;
     }
     *last = next;
-    let _ = power.app.emit("power://battery", next);
+    let _ = power.app.emit_to("island", "power://battery", next);
 }
 
 /// Ayarlardan: pil özelliklerinden biri açıksa Windows'a kayıt olunur, hepsi kapalıysa kayıt bırakılır.
 pub fn set_enabled(_app: &AppHandle, on: bool) {
     let Some(power) = POWER.get() else { return };
+    // Sistem pili olmayan bilgisayarda özellik hep kapalı gibi davranır.
+    let on = on && system_battery_present();
     if ENABLED.swap(on, Ordering::Relaxed) == on {
         return;
     }
@@ -131,10 +241,10 @@ pub fn set_enabled(_app: &AppHandle, on: bool) {
     }
 }
 
-/// Ayarlar → Özellikler: bu bilgisayarda pil var mı (sayfa açılınca bir kez okunur).
+/// Ayarlar → Özellikler: bu bilgisayarda sistem pili var mı (yoksa Pil bölümü gizlenir).
 #[tauri::command]
 pub fn power_present() -> bool {
-    read().is_some()
+    system_battery_present()
 }
 
 /// Geçerli pil durumu; özellik kapalıysa ya da pil yoksa `None`.
@@ -169,6 +279,35 @@ mod tests {
     fn desktop_without_battery_has_no_battery() {
         assert_eq!(battery_from(&status(1, 128, 255, 0, u32::MAX)), None);
         assert_eq!(battery_from(&status(1, 255, 255, 0, u32::MAX)), None);
+    }
+
+    #[test]
+    fn system_battery_means_laptop() {
+        assert!(is_laptop(&[BATTERY_SYSTEM_BATTERY]));
+        // Göreli kapasite gibi başka bitler sonucu değiştirmez; yanında UPS olsa da dizüstü.
+        assert!(is_laptop(&[BATTERY_SYSTEM_BATTERY | 0x4000_0000]));
+        assert!(is_laptop(&[BATTERY_SYSTEM_BATTERY | BATTERY_IS_SHORT_TERM, BATTERY_SYSTEM_BATTERY]));
+    }
+
+    #[test]
+    fn no_system_battery_means_desktop() {
+        assert!(!is_laptop(&[]));
+        // Sistemi beslemeyen pil (ör. çevre birimi).
+        assert!(!is_laptop(&[0, 0x4000_0000]));
+    }
+
+    #[test]
+    fn ups_alone_is_not_a_battery() {
+        assert!(!is_laptop(&[BATTERY_SYSTEM_BATTERY | BATTERY_IS_SHORT_TERM]));
+        assert!(!is_laptop(&[BATTERY_IS_SHORT_TERM]));
+    }
+
+    /// Gerçek donanım yoklaması (elle): `cargo test probe_batteries -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn probe_batteries() {
+        let found = battery_capabilities();
+        println!("capabilities: {found:08x?}, laptop: {}", is_laptop(&found));
     }
 
     #[test]

@@ -21,13 +21,19 @@ use zodyvel_phone_proto::discovery::{Announcement, qr_svg};
 use zodyvel_phone_proto::net::{is_local_bind, listening_allowed, query_profiles};
 use zodyvel_phone_proto::proto::{self, Action, AgendaView, FolderItem, StateView, folder_id};
 use zodyvel_phone_proto::server::{Bridge, Event, Host, now_secs};
+use zodyvel_phone_proto::xfer::{Dir, XState, XferConfig, XferEvent};
 
 use crate::agents::AgentHub;
 use crate::tasks::TaskHub;
 
+/// Telefon özelliği kullanıcılara kapalı (22.12.2026): ayarlarda sayfası yok, eski ayar dosyasında açık kalmış
+/// olsa bile köprü hiç başlamaz. Yeniden açarken `src/settings/pages.ts` ve `Settings.svelte` içine sayfa da eklenir.
+pub const AVAILABLE: bool = false;
+
 /// Telefonların önce denediği port (doluysa sistem seçer; telefon mDNS ile bulur).
 const PREFERRED_PORT: u16 = 47821;
-const NET_CACHE: Duration = Duration::from_secs(30);
+/// Ağ profili (Özel/Ortak) PowerShell ile sorulur; adres değişince önbellek hemen düşer, bu yüzden seyrek yeter (derin analiz 3-#8).
+const NET_CACHE: Duration = Duration::from_secs(5 * 60);
 const IP_CACHE: Duration = Duration::from_secs(1);
 const VAULT_KEY: &str = crate::secrets::PHONE_VAULT;
 const MAX_AUDIT: usize = 50;
@@ -77,6 +83,42 @@ struct AppHost {
     rev: Mutex<Option<(SystemTime, Arc<Revocations>)>>,
     rev_busy: AtomicBool,
     rev_tried: Mutex<Option<Instant>>,
+    /// G8a: aktarım ayarı önbelleği (her iletide ayar kopyalanmasın): (okunduğu an, ayar).
+    xcfg: Mutex<Option<(Instant, Option<XferConfig>)>>,
+}
+
+/// Ayar önbelleğinin ömrü: boyut sınırı değişince en geç bu kadar sonra uygulanır.
+const XCFG_TTL: Duration = Duration::from_secs(2);
+
+/// Gelenler klasörü: `Belgeler\Zodyvel\Gelenler` (karar).
+fn incoming_dir(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().document_dir().ok()?.join("Zodyvel").join("Gelenler"))
+}
+
+/// Windows "web işareti" (Zone.Identifier, bölge 3 = İnternet): SmartScreen/Office telefondan gelen dosyayı
+/// güvenilmez sayar. En iyi çaba; NTFS dışında sessizce atlanır.
+fn mark_of_the_web(path: &std::path::Path) {
+    let mut ads = path.as_os_str().to_owned();
+    ads.push(":Zone.Identifier");
+    let _ = std::fs::write(PathBuf::from(ads), "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+
+/// Arayüze giden aktarım durumu (içeriksiz: ad, boyut, ilerleme).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct XferOut {
+    id: String,
+    device: String,
+    /// "in" (telefondan) | "out" (telefona).
+    dir: &'static str,
+    name: String,
+    size: u64,
+    done: u64,
+    /// "offered" | "running" | "done" | "cancelled" | "failed"
+    state: &'static str,
+    /// Başarısızlık nedeni kodu (ext, size, hash, denied…).
+    why: Option<String>,
+    sha: String,
 }
 
 /// `%LOCALAPPDATA%\Zodyvel\attestation-status.json`: herkese açık listenin son kopyası (gizli değil).
@@ -222,7 +264,10 @@ fn session_in_view(view: &StateView, session: &str) -> bool {
 
 impl Host for AppHost {
     fn state(&self) -> StateView {
-        self.agents().phone_view()
+        let mut v = self.agents().phone_view();
+        // M2: Uzaktan Kontrol telefonda yalnız etiket (bayrak + başlangıç; içerik yok).
+        v.remote = crate::remote::telefon_durumu().map(|(paused, started)| proto::RemoteView { active: true, paused, started });
+        v
     }
 
     fn act(&self, _device: &str, a: Action) -> Result<(), String> {
@@ -304,7 +349,7 @@ impl Host for AppHost {
 
     fn network_ok(&self) -> bool {
         // Ağ değişimi (Wi-Fi/ağ değişti, dinlenen adres artık varsayılan arayüzün adresi değil) en geç
-        // 1 sn'de yakalanır: ucuz yerel sorgu, PowerShell yok. Profil (Özel/Ortak) sorgusu 30 sn önbellekli.
+        // 1 sn'de yakalanır: ucuz yerel sorgu, PowerShell yok. Profil (Özel/Ortak) sorgusu 5 dk önbellekli.
         if let Some(bound) = *lock(&self.bound) {
             let mut ipc = lock(&self.ip_check);
             let fresh = ipc.is_some_and(|(at, _)| at.elapsed() < IP_CACHE);
@@ -328,6 +373,40 @@ impl Host for AppHost {
         let ok = query_profiles().is_some_and(|p| listening_allowed(&p));
         *cache = Some((Instant::now(), ok));
         ok
+    }
+
+    fn xfer_config(&self) -> Option<XferConfig> {
+        let mut c = lock(&self.xcfg);
+        if let Some((at, cfg)) = c.as_ref()
+            && at.elapsed() < XCFG_TTL
+        {
+            return cfg.clone();
+        }
+        let mb = u64::from(crate::settings::current(&self.app).phone_files.max_mb.clamp(1, 4096));
+        let cfg = incoming_dir(&self.app).map(|dir| XferConfig { max_bytes: mb * 1024 * 1024, dir });
+        *c = Some((Instant::now(), cfg.clone()));
+        cfg
+    }
+
+    fn xfer_event(&self, device: &str, e: &XferEvent) {
+        // device = "ad · kimlik"; arayüze yalnız kimlik gider.
+        let dev_id = device.rsplit(" · ").next().unwrap_or(device).to_owned();
+        let (state, why) = match &e.state {
+            XState::Offered => ("offered", None),
+            XState::Running => ("running", None),
+            XState::Done => ("done", None),
+            XState::Cancelled => ("cancelled", None),
+            XState::Failed(w) => ("failed", Some(w.clone())),
+        };
+        if e.dir == Dir::In && e.state == XState::Done
+            && let Some(path) = &e.path
+        {
+            // Telefondan gelen dosya: web işareti + rafa "Telefondan" etiketiyle. Hiçbir zaman açılmaz.
+            mark_of_the_web(path);
+            crate::shelf::add_incoming(&self.app, path);
+        }
+        let out = XferOut { id: e.id.clone(), device: dev_id, dir: if e.dir == Dir::In { "in" } else { "out" }, name: e.name.clone(), size: e.size, done: e.done, state, why, sha: e.sha.clone() };
+        let _ = self.app.emit("phone://xfer", &out);
     }
 
     fn revocations(&self) -> Option<Arc<Revocations>> {
@@ -388,6 +467,7 @@ impl PhoneHub {
             rev: Mutex::new(None),
             rev_busy: AtomicBool::new(false),
             rev_tried: Mutex::new(None),
+            xcfg: Mutex::new(None),
         });
         if !host.network_ok() {
             inner.problem = Some("Ağ 'Özel' değil (Windows'ta Ortak/Genel). Ev ağını Özel yap, sonra yeniden dene.".into());
@@ -445,6 +525,7 @@ pub fn init(app: &AppHandle, enabled: bool) {
 
 /// Ayarlar → Modüller → Telefon açılıp kapanınca (kapalıyken hiçbir şey çalışmaz).
 pub fn set_enabled(app: &AppHandle, enabled: bool) {
+    let enabled = enabled && AVAILABLE;
     let Some(hub) = app.try_state::<Arc<PhoneHub>>() else { return };
     let old = {
         let mut inner = lock(&hub.inner);
@@ -660,6 +741,33 @@ pub fn phone_revoke_all(app: AppHandle, hub: State<'_, Arc<PhoneHub>>) -> Result
     result
 }
 
+/// G8a: raftaki dosyayı bağlı telefona teklif eder ("Telefona gönder"). `id`: raf öğesi; yol Rust'ta raftan
+/// çözülür, arayüz ham dosya yolu veremez (denetim D7). Telefon cihaz kilidiyle (parmak izi/PIN) onaylayınca
+/// aktarım başlar; ilerleme `phone://xfer` olaylarıyla gelir. `device`: verilmezse bağlı ilk telefon. Döner: aktarım kimliği.
+#[tauri::command]
+pub async fn phone_send_file(app: AppHandle, id: u64, device: Option<String>) -> Result<String, String> {
+    let path = crate::shelf::path_of(&app, id)?;
+    let hub = app.state::<Arc<PhoneHub>>().inner().clone();
+    let ticket = {
+        let inner = lock(&hub.inner);
+        let r = inner.running.as_ref().ok_or("Telefon köprüsü çalışmıyor.")?;
+        let id = match device {
+            Some(d) => d,
+            None => r.bridge.devices().into_iter().find(|d| d.connected).map(|d| d.id).ok_or("Bağlı telefon yok.")?,
+        };
+        r.bridge.send_ticket(&id)?
+    };
+    // SHA-256 hesabı hub kilidi dışında, arayüz iş parçacığını tutmadan.
+    tauri::async_runtime::spawn_blocking(move || ticket.run(std::path::Path::new(&path))).await.map_err(|e| e.to_string())?
+}
+
+/// G8a: süren aktarımı (gelen ya da giden) iptal eder; yarım dosya silinir.
+#[tauri::command]
+pub fn phone_xfer_cancel(hub: State<'_, Arc<PhoneHub>>, device: String, id: String) -> bool {
+    let inner = lock(&hub.inner);
+    inner.running.as_ref().is_some_and(|r| r.bridge.cancel_transfer(&device, &id))
+}
+
 /// Ağ Özel yapıldıktan / Wi-Fi değiştikten sonra dinlemeyi yeniden dener.
 #[tauri::command]
 pub fn phone_retry(app: AppHandle, hub: State<'_, Arc<PhoneHub>>) {
@@ -685,6 +793,7 @@ mod tests {
         StateView {
             sessions: ids.iter().map(|id| SessionView { id: (*id).into(), tool: "claude".into(), name: "x".into(), status: "running".into(), step: String::new(), reply: None, ..Default::default() }).collect(),
             approvals: Vec::new(),
+            remote: None,
         }
     }
 

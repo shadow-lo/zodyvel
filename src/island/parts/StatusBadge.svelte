@@ -26,16 +26,14 @@
     border-radius: 999px;
     font-size: var(--fs-11);
     white-space: nowrap;
-    color: var(--c);
-    background: color-mix(in srgb, var(--c) 13%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 18%, transparent);
+    color: var(--text-2);
+    background: var(--wa-6);
   }
   .dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: var(--c);
-    box-shadow: 0 0 6px var(--c);
   }
   .running {
     --c: var(--teal);

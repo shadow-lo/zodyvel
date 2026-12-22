@@ -32,6 +32,7 @@ describe('kısayol kaydedici', () => {
     expect(keyName(48)).toBe('0');
     expect(keyName(112)).toBe('F1');
     expect(keyName(135)).toBe('F24');
-    expect(keyName(9)).toBeNull();
+    expect(keyName(9)).toBe('Tab'); // Z5: Sekmeler arası geç (Ctrl+Tab)
+    expect(keyName(27)).toBeNull();
   });
 });

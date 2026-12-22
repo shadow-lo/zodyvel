@@ -1,6 +1,6 @@
 <script lang="ts">
   // Yeni görev: masaüstünün son klasörlerinden biri (opak kimlik; yol telefona inmez), görev metni, Başlat.
-  // İzin kipi her zaman "varsayılan"; telefondan yükseltilemez. Korumasız telefonda kapalı (O9, tasarım kararı).
+  // İzin kipi her zaman "varsayılan"; telefondan yükseltilemez. Korumasız telefonda kapalı (O9, karar).
   import Icon from '../ui/Icon.svelte';
   import { ipc } from '../lib/ipc';
   import { errText } from '../lib/format';

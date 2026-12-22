@@ -84,12 +84,19 @@ impl Platform for Switch {
             p.multicast(on)
         }
     }
+    fn save_file(&self, path: &std::path::Path, name: &str) -> Result<String, String> {
+        cur().ok_or("Uygulamayı aç.")?.save_file(path, name)
+    }
     fn changed(&self) {
         if let Some(p) = cur() {
             p.changed()
         }
     }
 }
+
+/// G8b: paylaşımla dosya geldi (yük: hazırlananlar + reddedilenler); arayüz Aktar sekmesini açar.
+#[cfg_attr(not(mobile), allow(dead_code))]
+const XFER_SHARED: &str = "xfer-shared";
 
 /// A-O1: arayüzün dinlediği olay (yükü yok; arayüz `live_state` ile çeker).
 const LIVE_CHANGED: &str = "live-changed";
@@ -165,6 +172,7 @@ impl<R: Runtime> Platform for Android<R> {
             Notice::Finished { session } => ks.post_notice("finished", "", session, "", false),
             Notice::Failed { session } => ks.post_notice("failed", "", session, "", false),
             Notice::Info(t) => ks.post_notice("info", "", "", t, false),
+            Notice::FileReceived => ks.post_notice("received", "", "", "", false),
         };
     }
     fn reminders(&self, list: &[Reminder]) {
@@ -174,6 +182,9 @@ impl<R: Runtime> Platform for Android<R> {
     }
     fn multicast(&self, on: bool) {
         let _ = self.0.keystore().multicast(on);
+    }
+    fn save_file(&self, path: &std::path::Path, name: &str) -> Result<String, String> {
+        self.0.keystore().save_file(&path.to_string_lossy(), name).map_err(|_| "Dosya kaydedilemedi.".to_string())
     }
     fn changed(&self) {
         let _ = self.0.emit(LIVE_CHANGED, ());
@@ -306,6 +317,55 @@ async fn autostart_set(core: Shared<'_>, on: bool) -> Result<(), String> {
     let c = core.inner().clone();
     blocking(move || c.autostart_set(on)).await?
 }
+/// G8b: Galeri/belge seçici; seçilenler özgün baytlarıyla hazırlanır (gönderme ayrı, cihaz kilidiyle).
+#[tauri::command]
+async fn xfer_pick<R: Runtime>(core: Shared<'_>, app: AppHandle<R>) -> Result<zodyvel_phone_core::StageResult, String> {
+    let c = core.inner().clone();
+    blocking(move || {
+        let v = app.keystore().pick_files().map_err(|_| "Dosya seçilemedi.".to_string())?;
+        Ok(c.xfer_share(v.get("files").cloned().unwrap_or_default(), v.get("rejected").cloned().unwrap_or_default()))
+    })
+    .await?
+}
+/// Hazırlanan bir (ya da `id` yoksa hepsini) dosyayı atar.
+#[tauri::command]
+async fn xfer_unstage(core: Shared<'_>, id: Option<String>) -> Result<(), String> {
+    let c = core.inner().clone();
+    blocking(move || c.xfer_unstage(id.as_deref())).await
+}
+/// Hazırlananları bilgisayara yollar: TEK cihaz kilidi doğrulaması, ancak ondan sonra teklif gider.
+#[tauri::command]
+async fn xfer_send(core: Shared<'_>) -> Result<usize, String> {
+    let c = core.inner().clone();
+    blocking(move || c.xfer_send_staged()).await?
+}
+/// Bilgisayarın dosya teklifini kabul et (cihaz kilidi imzası) / reddet / süren aktarımı iptal et.
+#[tauri::command]
+async fn xfer_accept(core: Shared<'_>, id: String) -> Result<(), String> {
+    let c = core.inner().clone();
+    blocking(move || c.xfer_accept(&id)).await?
+}
+#[tauri::command]
+async fn xfer_decline(core: Shared<'_>, id: String) -> Result<(), String> {
+    let c = core.inner().clone();
+    blocking(move || c.xfer_decline(&id)).await?
+}
+#[tauri::command]
+async fn xfer_cancel(core: Shared<'_>, id: String) -> Result<(), String> {
+    let c = core.inner().clone();
+    blocking(move || c.xfer_cancel(&id)).await?
+}
+/// Gelen kutusundaki dosyayı Galeri/İndirilenler'e kopyalar (yalnız kullanıcı dokununca).
+#[tauri::command]
+async fn xfer_save(core: Shared<'_>, name: String) -> Result<String, String> {
+    let c = core.inner().clone();
+    blocking(move || c.xfer_save(&name)).await?
+}
+#[tauri::command]
+async fn xfer_delete(core: Shared<'_>, name: String) -> Result<(), String> {
+    let c = core.inner().clone();
+    blocking(move || c.xfer_delete(&name)).await?
+}
 #[tauri::command]
 async fn battery_exempt<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
     blocking(move || app.keystore().battery_exempt().map_err(|_| "Pil ayarı açılamadı.".to_string())).await?
@@ -330,9 +390,15 @@ pub fn run() {
             #[cfg(mobile)]
             {
                 let c2 = c.clone();
+                let h2 = handle.clone();
                 let _ = handle.keystore().set_event_handler(move |ev| match ev {
                     tauri_plugin_zkeystore::Event::Decide { id, allow } => {
                         let _ = c2.decide(&id, allow);
+                    }
+                    tauri_plugin_zkeystore::Event::Share { files, rejected } => {
+                        // G8b: paylaşım menüsünden gelen dosyalar hazırlananlara girer; gönderme uygulamada, cihaz kilidiyle.
+                        let res = c2.xfer_share(files, rejected);
+                        let _ = h2.emit(XFER_SHARED, res);
                     }
                 });
             }
@@ -354,7 +420,8 @@ pub fn run() {
     })
     .invoke_handler(tauri::generate_handler![
         app_state, pair_begin, pair_finish, pair_cancel, probe, unlock, lock, unpair, live_state, live_resume, live_set_enabled, live_decide,
-        live_answer, live_note, live_task, live_new_task, live_stop, live_folders, live_agenda, reminders_set, autostart_set, battery_exempt
+        live_answer, live_note, live_task, live_new_task, live_stop, live_folders, live_agenda, reminders_set, autostart_set, battery_exempt, xfer_pick, xfer_unstage, xfer_send, xfer_accept, xfer_decline, xfer_cancel, xfer_save,
+        xfer_delete
     ])
     .build(tauri::generate_context!())
     .expect("Zodyvel telefon uygulaması başlatılamadı")

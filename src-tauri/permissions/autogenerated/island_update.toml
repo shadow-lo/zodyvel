@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-update"
+description = "Enables the island_update command without any pre-configured scope."
+commands.allow = ["island_update"]
+
+[[permission]]
+identifier = "deny-island-update"
+description = "Denies the island_update command without any pre-configured scope."
+commands.deny = ["island_update"]

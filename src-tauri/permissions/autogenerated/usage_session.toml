@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-usage-session"
+description = "Enables the usage_session command without any pre-configured scope."
+commands.allow = ["usage_session"]
+
+[[permission]]
+identifier = "deny-usage-session"
+description = "Denies the usage_session command without any pre-configured scope."
+commands.deny = ["usage_session"]

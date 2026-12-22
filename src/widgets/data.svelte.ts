@@ -1,0 +1,280 @@
+// Widget penceresinin veri akışı (W3). Yeni yoklama yok: ajan özeti, limitler ve Bugün verisi adaya giden aynı
+// olaylardan gelir (Rust yalnız pencere varken widget pencerelerine de yayar). Her widget yalnız kendi akışını
+// ister: eklenmemiş widget'ın verisi okunmaz. Saat dakikada bir tikler; boşta başka zamanlayıcı yok.
+import { call, callOrThrow, inTauri, on } from '../lib/ipc';
+import type { AgentSession, MusicUpdate, NowPlaying, PlanAccount, Settings, TodayData, TodayOp, WidgetLook, WidgetPlace } from '../lib/types';
+
+/** Widget'lara giden asgari ajan görüntüsü (Rust `widget_agents`: onay, cevap, dosya içermez). */
+interface AgentsView {
+  agents: AgentSession[];
+}
+import { applyTheme } from '../lib/theme';
+import { dayKey, weekDays } from '../lib/water';
+import type { NobetData, WeatherData } from './extra';
+import { untilNextMinute, WIDGET_IDS, type WidgetId, type WidgetLoad } from './model';
+
+export const wd = $state({
+  now: Date.now(),
+  agents: [] as AgentSession[],
+  limits: [] as PlanAccount[],
+  today: null as TodayData | null,
+  /** İlk okuma başarısız oldu (kart "yükleniyor"da takılı kalmasın). */
+  todayMissed: false,
+  /** Animasyon düzeyi (Ayarlar › Görünüm): 'less' ve 'off' nabzı kapatır. */
+  motion: 'full' as 'full' | 'less' | 'off',
+  /** AI modülü (kapalıysa oturum verisi hiç istenmez). */
+  agentsOn: true,
+  /** "Zody'ye sor" çubuğu açık mı (kapalıysa düğmesi çizilmez). */
+  askOn: true,
+  todayOn: true,
+  /** Bugün modülü (yapılacaklar + Zodymetre); Ajanda'dan ayrı. */
+  todosOn: true,
+  musicOn: true,
+  /** Sistem modülü (kapalıysa kart ölçüm istemez, "kapalı" der). */
+  systemOn: true,
+  load: null as WidgetLoad | null,
+  /** GitHub nöbeti (Rust `widgets_nobet`: nöbetin bildikleri, ağ isteği yok). */
+  nobet: null as NobetData | null,
+  nobetMissed: false,
+  /** Hava durumu: modül açık mı, seçili yer, son değer. */
+  weatherOn: false,
+  weatherCity: '',
+  weather: null as WeatherData | null,
+  /** Son istekte değer gelmedi (çevrimdışı ya da ilk istek sürüyor); kart "yükleniyor"da takılı kalmasın. */
+  weatherMissed: false,
+  /** Su ve mola modülü: bugünün bardakları ve hedef. */
+  waterOn: true,
+  waterGoal: 8,
+  /** Su saatleri (saat): hedef bu aralığa yayılır. */
+  waterFrom: 9,
+  waterTo: 21,
+  glasses: 0,
+  /** Bugünden önceki altı günün bardakları, eskiden yeniye. */
+  waterWeek: [0, 0, 0, 0, 0, 0] as number[],
+  /** Kullanıcının seçtiği widget'lar ve sırası; ayarlar gelene kadar null (hiçbiri çizilmez/okunmaz). */
+  list: null as readonly WidgetId[] | null,
+  /** Masaüstündeki yer ve boyutlar (layout.ts çözer). */
+  places: [] as WidgetPlace[],
+  /** Çekmecenin kendi listesi ve yerleşimi (drawer-layout.ts çözer); masaüstündekinden bağımsız. */
+  drawerList: null as readonly WidgetId[] | null,
+  drawerPlaces: [] as WidgetPlace[],
+  /** Görünüm: 'island' sade (tek nötr zemin), 'black' siyah, 'color' her widget kendi renginde (colors.css `data-look`). */
+  look: 'island' as WidgetLook,
+  /** Saat notu (Ayarlar › Saat ile aynı metin). */
+  note: '',
+  music: null as NowPlaying | null,
+  artUrl: null as string | null,
+});
+
+const known = (list: readonly string[] | undefined) => (list ?? WIDGET_IDS).filter((id): id is WidgetId => (WIDGET_IDS as readonly string[]).includes(id));
+export function setLook(look: WidgetLook): void {
+  wd.look = look;
+  document.documentElement.dataset.look = look;
+}
+
+function prefs(s: Settings | undefined) {
+  if (!s) return;
+  setLook(s.features?.widgetLook ?? 'island');
+  if (s.appearance) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout);
+  wd.motion = s.island?.motion ?? 'full';
+  wd.agentsOn = s.modules?.agents ?? true;
+  wd.askOn = s.features?.askBar ?? true;
+  wd.todayOn = s.modules?.agenda ?? true;
+  wd.todosOn = s.modules?.today ?? true;
+  wd.musicOn = s.modules?.music ?? true;
+  wd.systemOn = s.modules?.system ?? true;
+  wd.note = s.clock?.note ?? '';
+  wd.waterOn = s.features?.water ?? true;
+  wd.waterGoal = s.features?.waterGoal ?? 8;
+  wd.waterFrom = s.features?.waterFrom ?? 9;
+  wd.waterTo = s.features?.waterTo ?? 21;
+  wd.weatherOn = s.features?.widgetWeather ?? false;
+  wd.weatherCity = s.features?.weatherCity ?? '';
+  // Liste aynıysa dokunulmaz: akışlar boşuna yeniden kurulmasın.
+  const list = known(s.features?.widgetList);
+  const drawer = known(s.features?.drawerList);
+  if (!wd.drawerList || wd.drawerList.join() !== drawer.join()) wd.drawerList = drawer;
+  wd.drawerPlaces = s.features?.drawerPlaces ?? [];
+  if (!wd.list || wd.list.join() !== list.join()) wd.list = list;
+  wd.places = s.features?.widgetPlaces ?? [];
+}
+
+/** Ortak: ayarlar ve dakika tiki. Her pencere bir kez çağırır. */
+export function watchBase(): () => void {
+  void call<Settings>('get_settings').then(prefs);
+  // Tarayıcı önizlemesi (pnpm dev): örnek veri; uygulama derlemesine girmez.
+  if (import.meta.env.DEV && !inTauri) void import('./preview').then(p => p.fill(wd));
+  const stop = on<Settings>('settings://changed', prefs);
+  let timer: ReturnType<typeof setTimeout>;
+  const tick = () => {
+    wd.now = Date.now();
+    timer = setTimeout(tick, untilNextMinute(wd.now));
+  };
+  tick();
+  return () => {
+    clearTimeout(timer);
+    stop();
+  };
+}
+
+/** AI + limit widget'ı için. */
+export function watchAi(): () => void {
+  void call<AgentsView>('widgets_agents').then(s => s && (wd.agents = s.agents));
+  const stops = [on<AgentsView>('agents://summary', s => (wd.agents = s.agents)), watchLimits()];
+  return () => stops.forEach(stop => stop());
+}
+
+/** Yalnız kullanım hakları (Dock'un Zody karosu: oturum bilgisi dock'a gitmez, durumlar `dock://zody` ile gelir). */
+export function watchLimits(): () => void {
+  void call<PlanAccount[]>('plan_accounts').then(a => a && (wd.limits = a));
+  return on<PlanAccount[]>('limits://changed', a => (wd.limits = a));
+}
+
+/** Saat + sıradaki widget'ı için (Bugün verisi: ajanda ve yapılacaklar). */
+export function watchToday(): () => void {
+  void call<TodayData>('today_snapshot').then(t => (t ? (wd.today = t) : (wd.todayMissed = true)));
+  return on<TodayData>('today://changed', t => (wd.today = t));
+}
+
+/** Müzik widget'ı için. Olay aynı `music://now` (Rust `widgets::fanout`: yalnız açık widget penceresine). Kapak adresi
+ *  yalnız değişince gelir; parça değişip kapak gelmediyse eskisi atılır (ada mantığıyla aynı). */
+export function watchMusic(): () => void {
+  const apply = (u: MusicUpdate) => {
+    const previous = wd.music?.artId ?? null;
+    wd.music = u.now;
+    const id = u.now?.artId ?? null;
+    if (u.art) wd.artUrl = u.art;
+    else if (id === null || id !== previous) wd.artUrl = null;
+  };
+  void call<MusicUpdate>('music_snapshot').then(u => u && apply(u));
+  return on<MusicUpdate>('music://now', apply);
+}
+
+/** Su widget'ı için: açılışta, gün dönünce ve bardak sayılınca (ada ya da başka pencere) tazelenir. */
+export function watchWater(): () => void {
+  const day = $derived(dayKey(new Date(wd.now)));
+  $effect(() => {
+    void call<{ day: string; glasses: number }[]>('water_days', { day }).then(days => {
+      if (!days) return;
+      const count = (key: string) => days.find(d => d.day === key)?.glasses ?? 0;
+      wd.glasses = count(day);
+      wd.waterWeek = weekDays(new Date()).slice(0, 6).map(count);
+    });
+  });
+  return on<number>('water://changed', n => (wd.glasses = n));
+}
+
+export async function drink(delta: 1 | -1): Promise<void> {
+  const n = await call<number>('water_log', { day: dayKey(new Date()), delta });
+  if (n !== undefined) wd.glasses = n;
+}
+
+/** Widget'lardan Bugün komutu (iş ekle/işaretle/sil, Zodymetre). Sonuç `today://changed` ile de gelir; yapılamazsa false. */
+export async function todayOp(op: TodayOp): Promise<boolean> {
+  const next = await call<TodayData>('today_apply', { op });
+  if (next) wd.today = next;
+  return !!next;
+}
+
+/** Widget'a tıklayınca ada ilgili sekmede açılır (Rust `widgets_open` izin listesi); 'ask' Zody'ye sor çubuğudur. */
+export function openTab(target: 'ai' | 'music' | 'today' | 'todos' | 'agenda' | 'meters' | 'pc' | 'zody' | 'ask'): void {
+  void call('widgets_open', { target });
+}
+
+/** Oturumun penceresini öne getirir; penceresi bilinmiyorsa adada AI sekmesi açılır. */
+export async function openSession(session: string): Promise<void> {
+  try {
+    await callOrThrow('agents_focus', { session });
+  } catch {
+    openTab('ai');
+  }
+}
+
+/** Çalan uygulamanın penceresi ya da sekmesi. */
+export function openPlayer(): void {
+  void call('music_focus');
+}
+
+/** Yazı kutusu: pencere normalde odak almaz, yazarken geçici olarak alır. Kutuya `{...typing}` ile verilir. */
+export const typing = {
+  onpointerdown: () => void call('widgets_typing', { on: true }),
+  onblur: () => void call('widgets_typing', { on: false }),
+};
+
+export async function saveNote(text: string): Promise<void> {
+  await call('widgets_note', { text });
+  // Ayar olayı henüz gelmediyse kart eski metne dönmesin (Rust da kırpar).
+  wd.note = text.trim();
+}
+
+export function musicControl(action: 'toggle' | 'next' | 'prev'): void {
+  void call('music_control', { action });
+}
+
+/** Sistem widget'ı için. Rust yalnız bu pencere görünürken ölçer (`widgets_system`): pencere gizlenince ya da kart
+ *  kalkınca ölçüm durur, tam ekranda Rust kendisi durdurur. Gizliyken gelen son değer ekranda eskimesin diye atılır. */
+export function watchSystem(): () => void {
+  const report = () => {
+    const visible = document.visibilityState === 'visible' && wd.systemOn;
+    void call('widgets_system', { on: visible });
+    if (!visible) wd.load = null;
+  };
+  const stop = on<WidgetLoad>('system://widget', l => (wd.load = l));
+  document.addEventListener('visibilitychange', report);
+  report();
+  return () => {
+    document.removeEventListener('visibilitychange', report);
+    void call('widgets_system', { on: false });
+    stop();
+  };
+}
+
+/** GitHub nöbeti widget'ı için: nöbetin zaten bildiği (Rust yeni istek atmaz). Nöbet bakınca `nobet://widget` ile
+ *  tazelenir; ayar değişince (nöbet açıldı/kapandı) ve widget yeniden görünür olunca bir kez daha sorulur. */
+export function watchNobet(): () => void {
+  const ask = () => {
+    if (document.visibilityState === 'visible') void call<NobetData>('widgets_nobet').then(d => (d ? (wd.nobet = d) : (wd.nobetMissed = true)));
+  };
+  const stops = [on<NobetData>('nobet://widget', d => (wd.nobet = d)), on<Settings>('settings://changed', ask)];
+  document.addEventListener('visibilitychange', ask);
+  ask();
+  return () => {
+    document.removeEventListener('visibilitychange', ask);
+    stops.forEach(stop => stop());
+  };
+}
+
+/** Hava widget'ı için. Stack bunu yalnız modül açık ve şehir seçiliyken başlatır (ayar değişince durdurur/yeniden
+ *  kurar). Rust en çok 30 dakikada bir Open-Meteo'ya gider, aradaki çağrılar önbellekten döner; burada widget
+ *  yalnız görünürken 31 dakikada bir sorulur. Değer gelmediyse (açılışta ağ yok, ya da isteği o an başka pencere
+ *  yapıyor) 15 sn, sonra 5 dakikada bir yeniden sorulur; ağa çıkma sıklığını yine Rust sınırlar. Gizliyken
+ *  zamanlayıcı da istek de yok. */
+export function watchWeather(): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Kapanan ya da yenilenen isteğin geç yanıtı yeni zamanlayıcı kurmasın. */
+  let turn = 0;
+  let misses = 0;
+  const stopTimer = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const ask = () => {
+    stopTimer();
+    const mine = ++turn;
+    if (document.visibilityState !== 'visible') return;
+    void call<WeatherData | null>('widgets_weather').then(w => {
+      if (mine !== turn) return;
+      if (w) wd.weather = w;
+      misses = w ? 0 : misses + 1;
+      wd.weatherMissed = misses > 1;
+      timer = setTimeout(ask, w ? 31 * 60_000 : misses === 1 ? 15_000 : 5 * 60_000 + 5_000);
+    });
+  };
+  document.addEventListener('visibilitychange', ask);
+  ask();
+  return () => {
+    turn++;
+    stopTimer();
+    document.removeEventListener('visibilitychange', ask);
+  };
+}

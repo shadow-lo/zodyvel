@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-preview-hover"
+description = "Enables the dock_preview_hover command without any pre-configured scope."
+commands.allow = ["dock_preview_hover"]
+
+[[permission]]
+identifier = "deny-dock-preview-hover"
+description = "Denies the dock_preview_hover command without any pre-configured scope."
+commands.deny = ["dock_preview_hover"]

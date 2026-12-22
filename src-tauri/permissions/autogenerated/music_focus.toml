@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-music-focus"
+description = "Enables the music_focus command without any pre-configured scope."
+commands.allow = ["music_focus"]
+
+[[permission]]
+identifier = "deny-music-focus"
+description = "Denies the music_focus command without any pre-configured scope."
+commands.deny = ["music_focus"]

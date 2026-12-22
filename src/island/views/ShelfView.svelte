@@ -9,8 +9,8 @@
   import { untrack } from 'svelte';
   import ToolZody from '../parts/ToolZody.svelte';
   import { agentMood } from '../../lib/mood';
-  import { dropText, folderLabel, kindLabel, outside, pastThreshold, sendChip, sentText, sessionSub } from '../../lib/shelf';
-  import { data, shelfDragOut, shelfRemove, shelfReveal, shelfSend, shelfTarget, type IslandContext } from '../../lib/store.svelte';
+  import { dropText, folderLabel, kindLabel, outside, pastThreshold, sendChip, sentText, sessionSub, xferActive, xferPercent, xferText } from '../../lib/shelf';
+  import { data, phoneSendFile, phoneXferCancel, shelfDragOut, shelfRemove, shelfReveal, shelfSend, shelfTarget, type IslandContext } from '../../lib/store.svelte';
   import type { ShelfItem } from '../../lib/types';
 
   interface Props {
@@ -20,7 +20,7 @@
     dropped: number | null;
     /** Dışarı sürükleme bitti (bırakıldı ya da vazgeçildi). */
     ondone: () => void;
-    /** "Claude'a sor": yazma sahnesi bu dosya ekli açılır (özellik kapalıyken verilmez, düğme çıkmaz). */
+    /** "AI aracına sor": yazma sahnesi bu dosya ekli açılır (özellik kapalıyken verilmez, düğme çıkmaz). */
     onask?: (item: ShelfItem) => void;
   }
   let { ctx, detail, dropped, ondone, onask }: Props = $props();
@@ -63,7 +63,7 @@
   });
 
   function onpointerdown(event: PointerEvent, item: ShelfItem) {
-    if (event.button !== 0 || (event.target as Element).closest('.x, .ask')) return;
+    if (event.button !== 0 || (event.target as Element).closest('.x, .ask, .tophone')) return;
     press = { x: event.clientX, y: event.clientY, item };
   }
 
@@ -114,6 +114,18 @@
     if (target) void shelfSend(target, [item]);
   }
 
+  /** G8a: raftaki dosyayı telefona teklif eder; telefonda cihaz kilidi onayı beklenir. */
+  async function toPhone(item: ShelfItem) {
+    const error = await phoneSendFile(item);
+    showNote(error ?? `${item.name} → telefon · telefonda onayla`, !error);
+  }
+
+  function showNote(text: string, ok: boolean) {
+    note = { text, ok };
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => (note = null), SENT_MS);
+  }
+
   function cancelInner() {
     if (!inner) return;
     inner = null;
@@ -156,6 +168,20 @@
           <button class="clear" onclick={() => shelfRemove()} title="Rafı boşalt (dosyalar silinmez)">Temizle</button>
         {/if}
       </header>
+      {#if data.xfers.length}
+        <ul class="xfers" aria-label="Telefon aktarımları">
+          {#each data.xfers as x (x.id)}
+            <li class="xfer" class:bad={x.state === 'failed'}>
+              <span class="xn">{x.name}</span>
+              <small>{xferText(x)}</small>
+              {#if xferActive(x)}
+                <span class="bar"><i style:width="{xferPercent(x)}%"></i></span>
+                <button class="xc" onclick={() => phoneXferCancel(x)}>İptal</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if ctx.shelf.length === 0}
         <p class="none">Raf boş. Bir dosyayı ekranın üstündeki adaya sürükle.</p>
       {:else}
@@ -182,8 +208,11 @@
                 <em>{kindLabel(item)}</em>
               </span>
               <span class="name">{item.name}</span>
-              <small>{folderLabel(item.path)}</small>
+              <small>{item.fromPhone ? 'Telefondan' : folderLabel(item.path)}</small>
               <button class="x" title="Raftan kaldır" aria-label="{item.name} raftan kaldır" onclick={() => shelfRemove(item.id)}>×</button>
+              {#if data.settings.modules.phone && !item.dir}
+                <button class="tophone" title="Telefona gönder: telefonda parmak izi/PIN ile onaylanır" aria-label="{item.name} telefona gönder" ondblclick={e => e.stopPropagation()} onclick={() => toPhone(item)}>Telefona gönder</button>
+              {/if}
               {#if onask}
                 <button class="ask" title="Claude'a sor: yazma sahnesi bu {item.dir ? 'klasör' : 'dosya'} ekli açılır" aria-label="{item.name} için Claude'a sor" ondblclick={e => e.stopPropagation()} onclick={() => onask(item)}>✎ Sor</button>
               {/if}
@@ -208,7 +237,7 @@
 <style>
   .body {
     position: relative;
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     padding: 0 10px 10px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -222,9 +251,7 @@
     min-width: 0;
     border-radius: 16px;
     background: var(--surface);
-    background-image: var(--card-sheen);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
   }
   /* Oturuma gönder */
   .send {
@@ -297,17 +324,16 @@
     background: var(--surface);
   }
   .how.real {
-    color: var(--green);
-    background: color-mix(in srgb, var(--green) 12%, transparent);
+    color: var(--text);
+    background: var(--wa-10);
   }
   .ses.on {
-    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 24%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
-    border-color: color-mix(in srgb, var(--accent) 80%, transparent);
-    box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 30%, transparent);
+    background: var(--wa-8);
+    border-color: var(--line-strong);
   }
   .ses.on .how {
-    color: #fff;
-    background: var(--accent);
+    color: var(--primary-ink);
+    background: var(--primary-bg);
   }
   .foot {
     margin: 0;
@@ -432,10 +458,10 @@
     stroke-linejoin: round;
   }
   .kind.dir {
-    color: var(--amber);
+    color: var(--text-2);
   }
   .kind.dir svg {
-    fill: color-mix(in srgb, var(--amber) 18%, transparent);
+    fill: var(--wa-8);
   }
   .kind em,
   .ghost em {
@@ -449,8 +475,8 @@
     font-weight: 700;
     letter-spacing: 0.02em;
     white-space: nowrap;
-    color: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+    color: var(--text-2);
+    background: var(--wa-8);
   }
   .kind.dir em {
     display: none;
@@ -498,8 +524,8 @@
     height: 22px;
     padding: 0 7px;
     border-radius: 7px;
-    color: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    color: var(--text);
+    background: var(--wa-10);
     font-size: var(--fs-10-5);
     font-weight: 600;
     opacity: 0;
@@ -510,13 +536,88 @@
     opacity: 1;
   }
   .ask:hover {
-    background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+    background: var(--wa-16);
+  }
+  .xfers {
+    margin: 0;
+    padding: 0 4px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .xfer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    align-items: center;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    font-size: var(--fs-11);
+  }
+  .xfer.bad small {
+    color: var(--text);
+  }
+  .xn {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .xfer small {
+    grid-column: 1;
+    color: var(--text-3);
+  }
+  .bar {
+    grid-column: 1;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    background: var(--text);
+  }
+  .xc {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    color: var(--text-2);
+    padding: 2px 8px;
+    border-radius: 7px;
+  }
+  .xc:hover {
+    color: var(--text);
+    background: var(--surface);
+  }
+  .tophone {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 7px;
+    color: var(--text-2);
+    background: var(--wa-8);
+    font-size: var(--fs-10-5);
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity var(--t-fast);
+  }
+  .item:hover .tophone,
+  .tophone:focus-visible {
+    opacity: 1;
+  }
+  .item.lift .tophone {
+    opacity: 0;
   }
   .drop {
     flex: 1;
-    border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+    border: 1.5px dashed var(--line-strong);
     border-radius: 14px;
-    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    background: var(--wa-3);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -530,7 +631,7 @@
     width: 26px;
     height: 26px;
     fill: none;
-    stroke: var(--accent-soft);
+    stroke: var(--text-2);
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -559,10 +660,9 @@
     padding: 22px 8px 8px;
     border-radius: 12px;
     background: var(--pop-bg);
-    border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+    border: 1px solid var(--line-strong);
     box-shadow:
-      0 18px 40px rgb(0 0 0 / 0.6),
-      0 0 24px color-mix(in srgb, var(--accent) 35%, transparent);
+      0 18px 40px var(--ka-60);
     pointer-events: none;
     font-size: var(--fs-11);
     white-space: nowrap;
@@ -584,10 +684,9 @@
     padding: 7px 14px;
     border-radius: 99px;
     background: var(--pop-bg);
-    border: 1px solid color-mix(in srgb, var(--green) 40%, transparent);
+    border: 1px solid var(--line-strong);
     box-shadow:
-      0 0 22px color-mix(in srgb, var(--green) 25%, transparent),
-      0 10px 30px rgb(0 0 0 / 0.6);
+      0 10px 30px var(--ka-60);
     font-size: var(--fs-12);
     white-space: nowrap;
     overflow: hidden;
@@ -595,7 +694,7 @@
     animation: toast-in var(--t-base) var(--ease) both;
   }
   .toast.bad {
-    border-color: color-mix(in srgb, var(--red) 45%, transparent);
+    border-color: var(--line-strong);
     box-shadow: var(--pop-shadow);
   }
   @keyframes toast-in {

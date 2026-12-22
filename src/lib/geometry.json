@@ -1,0 +1,10 @@
+{
+  "_": "Ada geometrisinin tek kaynagi (DERIN 4.6). Arayuz src/island/levels.ts ile, Rust src-tauri/build.rs uretimiyle okur.",
+  "windowW": 740,
+  "windowH": 460,
+  "notchW": 120,
+  "notchH": 6,
+  "radiusThinMaxH": 10,
+  "radiusThin": 3,
+  "radiusMax": 22
+}

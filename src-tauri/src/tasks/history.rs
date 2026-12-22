@@ -1,4 +1,4 @@
-//! Claude Code'un yerel kayıtlarından (`~/.claude/projects/<klasör>/<oturum>.jsonl`) yazma sahnesinin
+//! AI aracının yerel kayıtlarından (`~/.<araç>/projects/<klasör>/<oturum>.jsonl`) yazma sahnesinin
 //! listeleri: son proje klasörleri ("+ Yeni görev") ve kapanmış oturumlar ("Kapanmış ▾", `--resume`).
 //! Saf modül: Tauri'ye dokunmaz, yalnız dosya okur. Her kaydın yalnız başı okunur.
 
@@ -47,7 +47,7 @@ pub fn folder_name(cwd: &str) -> String {
     if name.is_empty() { cwd.to_owned() } else { name.to_owned() }
 }
 
-/// Geçici klasörde açılmış oturumlar (Claude masaüstünün scratch klasörleri vb.) listelere girmez.
+/// Geçici klasörde açılmış oturumlar (AI aracı masaüstünün scratch klasörleri vb.) listelere girmez.
 fn temporary(cwd: &str) -> bool {
     let lower = cwd.to_lowercase().replace('\\', "/");
     folder_name(cwd).to_lowercase().starts_with("scratch-") || lower.contains("/appdata/local/temp/") || lower.starts_with("/tmp/")
@@ -280,6 +280,6 @@ mod tests {
         let text = prompt_text(&line).unwrap();
         assert_eq!(text.chars().count(), PROMPT_CHARS);
         assert!(text.ends_with('…'));
-        assert_eq!(folder_name("C:\\work\\Psrc\\"), "Psrc");
+        assert_eq!(folder_name("C:\\work\\Demo\\"), "Demo");
     }
 }

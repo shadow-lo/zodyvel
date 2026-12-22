@@ -68,6 +68,11 @@ fn enabled(app: &AppHandle) -> Result<(), String> {
     if f.sources && f.source_github && f.local_git { Ok(()) } else { Err("Yerel Git kapalı (Ayarlar › Kaynaklar › GitHub).".into()) }
 }
 
+/// Yerel Git kapandı: taranmış depo listesi bellekten atılır (denetim D10).
+pub fn forget() {
+    KNOWN.lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
 fn git() -> Result<PathBuf, String> {
     GIT.get_or_init(exec::find_git).clone().ok_or_else(|| "Git bulunamadı. Git for Windows'u kur ya da GitHub Desktop'u güncelle.".into())
 }
@@ -143,6 +148,57 @@ fn scan(app: &AppHandle) -> Result<Overview, String> {
     let dirty = views.iter().filter(|v| !v.files.is_empty()).count();
     debuglog::line(format!("yerel git: {} depo, {} değişiklikli", views.len(), dirty));
     Ok(Overview { git: true, repos: views })
+}
+
+/// N4: bu kadar gündür kaydedilmemiş değişiklik hatırlatılır.
+const STALE_DAYS: u32 = 3;
+/// Olayda en çok bu kadar depo.
+const UNSAVED_MAX: usize = 5;
+
+/// N4: push edilmemiş ya da günlerdir kaydedilmemiş iş (nöbetin hatırlatması; Zody push etmez).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unsaved {
+    pub name: String,
+    /// Push edilmemiş commit.
+    pub ahead: u32,
+    /// En eski kaydedilmemiş değişikliğin yaşı (gün; eşik altındaysa 0).
+    pub stale_days: u32,
+}
+
+fn unsaved(name: &str, ahead: u32, oldest_days: u32) -> Option<Unsaved> {
+    let stale_days = if oldest_days >= STALE_DAYS { oldest_days } else { 0 };
+    (ahead > 0 || stale_days > 0).then(|| Unsaved { name: name.to_owned(), ahead, stale_days })
+}
+
+/// Değişen dosyaların en eskisinin yaşı (gün); yalnız dosya zamanı okunur, içerik değil.
+fn oldest_days(repo: &Path, files: &[FileChange], now: std::time::SystemTime) -> u32 {
+    files
+        .iter()
+        .filter(|f| f.kind != "deleted")
+        .filter_map(|f| std::fs::metadata(repo.join(&f.path)).and_then(|m| m.modified()).ok())
+        .filter_map(|t| now.duration_since(t).ok())
+        .map(|d| (d.as_secs() / 86_400) as u32)
+        .max()
+        .unwrap_or(0)
+}
+
+/// N4: nöbetin yerel bakışı. Ağa çıkmaz (`git status` ve dosya zamanı); yalnız Yerel Git açıkken. Hata olursa boş.
+pub fn watch_scan(app: &AppHandle) -> Vec<Unsaved> {
+    if enabled(app).is_err() {
+        return Vec::new();
+    }
+    let Ok(ov) = scan(app) else { return Vec::new() };
+    let now = std::time::SystemTime::now();
+    let mut out: Vec<Unsaved> = ov
+        .repos
+        .iter()
+        .filter(|v| v.error.is_none())
+        .filter_map(|v| unsaved(&v.name, if v.upstream.is_some() { v.ahead } else { 0 }, oldest_days(Path::new(&v.path), &v.files, now)))
+        .collect();
+    out.sort_by_key(|u| std::cmp::Reverse((u.ahead, u.stale_days)));
+    out.truncate(UNSAVED_MAX);
+    out
 }
 
 /// Depolar ve değişiklikleri (adada "Depolarım" açılınca ve "Yenile"de).
@@ -284,4 +340,17 @@ pub async fn git_desktop_repos() -> Result<Vec<String>, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsaved_needs_unpushed_commits_or_old_changes() {
+        assert_eq!(unsaved("a", 2, 0), Some(Unsaved { name: "a".into(), ahead: 2, stale_days: 0 }));
+        assert_eq!(unsaved("a", 0, 4), Some(Unsaved { name: "a".into(), ahead: 0, stale_days: 4 }));
+        assert_eq!(unsaved("a", 0, STALE_DAYS - 1), None, "yeni değişiklik hatırlatılmaz");
+        assert_eq!(unsaved("a", 0, 0), None);
+    }
 }

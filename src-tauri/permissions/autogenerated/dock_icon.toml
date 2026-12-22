@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-icon"
+description = "Enables the dock_icon command without any pre-configured scope."
+commands.allow = ["dock_icon"]
+
+[[permission]]
+identifier = "deny-dock-icon"
+description = "Denies the dock_icon command without any pre-configured scope."
+commands.deny = ["dock_icon"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-win-notes-apps"
+description = "Enables the win_notes_apps command without any pre-configured scope."
+commands.allow = ["win_notes_apps"]
+
+[[permission]]
+identifier = "deny-win-notes-apps"
+description = "Denies the win_notes_apps command without any pre-configured scope."
+commands.deny = ["win_notes_apps"]

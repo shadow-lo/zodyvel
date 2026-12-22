@@ -1,0 +1,211 @@
+/* Widget kartlarının bütün renkleri burada; kartlar yalnız --w-* kullanır, kendi rengi olan kart yoktur.
+   Sade görünüm (varsayılan) üç parçadır ve üçü de hemen aşağıdadır:
+     zemin    --w-bg     tek nötr ton, Dock karosuyla aynı (styles/base.css --dock-tile: tema vurgusunun çok soluğu)
+     vurgu    --w-main   düğme, çubuk, onay kutusu (tema vurgusu)
+     konu     --w-tone   yalnız başlıktaki küçük simge
+   Siyah ve Renkli görünüm (Ayarlar › Widget'lar; html `data-look`) aşağıda yalnız bu değişkenleri değiştirir. */
+:root {
+  --w-r: 26px;
+}
+.widget {
+  --w-bg: var(--dock-tile);
+  /* Koyu duvar kâğıdında kartın kenarı seçilsin diye çok soluk çizgi. */
+  --w-edge: rgb(255 255 255 / 0.05);
+  --w-fg: var(--text);
+  --w-dim: var(--text-2);
+  --w-fill: rgb(255 255 255 / 0.09);
+  --w-main: var(--accent);
+  --w-on: var(--on-accent);
+  /* Durum: noktalar ve yalnız uyarıda çubuklar. */
+  --w-ok: var(--green);
+  --w-wait: var(--amber);
+  --w-work: var(--working);
+  --w-bad: var(--red);
+  --w-icon: color-mix(in oklab, var(--w-tone, var(--accent)) 80%, #d5d9e4);
+}
+
+/* Konu renkleri. Simgeler de tek renk olsun istenirse bu bölümü silmek yeter (vurgu rengine düşer). */
+.widget.clock {
+  --w-tone: var(--accent-2);
+}
+/* Hava kartı her görünümde gökyüzüdür: gündüz, gece ya da yağışlı (extra.ts weatherTone). Yazı beyazdır; gökyüzünün en
+   açık yeri ondan okunacak kadar koyu kalır (tests/widget-colors.test.ts). */
+.widget.weather {
+  --w-tone: #74bdff;
+}
+:root:not([data-look='color']) .widget.weather.scene {
+  --w-sky: #2f6cb0;
+  --w-sky-end: #22406f;
+  --w-ground: #0f1f3d;
+  --w-land: color-mix(in srgb, var(--w-ground) 72%, transparent);
+  --w-sun: #ffd166;
+  --w-moon: #e6ebf7;
+  --w-cloud: rgb(255 255 255 / 0.88);
+  --w-rain: #9ed2ff;
+  --w-bg: linear-gradient(90deg, var(--w-sky), var(--w-sky-end));
+  --w-fg: #fff;
+  --w-dim: rgb(255 255 255 / 0.88);
+  --w-fill: rgb(255 255 255 / 0.16);
+}
+:root:not([data-look='color']) .widget.weather.scene.night {
+  --w-sky: #2b3266;
+  --w-sky-end: #171c3f;
+  --w-ground: #0b0f26;
+  --w-cloud: rgb(160 170 210 / 0.75);
+}
+:root:not([data-look='color']) .widget.weather.scene.wet {
+  --w-sky: #4a5f7c;
+  --w-sky-end: #2c3b52;
+  --w-ground: #172231;
+  --w-cloud: rgb(214 222 236 / 0.85);
+}
+.widget.limit {
+  --w-tone: var(--amber);
+}
+.widget.todos {
+  --w-tone: var(--accent-soft);
+}
+.widget.calendar {
+  --w-tone: #ff9d84;
+}
+.widget.music {
+  --w-tone: #f08fc6;
+}
+.widget.timer {
+  --w-tone: var(--amber);
+}
+/* Su her görünümde ve temada mavi: düğmesi de suyla aynı renk. */
+.widget.water {
+  --w-tone: #4f9dff;
+  --w-main: #4f9dff;
+  --w-on: #04182e;
+  /* Suyun yoğunluğu; artarsa üstündeki soluk yazı okunmaz (tests/widget-colors.test.ts). */
+  --w-water: 0.23;
+}
+.widget.system {
+  --w-tone: #58d6c4;
+  /* RAM ve ekran kartı çizgileri; CPU vurgu renginde. */
+  --w-second: var(--accent-2);
+  --w-third: #7aa8ff;
+}
+.widget.github {
+  --w-tone: var(--green);
+  /* Kırık CI düğümünün çarpısı. */
+  --w-knot: #2b0009;
+}
+.widget.note {
+  --w-tone: #f3d56a;
+}
+
+/* ── Siyah görünüm ── Temadan bağımsız siyah zemin, gri simge; tema rengi yalnız düğme, çubuk ve onay kutusunda. */
+[data-look='black'] .widget {
+  --w-bg: #0b0b0d;
+  /* Siyah duvar kâğıdında ve siyah çekmecede de kart ayrılsın. */
+  --w-edge: rgb(255 255 255 / 0.11);
+  --w-fill: rgb(255 255 255 / 0.1);
+  --w-icon: var(--w-dim);
+}
+
+/* ── Renkli görünüm ── */
+[data-look='color'] .widget {
+  --w-edge: transparent;
+  --w-fg: #fff;
+  --w-dim: rgb(255 255 255 / 0.86);
+  --w-fill: rgb(255 255 255 / 0.17);
+  --w-main: #fff;
+  --w-on: #1c1d25;
+  --w-icon: var(--w-fg);
+}
+[data-look='color'] .widget:is(.weather, .music, .calendar, .timer, .note, .github) {
+  --w-ok: #0f7a4b;
+  --w-wait: #935c00;
+  --w-work: #a8480f;
+  --w-bad: #b9243d;
+}
+[data-look='color'] .widget.ai {
+  --w-bg: linear-gradient(165deg, #6a4fe0, #3d2a9c);
+  --w-main: #ffd166;
+}
+[data-look='color'] .widget.clock {
+  --w-bg: linear-gradient(170deg, #1e7355, #0e4335);
+}
+[data-look='color'] .widget.weather {
+  --w-land: color-mix(in srgb, var(--w-ground) 72%, transparent);
+  --w-sky: #a9d8ff;
+  --w-sky-end: #d9efff;
+  --w-ground: #f1f8ff;
+  --w-sun: #ffc533;
+  --w-moon: #fff;
+  --w-cloud: #fff;
+  --w-rain: #2f6cc4;
+  --w-bg: linear-gradient(180deg, var(--w-sky), var(--w-sky-end));
+  --w-fg: #10233a;
+  --w-dim: #3d5570;
+  --w-fill: rgb(16 35 58 / 0.1);
+  --w-main: #8a4b00;
+}
+[data-look='color'] .widget.weather.night {
+  --w-sky: #c9c5f1;
+  --w-sky-end: #e6e3fb;
+  --w-ground: #f5f4ff;
+  --w-fg: #1d1a3d;
+  --w-dim: #514d78;
+}
+[data-look='color'] .widget.weather.wet {
+  --w-sky: #a9bbd3;
+  --w-sky-end: #cfdaea;
+  --w-ground: #e9eff7;
+  --w-dim: #35465d;
+}
+[data-look='color'] .widget.music {
+  --w-bg: linear-gradient(160deg, #ffe3ea, #f3dcfa);
+  --w-fg: #331a35;
+  --w-dim: #6b4a69;
+  --w-fill: rgb(51 26 53 / 0.1);
+  --w-main: #331a35;
+  --w-on: #fff;
+}
+[data-look='color'] .widget.water {
+  --w-bg: linear-gradient(180deg, #2f6cc4, #255aa8);
+  --w-main: #fff;
+  --w-on: #1c1d25;
+  --w-water: 0.15;
+}
+[data-look='color'] .widget:is(.todos, .system, .limit) {
+  --w-bg: linear-gradient(180deg, color-mix(in oklab, var(--island) 74%, #a9b4d0), color-mix(in oklab, var(--island) 84%, #a9b4d0));
+  --w-main: var(--accent-soft);
+  --w-on: var(--on-accent);
+}
+[data-look='color'] .widget.calendar {
+  --w-bg: #fbf6f0;
+  --w-fg: #2a241e;
+  --w-dim: #6b6157;
+  --w-fill: rgb(42 36 30 / 0.08);
+  --w-main: color-mix(in oklab, var(--accent) 45%, #3a0f00);
+  --w-on: #fff;
+}
+[data-look='color'] .widget.timer {
+  --w-bg: linear-gradient(165deg, var(--accent-soft), var(--accent));
+  --w-fg: var(--on-accent);
+  --w-dim: var(--on-accent);
+  --w-fill: color-mix(in srgb, var(--on-accent) 16%, transparent);
+  --w-main: var(--on-accent);
+  --w-on: #fff;
+}
+[data-look='color'] .widget.note {
+  --w-bg: linear-gradient(170deg, #ffe98f, #ffd75e);
+  --w-fg: #3a2c00;
+  --w-dim: #6a5510;
+  --w-fill: rgb(58 44 0 / 0.1);
+  --w-main: #3a2c00;
+  --w-on: #fff;
+}
+[data-look='color'] .widget.github {
+  --w-knot: #fff;
+  --w-bg: linear-gradient(170deg, #d6f2e2, #b5e2cd);
+  --w-fg: #0e3325;
+  --w-dim: #2f5a49;
+  --w-fill: rgb(14 51 37 / 0.1);
+  --w-main: #0e3325;
+  --w-on: #fff;
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zody-github-repos"
+description = "Enables the zody_github_repos command without any pre-configured scope."
+commands.allow = ["zody_github_repos"]
+
+[[permission]]
+identifier = "deny-zody-github-repos"
+description = "Denies the zody_github_repos command without any pre-configured scope."
+commands.deny = ["zody_github_repos"]

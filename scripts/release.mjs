@@ -6,9 +6,18 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO = 'shadow-lo/zodyvel-releases';
-const [version, notesArg = '', notesFile] = process.argv.slice(2);
-const notes = notesFile ? readFileSync(notesFile, 'utf8').trim() : notesArg;
+const REPO = 'shadow-lo/zodyvel';
+// Geçiş sürümü: 0.12.0 ve öncesi güncellemeyi bu eski depoya sorar. `--kopru` aynı sürümü oraya da koyar; eski
+// kopyalar bu sürüme geçince artık REPO'ya bakar. Depo arşivlenince bayrak kullanılmaz.
+const OLD_REPO = 'shadow-lo/zodyvel-releases';
+const args = process.argv.slice(2);
+const bridge = args.includes('--kopru');
+// `--hazirla`: imzalı derler ve latest.json üretir, GitHub'a dokunmaz.
+const prepareOnly = args.includes('--hazirla');
+const [version, notesArg = '', notesFile] = args.filter(a => a !== '--kopru' && a !== '--hazirla');
+// PowerShell boş "" argümanını düşürür: dosya yolu ikinci sıraya kayarsa yine dosyadan oku (0.11.0 tuzağı).
+const fromFile = notesFile ?? (/\.(txt|md)$/i.test(notesArg) && existsSync(notesArg) ? notesArg : null);
+const notes = fromFile ? readFileSync(fromFile, 'utf8').trim() : notesArg;
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
   console.error('Kullanım: pnpm release 0.7.0 "sürüm notu"');
   process.exit(1);
@@ -32,10 +41,21 @@ bump('src-tauri/tauri.conf.json', /("version":\s*")[^"]+(")/);
 bump('package.json', /("version":\s*")[^"]+(")/);
 bump('src-tauri/Cargo.toml', /(^version\s*=\s*")[^"]+(")/m);
 
-// 2) İmzalı derleme.
-const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY: readFileSync(key, 'utf8'), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '' };
+// 2) İmzalı derleme. Rust, kaynak yollarını exe'ye gömer: ev klasörü (Windows kullanıcı adı) `~` olarak yazılır.
+const home = homedir();
+const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${home}=~`, TAURI_SIGNING_PRIVATE_KEY: readFileSync(key, 'utf8'), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '' };
 const build = spawnSync('pnpm', ['tauri', 'build'], { cwd: root, env, stdio: 'inherit', shell: true });
 if (build.status !== 0) process.exit(build.status ?? 1);
+
+// Kullanıcı adı yine de exe'de kaldıysa yayın durur.
+const targetDir = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps'], { cwd: join(root, 'src-tauri'), encoding: 'utf8', maxBuffer: 1 << 28 })).target_directory;
+for (const exe of ['zodyvel.exe', 'zodyvel-hook.exe']) {
+  const bytes = readFileSync(join(targetDir, 'release', exe));
+  if (['latin1', 'utf16le'].some((enc) => bytes.includes(Buffer.from(home, enc)))) {
+    console.error(`${exe} içinde kullanıcı klasörünün yolu var, yayınlanmadı.`);
+    process.exit(1);
+  }
+}
 
 // 3) Çıktılar.
 const candidates = [];
@@ -64,6 +84,8 @@ const latestPath = join(dir, 'latest.json');
 writeFileSync(latestPath, JSON.stringify(latest, null, 2));
 console.log(`Hazır: ${join(dir, setup)}\nHazır: ${latestPath}`);
 
+if (prepareOnly) process.exit(0);
+
 // 4) GitHub'a yükle (gh varsa). latest.json en son yüklenir: yeni sürüm ancak dosya hazır olunca görünür.
 const hasGh = spawnSync('gh', ['--version'], { shell: true }).status === 0;
 if (!hasGh) {
@@ -72,5 +94,9 @@ if (!hasGh) {
 }
 const notesPath = join(dir, 'notes.txt');
 writeFileSync(notesPath, notes || `Zodyvel ${version}`);
-execFileSync('gh', ['release', 'create', `v${version}`, join(dir, setup), join(dir, `${setup}.sig`), latestPath, '--repo', REPO, '--title', `Zodyvel ${version}`, '--notes-file', notesPath], { stdio: 'inherit' });
+// Eski depo en son: oradaki latest.json, kurulum dosyasını REPO'dan indirir.
+for (const repo of bridge ? [REPO, OLD_REPO] : [REPO]) {
+  execFileSync('gh', ['release', 'create', `v${version}`, join(dir, setup), join(dir, `${setup}.sig`), latestPath, '--repo', repo, '--title', `Zodyvel ${version}`, '--notes-file', notesPath], { stdio: 'inherit' });
+  console.log(`Yüklendi: ${repo}`);
+}
 console.log('Yayınlandı.');

@@ -1,21 +1,58 @@
 import type { Level } from '../lib/island-machine';
+import { hasSubs, locate } from '../lib/groups';
 import { isFixed, tabDef, TABS, type Size, type Tab } from '../lib/tabs';
+import { themeOf } from '../lib/theme';
+import type { Layout } from '../lib/types';
+import GEOMETRY from '../lib/geometry.json';
 
 export type { Size };
 
-/** Ada penceresiyle aynı olmalı (src-tauri/src/island.rs). */
-export const WINDOW: Size = { w: 740, h: 460 };
+/** Ada penceresi: Rust ile tek kaynak (src/lib/geometry.json; build.rs aynı dosyadan sabit üretir). */
+export const WINDOW: Size = { w: GEOMETRY.windowW, h: GEOMETRY.windowH };
 
 /** Boştaki siyah şerit: sekmelerin yalnız en üstündeki birkaç pikseli kaplar. */
-export const NOTCH: Size = { w: 120, h: 6 };
+export const NOTCH: Size = { w: GEOMETRY.notchW, h: GEOMETRY.notchH };
 export const MINI: Size = { w: 620, h: 190 };
 
 /** Açık ada: AI minisi 620×190; sabit sekmeler (K11) ve AI ayrıntısı boylarını kayıttan (tabs.ts) alır.
- * Seviye 0'da `notch` verilirse çentik o boydadır (canlı çentik, ara boy, Bitiş; lib/live.ts). */
-export function sizeFor(level: Level, tab: Tab, notch: Size | null = null): Size {
+ * Seviye 0'da `notch` verilirse çentik o boydadır (canlı çentik, ara boy, Bitiş; lib/live.ts). `extra`: Z3 ilk
+ * açılan alanın kısa satırları için AI minisine eklenen boy (lib/glance.ts). `home`: Karşılama Ekranı'nın kendi boyu. */
+export function sizeFor(level: Level, tab: Tab, notch: Size | null = null, layout: Layout = 'zody', extra = 0, home: Size | null = null): Size {
   if (level === 0) return notch ?? NOTCH;
-  if (level === 1 && !isFixed(tab)) return MINI;
-  return tabDef(tab).size;
+  const gap = flatGap(layout);
+  if (level === 1 && !isFixed(tab)) {
+    const mini = tab === 'ai' && home ? home : tab === 'ai' && extra !== 0 ? { w: MINI.w, h: Math.min(WINDOW.h, MINI.h + extra) } : MINI;
+    return gap ? { w: mini.w, h: Math.min(WINDOW.h, mini.h + gap) } : mini;
+  }
+  const s = tabDef(tab).size;
+  if (gap) return { w: s.w, h: FLAT_TALL.has(tab) ? FLAT_H.tall : FLAT_H.short };
+  return hasSubRow(level, tab, layout) ? { w: s.w, h: Math.min(WINDOW.h, s.h + SUB_ROW) } : s;
+}
+
+/** Üst çubuk (Sade B Ü1): gruplar satırı 36 px; ayrıntıda alt sayfa satırı 28 px daha (Zody grubunda yok, tek
+ * sayfa). Ekranlar gövdeyi `calc(100% - var(--bar-h, 36px))` ile alır; pencere boyu satır kadar uzar (en çok WINDOW). */
+export const BAR = 36;
+export const SUB_ROW = 28;
+/** Sekmeler teması (design/sekmeler-v2.html A, 22.12.2026): ada yalnız iki boy kullanır, sekme geçişinde her
+ * seferinde başka boya zıplamaz. Listesi uzun ya da iki sütunlu ekranlar yüksek, diğerleri kısa. */
+export const FLAT_H = { short: 320, tall: 440 } as const;
+const FLAT_TALL: ReadonlySet<Tab> = new Set<Tab>(['ai', 'zody', 'agenda', 'modes', 'mail', 'shelf']);
+/** Sekmeler teması: cam kapsüllü simge çubuğu ile altındaki ekran arasında nefes payı (TabsBar 36 + 10 = 46 px
+ * yüksekliğinde). Kapsül gölgesi 36 px'lik çubuktan taşıp kartların üstüne biniyordu. Ada boyu da bu kadar uzar. */
+export const FLAT_GAP = 10;
+const flatGap = (layout: Layout) => (themeOf(layout).groups === 'flat' ? FLAT_GAP : 0);
+
+/** Alt sayfa satırı: yalnız ayrıntı ekranlarında (mini AI hariç) ve birden çok sayfası olabilen gruplarda
+ * (Zody ve Kokpit'in Kokpit grubu tek sayfa). */
+export function hasSubRow(level: Level, tab: Tab, layout: Layout = 'zody'): boolean {
+  if (level === 0 || (level === 1 && !isFixed(tab))) return false;
+  // T2 Sekmeler: grup ve alt sayfa yok.
+  if (themeOf(layout).groups === 'flat') return false;
+  return hasSubs(locate(tab, null, layout).group, layout);
+}
+
+export function barFor(level: Level, tab: Tab, layout: Layout = 'zody'): number {
+  return BAR + (hasSubRow(level, tab, layout) ? SUB_ROW : 0) + (level === 0 ? 0 : flatGap(layout));
 }
 
 /** En büyük açık boy: pencere (WINDOW) bunu taşma payıyla birlikte kapsamalı. */
@@ -28,10 +65,10 @@ export const SHRINK_MS = 260;
 /** Yay eğrisinin en çok taşması (≈%5,4). Pencere bölgesi animasyon sürerken bu payı da kapsar. */
 export const OVERSHOOT = { w: 16, h: 24 };
 
-/** Alt köşe yarıçapı: boştaki şerit hafif, çentik yüksekliğin yarısı, açık ada 22 (Rust apply_region ile aynı
- * kural: yükseklik 10'dan azsa 3, değilse min(h/2, 22)). */
+/** Alt köşe yarıçapı: boştaki şerit hafif, çentik yüksekliğin yarısı, açık ada en çok 22. Rust `radius_for`
+ * ile aynı kural ve aynı sayılar (geometry.json). */
 export function radiusFor(s: Size): number {
-  return s.h <= 10 ? 3 : Math.min(s.h / 2, 22);
+  return s.h <= GEOMETRY.radiusThinMaxH ? GEOMETRY.radiusThin : Math.min(s.h / 2, GEOMETRY.radiusMax);
 }
 
 /** Ada pencerenin içinde ortalanmış bir kırpma dikdörtgeni olarak çizilir (clip-path: inset). */

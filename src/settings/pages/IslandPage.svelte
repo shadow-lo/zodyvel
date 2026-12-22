@@ -29,6 +29,8 @@
     if (mode === 'fixed') void loadScreens();
   }
   const island = $derived(data.settings.island);
+  /** Boyut kaydırıcısı sürüklenirken gösterilen değer (kaydedilmemiş). */
+  let sizeDraft = $state<number | null>(null);
   const missing = $derived(island.screen === 'fixed' && missingScreen(screens, island.screenId));
 </script>
 
@@ -74,6 +76,11 @@
     <span class="ic"><Icon name="music" /></span>
     <span class="tx"><b>Ses tuşlarında Zody göstergesi</b><small>Ses tuşlarına basınca çentik 1,5 saniyeliğine ses çubuğu olur; Windows'un kendi ses penceresi çıkmaz. Kapalıyken ses tuşları tamamen Windows'ta kalır, Zodyvel tuşları dinlemez. Ada tam ekranda gizliyken ya da açıkken Windows'un göstergesi çıkar.</small></span>
     <input class="switch" type="checkbox" role="switch" checked={data.settings.island.volumeOsd} onchange={e => update(s => (s.island.volumeOsd = e.currentTarget.checked))} />
+  </label>
+  <label class="row">
+    <span class="ic"><Icon name="music" /></span>
+    <span class="tx"><b>Ses çubukları oynasın</b><small>Müzik ya da video çalarken çentikteki ve oynatıcıdaki ses çubukları hareket eder; duraklatınca düz çizgiye iner. Kapalıyken çubuklar durur ama yine çalıp çalmadığını gösterir. Hareket "Kapalı" seçiliyse oynamaz.</small></span>
+    <input class="switch" type="checkbox" role="switch" checked={data.settings.island.eqAnim !== false} onchange={e => update(s => (s.island.eqAnim = e.currentTarget.checked))} />
   </label>
   <div class="row">
     <span class="ic"><Icon name="music" /></span>
@@ -137,14 +144,17 @@
       min={SIZE.min}
       max={SIZE.max}
       step={SIZE.step}
-      value={island.size}
+      value={sizeDraft ?? island.size}
       aria-label="Ada boyutu"
-      oninput={e => {
+      oninput={e => (sizeDraft = Number(e.currentTarget.value))}
+      onchange={e => {
+        // Bırakınca bir kez kaydedilir (4-O4): sürüklerken her adımda ayar yazımı ve ada yeniden düzeni olmasın.
         const size = Number(e.currentTarget.value);
+        sizeDraft = null;
         void update(s => (s.island.size = size));
       }}
     />
-    <output>%{island.size}</output>
+    <output>%{sizeDraft ?? island.size}</output>
   </div>
 </section>
 
@@ -162,7 +172,7 @@
   </label>
   <div class="row">
     <span class="ic"><Icon name="info" /></span>
-    <span class="tx"><b>Tanıtım turu</b><small>Adanın nasıl kullanıldığını dört kısa adımda anlatır; adada hemen açılır.</small></span>
+    <span class="tx"><b>Tanıtım turu</b><small>Zody ve Saat temasında üç kısa adım; Kokpit temasında dört satırlık kurulum listesi. Adada hemen açılır.</small></span>
     <button class="btn" onclick={() => update(s => (s.island.welcomed = false))}>Turu yeniden göster</button>
   </div>
 </section>

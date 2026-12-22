@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-screens"
+description = "Enables the island_screens command without any pre-configured scope."
+commands.allow = ["island_screens"]
+
+[[permission]]
+identifier = "deny-island-screens"
+description = "Denies the island_screens command without any pre-configured scope."
+commands.deny = ["island_screens"]

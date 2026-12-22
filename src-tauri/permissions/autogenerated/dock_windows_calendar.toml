@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-windows-calendar"
+description = "Enables the dock_windows_calendar command without any pre-configured scope."
+commands.allow = ["dock_windows_calendar"]
+
+[[permission]]
+identifier = "deny-dock-windows-calendar"
+description = "Denies the dock_windows_calendar command without any pre-configured scope."
+commands.deny = ["dock_windows_calendar"]

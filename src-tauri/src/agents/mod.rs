@@ -5,13 +5,14 @@ mod describe;
 pub mod hookbin;
 mod meta;
 mod pipe;
+pub mod recall;
 pub mod setup;
 mod state;
 pub mod statusline;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -27,6 +28,103 @@ pub struct AgentHub {
     state: Mutex<state::State>,
     enabled: AtomicBool,
     app: AppHandle,
+    publisher: Publisher,
+    /// Ayrıntısı açık oturum (`agents_watch`); yalnız onun tam hâli `agents://session` ile gider.
+    watched: Mutex<Option<String>>,
+}
+
+/// Anlık görüntü yayını için birleştirici (derin analiz 2-A1, 1-P1-08): yayın kendi iş parçacığında yapılır, böylece
+/// hook olayı (ve onu bekleyen AI aracı) yayını beklemez. Sıradan olaylar en çok `PUBLISH_GAP`'te bir yayılır;
+/// onay ve kullanıcı kararları (`urgent`) beklemeden yayılır. Boştayken iş parçacığı uyur, CPU harcamaz.
+#[derive(Default)]
+struct Publisher {
+    /// (yayın bekliyor, acil)
+    flags: Mutex<(bool, bool)>,
+    wake: Condvar,
+}
+
+const PUBLISH_GAP: Duration = Duration::from_millis(100);
+/// L1: limit yenilendikten sonra devam için beklenen pay (sunucu tarafı saat farkı).
+const LIMIT_GRACE_MS: u64 = 2 * 60 * 1000;
+
+impl Publisher {
+    fn request(&self, urgent: bool) {
+        let mut f = self.flags.lock().unwrap_or_else(|p| p.into_inner());
+        f.0 = true;
+        f.1 |= urgent;
+        self.wake.notify_one();
+    }
+
+    /// Yayın gerektiğinde döner: acil değilse son yayından `PUBLISH_GAP` geçene kadar gelenler birleşir.
+    fn next(&self, last: Option<Instant>) {
+        let mut f = self.flags.lock().unwrap_or_else(|p| p.into_inner());
+        while !f.0 {
+            f = self.wake.wait(f).unwrap_or_else(|p| p.into_inner());
+        }
+        if let Some(last) = last {
+            let until = last + PUBLISH_GAP;
+            while !f.1 {
+                let now = Instant::now();
+                if now >= until {
+                    break;
+                }
+                f = self.wake.wait_timeout(f, until - now).unwrap_or_else(|p| p.into_inner()).0;
+            }
+        }
+        *f = (false, false);
+    }
+}
+
+fn publish_loop(hub: Arc<AgentHub>) {
+    let mut last = None;
+    let mut sent = Sent::default();
+    loop {
+        hub.publisher.next(last);
+        hub.emit_snapshot(&mut sent);
+        last = Some(Instant::now());
+    }
+}
+
+/// Yayın iş parçacığının son gönderdikleri: küçük olaylar yalnız değişince gider.
+#[derive(Default)]
+struct Sent {
+    /// Son `agents://approval` içeriği (JSON); aynıysa yeniden gönderilmez.
+    approvals: Option<String>,
+    zody: Option<&'static str>,
+    /// Son `agents://summary` (JSON); aynı görüntü yeniden gönderilmez.
+    summary: Option<String>,
+    /// Son `agents://session` (oturum kimliği, JSON).
+    session: Option<(String, String)>,
+    /// Ayarlar penceresine giden son olay zamanları (Bağlantılar sayfası yalnız bunu okur).
+    last: Option<String>,
+}
+
+/// Önceden üretilmiş JSON'u olay olarak gönderir (ikinci kez serileştirilmez); aynıysa hiçbir şey yapmaz.
+fn emit_json(app: &AppHandle, target: &str, event: &str, json: String, sent: &mut Option<String>) {
+    if sent.as_deref() == Some(json.as_str()) {
+        return;
+    }
+    if let Ok(raw) = serde_json::value::RawValue::from_string(json.clone()) {
+        let _ = app.emit_to(target, event, raw);
+    }
+    *sent = Some(json);
+}
+
+/// Hafif Zody durumu (`zody://state`, derin analiz 1-Y1-04): Zody Dots gibi yalnız "ne yapıyor" isteyen
+/// arayüzler büyük anlık görüntüyü dinlemeden bundan türetir. Öncelik: onay/soru bekliyor > çalışıyor > boşta.
+fn zody_state(snapshot: &Snapshot) -> &'static str {
+    if !snapshot.approvals.is_empty() {
+        "waiting"
+    } else if snapshot.agents.iter().any(|a| a.status == state::Status::Running) {
+        "working"
+    } else {
+        "idle"
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+struct ZodyState {
+    state: &'static str,
 }
 
 /// Telefona giden adım satırı (T4-c): tür, Türkçe fiil, maskeli kısa hedef. Ham veri (komut çıktısı, fark) gitmez.
@@ -59,9 +157,52 @@ impl AgentHub {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// Acil yayın (kullanıcı kararı, onay): beklemeden, ama çağıranı bekletmeden yayın iş parçacığında.
     fn publish(&self) {
+        self.publisher.request(true);
+    }
+
+    /// Sıradan hook olayı: birleştirilerek yayılır.
+    fn publish_soon(&self) {
+        self.publisher.request(false);
+    }
+
+    fn emit_snapshot(&self, sent: &mut Sent) {
         let snapshot = self.lock().snapshot();
-        let _ = self.app.emit("agents://snapshot", &snapshot);
+        // Onaylar önce ve ayrı (küçük): ada kartı büyük görüntünün çözülmesini beklemez.
+        let approvals = serde_json::to_string(&snapshot.approvals).unwrap_or_default();
+        if sent.approvals.as_deref() != Some(approvals.as_str()) {
+            let _ = self.app.emit_to(crate::island::LABEL, "agents://approval", &snapshot.approvals);
+            sent.approvals = Some(approvals);
+        }
+        let zody = zody_state(&snapshot);
+        if sent.zody != Some(zody) {
+            let _ = self.app.emit_to(crate::island::LABEL, "zody://state", ZodyState { state: zody });
+            sent.zody = Some(zody);
+        }
+        // Açık oturumun tam hâli (W4b, derin analiz 4.3): yalnız ayrıntı ekranı açıkken ve değişince.
+        let watched = self.watched.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(full) = watched.and_then(|id| snapshot.agents.iter().find(|s| s.id == id)) {
+            let json = serde_json::to_string(full).unwrap_or_default();
+            if sent.session.as_ref().is_none_or(|(id, last)| *id != full.id || *last != json) {
+                if let Ok(raw) = serde_json::value::RawValue::from_string(json.clone()) {
+                    let _ = self.app.emit_to(crate::island::LABEL, "agents://session", raw);
+                }
+                sent.session = Some((full.id.clone(), json));
+            }
+        }
+        // Ayarlar penceresi (açıksa) yalnız son olay zamanlarını alır; güncelleme/çerçeve pencereleri hiçbir şey almaz.
+        if self.app.get_webview_window(crate::settings::WINDOW_LABEL).is_some() {
+            let json = serde_json::to_string(&snapshot.last_events).unwrap_or_default();
+            emit_json(&self.app, crate::settings::WINDOW_LABEL, "agents://last", json, &mut sent.last);
+        } else {
+            sent.last = None;
+        }
+        // Masaüstü widget'ları (W3): pencere varsa asgari görüntü (onay, cevap, dosya yok); yoksa hiçbir iş yapılmaz.
+        crate::widgets::fanout(&self.app, "agents://summary", || widget_agents(&snapshot));
+        // Ada her olayda yalnız özeti alır (son adımlar, cevabın başı); değişmediyse hiç gönderilmez.
+        let json = serde_json::to_string(&snapshot.into_summary()).unwrap_or_default();
+        emit_json(&self.app, crate::island::LABEL, "agents://summary", json, &mut sent.summary);
         // Telefon köprüsü açıksa bağlı telefonlara değişen durum gider (kapalıyken hiçbir şey yapmaz).
         crate::phone::notify(&self.app);
     }
@@ -92,7 +233,25 @@ impl AgentHub {
         let now = now_ms();
         let claude = provider == Provider::Claude;
         // Oturum adı ve uzaktan oturum işareti diskten, kilit dışında okunur.
-        let annotated = meta::annotate(claude, payload, now);
+        let mut annotated = meta::annotate(claude, payload, now);
+        // L1: limite takılan turun bekleyişi. Kapalıysa köprü beklemez (bağlantı kapanır, araç kendi hâlinde kalır).
+        // Yenilenme anı köprüden değil, Zodyvel'in okuduğu hesap dosyasından gelir.
+        let limit = payload.get("zodyvel_limit").and_then(Value::as_bool) == Some(true);
+        if limit {
+            if crate::settings::current(&self.app).features.limit_resume == "off" {
+                return None;
+            }
+            let account = payload.get("zodyvel_account").and_then(Value::as_str).unwrap_or("");
+            let resets = statusline::limit_reset(account, now);
+            let mut owned = annotated.take().unwrap_or_else(|| payload.clone());
+            if let Some(obj) = owned.as_object_mut() {
+                obj.remove("zodyvel_resets_at");
+                if let Some(at) = resets {
+                    obj.insert("zodyvel_resets_at".into(), Value::from(at));
+                }
+            }
+            annotated = Some(owned);
+        }
         let annotated_at = now_ms();
         let plan_off = payload.get("tool_name").and_then(Value::as_str) == Some(zodyvel_hook::PLAN_TOOL)
             && !crate::settings::current(&self.app).features.plan_review;
@@ -101,12 +260,56 @@ impl AgentHub {
             state.plan_off = plan_off;
             state.ingest(provider, mode, annotated.as_ref().unwrap_or(payload), now)
         };
-        self.publish();
+        // Onay bekleyen istek hemen, diğer olaylar birleştirilerek yayılır; ikisi de bu iş parçacığını bekletmez.
+        if pending.is_some() { self.publish() } else { self.publish_soon() }
         timing(payload, now, annotated_at);
         if let Some(session) = meta::wants_retitle(claude, payload) {
             self.retitle_later(session);
         }
+        if limit && pending.is_some() {
+            let source = payload.get("session_id").and_then(Value::as_str).unwrap_or("");
+            let session = format!("{}:{source}", provider.as_str());
+            if let Some(at) = self.lock().limit_reset(&session) {
+                self.limit_later(session, at);
+            }
+        }
         pending
+    }
+
+    /// L1: yenilenme anından 2 dk sonra bir kez uyanır (tek uyuyan iş parçacığı, yoklama yok) ve kipe göre
+    /// devam eder ya da sorar. Bekleyiş o arada değiştiyse durum bir şey yapmaz.
+    fn limit_later(&self, session: String, resets_at: u64) {
+        let app = self.app.clone();
+        let _ = std::thread::Builder::new().name("zodyvel-limit".into()).spawn(move || {
+            let due = resets_at + LIMIT_GRACE_MS;
+            loop {
+                let now = now_ms();
+                if now >= due {
+                    break;
+                }
+                // Uyku saatlerce sürebilir; saat ileri alınır ya da bilgisayar uyursa en geç 10 dk'da bir yeniden bakılır.
+                std::thread::sleep(Duration::from_millis((due - now).min(10 * 60 * 1000)));
+                let Some(hub) = app.try_state::<Arc<AgentHub>>() else { return };
+                if !hub.enabled() || hub.lock().limit_reset(&session) != Some(resets_at) {
+                    return;
+                }
+            }
+            let Some(hub) = app.try_state::<Arc<AgentHub>>() else { return };
+            if !hub.enabled() {
+                return;
+            }
+            let mode = crate::settings::current(&app).features.limit_resume;
+            let changed = match mode.as_str() {
+                "off" => {
+                    hub.lock().limit_dismiss(&session);
+                    true
+                }
+                _ => hub.lock().limit_due(&session, resets_at, mode == "auto", now_ms()),
+            };
+            if changed {
+                hub.publish();
+            }
+        });
     }
 
     /// Masaüstü başlığı tur bittikten sonra yazılır: 3 sn ve 15 sn sonra birer kez okunur, sonra durur
@@ -131,7 +334,7 @@ impl AgentHub {
         });
     }
 
-    /// Zodyvel bir Claude oturumu başlattı (`session`: aracın oturum kimliği).
+    /// Zodyvel bir AI aracı oturumu başlattı (`session`: aracın oturum kimliği).
     pub(crate) fn launch(&self, session: &str, no: Option<u32>) {
         self.lock().launch(&format!("claude:{session}"), no);
         self.publish();
@@ -148,7 +351,7 @@ impl AgentHub {
         self.publish();
     }
 
-    /// Adada açık Claude oturumlarının araç kimlikleri.
+    /// Adada açık AI aracı oturumlarının araç kimlikleri.
     pub(crate) fn claude_session_ids(&self) -> Vec<String> {
         self.lock().snapshot().agents.iter().filter_map(|s| s.id.strip_prefix("claude:").map(str::to_owned)).collect()
     }
@@ -215,7 +418,7 @@ impl AgentHub {
                     .collect(),
             })
             .collect();
-        StateView { sessions, approvals }
+        StateView { sessions, approvals, remote: None }
     }
 
     /// Telefondan gelen karar (izin ver/reddet, soru cevabı): ada ile aynı yol, hangisi önce cevaplarsa o geçerli.
@@ -255,16 +458,90 @@ fn timing(payload: &Value, received: u64, annotated: u64) {
 }
 
 pub fn init(app: &AppHandle, enabled: bool) {
-    let hub = Arc::new(AgentHub { state: Mutex::new(state::State::default()), enabled: AtomicBool::new(enabled), app: app.clone() });
+    let hub = Arc::new(AgentHub {
+        state: Mutex::new(state::State::default()),
+        enabled: AtomicBool::new(enabled),
+        app: app.clone(),
+        publisher: Publisher::default(),
+        watched: Mutex::new(None),
+    });
     app.manage(hub.clone());
+    let publisher = hub.clone();
+    let _ = std::thread::Builder::new().name("zodyvel-agents-publish".into()).spawn(move || publish_loop(publisher));
     app.manage(setup::Setup::default());
     hookbin::ensure();
+    let sweeper = hub.clone();
+    let _ = std::thread::Builder::new().name("zodyvel-agents-sweep".into()).spawn(move || loop {
+        // Olay gelmese de eski oturumlar listeden kalksın (terminal kapanıp SessionEnd gelmeyenler).
+        std::thread::sleep(std::time::Duration::from_secs(5 * 60));
+        if sweeper.lock().prune(now_ms()) {
+            sweeper.publish_soon();
+        }
+    });
     pipe::spawn(hub);
+}
+
+/// Masaüstü widget'larına giden asgari ajan görüntüsü (W3): yalnız ad, durum, adım başlığı ve zamanlar. Onay
+/// istekleri, son cevap, değişen dosyalar ve adım ayrıntıları widget penceresine hiç gitmez. Son adımın yalnız
+/// durumu kalır (`liveAgent` süren adımı buradan anlar).
+fn widget_agents(snapshot: &Snapshot) -> Value {
+    const KEEP: [&str; 12] = [
+        "id", "tool", "project", "category", "status", "step", "startedAt", "lastSeen", "asleep", "demo", "statusSince", "turnStartedAt",
+    ];
+    let list = match serde_json::to_value(&snapshot.agents) {
+        Ok(Value::Array(list)) => list,
+        _ => Vec::new(),
+    };
+    let agents: Vec<Value> = list
+        .into_iter()
+        .map(|session| {
+            let mut slim = Map::new();
+            for key in KEEP {
+                if let Some(value) = session.get(key) {
+                    slim.insert(key.to_string(), value.clone());
+                }
+            }
+            let last = session.get("steps").and_then(Value::as_array).and_then(|steps| steps.last()).and_then(|step| step.get("state")).cloned();
+            let mut step = Map::new();
+            if let Some(state) = last {
+                step.insert("state".to_string(), state);
+            }
+            slim.insert("steps".to_string(), Value::Array(if step.is_empty() { Vec::new() } else { vec![Value::Object(step)] }));
+            Value::Object(slim)
+        })
+        .collect();
+    let mut out = Map::new();
+    out.insert("agents".to_string(), Value::Array(agents));
+    Value::Object(out)
+}
+
+/// Widget penceresi açılışta ister (sonrası `agents://summary`). Yalnız widget pencereleri çağırabilir.
+#[tauri::command]
+pub fn widgets_agents(window: tauri::WebviewWindow, hub: State<'_, Arc<AgentHub>>) -> Value {
+    if window.label() != crate::widgets::LABEL && window.label() != crate::widgets::DRAWER {
+        return Value::Null;
+    }
+    widget_agents(&hub.lock().snapshot())
 }
 
 #[tauri::command]
 pub fn agents_snapshot(hub: State<'_, Arc<AgentHub>>) -> Snapshot {
     hub.lock().snapshot()
+}
+
+/// Ayrıntısı açılan oturumu bildirir (`None`: ayrıntı kapandı) ve tam hâlini döndürür. Sonraki
+/// değişiklikler yalnız bu oturum için `agents://session` ile gelir; özet her olayda hafif kalır.
+#[tauri::command]
+pub fn agents_watch(hub: State<'_, Arc<AgentHub>>, id: Option<String>) -> Option<state::Session> {
+    let full = id.as_ref().and_then(|id| hub.lock().snapshot().agents.into_iter().find(|s| s.id == *id));
+    *hub.watched.lock().unwrap_or_else(|p| p.into_inner()) = id;
+    full
+}
+
+/// Yalnız Zody durumu (ilk açılışta; sonrası `zody://state`).
+#[tauri::command]
+pub fn zody_state_now(hub: State<'_, Arc<AgentHub>>) -> &'static str {
+    zody_state(&hub.lock().snapshot())
 }
 
 /// `note`: yalnız "revise"da (plan: "şunu değiştir"); araca kullanıcının notu olarak gider.
@@ -300,17 +577,18 @@ pub fn agents_pass(hub: State<'_, Arc<AgentHub>>, id: String) -> Result<(), Stri
 }
 
 /// Ayrıntı ekranı: bir adımın içeriği. Dosya okuma kilit dışında yapılır.
+/// Dosya OneDrive'da ve bulutta bekliyorsa okuma saniyeler sürebilir: ana iş parçacığında değil, bloklayan havuzda (2-A4).
 #[tauri::command]
-pub fn agents_step(hub: State<'_, Arc<AgentHub>>, session: String, step: u64) -> Option<content::StepContent> {
-    let raw = hub.lock().step_raw(&session, step)?;
-    Some(content::build(&raw))
+pub async fn agents_step(hub: State<'_, Arc<AgentHub>>, session: String, step: u64) -> Result<Option<content::StepContent>, String> {
+    let Some(raw) = hub.lock().step_raw(&session, step) else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || Some(content::build(&raw))).await.map_err(|e| e.to_string())
 }
 
 /// Onay kartındaki dosyaya tıklanınca: isteğin tam farkı (dosya henüz değişmedi).
 #[tauri::command]
-pub fn agents_request_diff(hub: State<'_, Arc<AgentHub>>, id: String) -> Option<content::StepContent> {
-    let raw = hub.lock().request_raw(&id)?;
-    Some(content::build_request(&raw))
+pub async fn agents_request_diff(hub: State<'_, Arc<AgentHub>>, id: String) -> Result<Option<content::StepContent>, String> {
+    let Some(raw) = hub.lock().request_raw(&id) else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || Some(content::build_request(&raw))).await.map_err(|e| e.to_string())
 }
 
 /// "Terminale git": oturumun çalıştığı pencereyi öne getirir.
@@ -318,6 +596,31 @@ pub fn agents_request_diff(hub: State<'_, Arc<AgentHub>>, id: String) -> Option<
 pub fn agents_focus(hub: State<'_, Arc<AgentHub>>, session: String) -> Result<(), String> {
     let window = hub.lock().window(&session).ok_or("Bu oturumun penceresi bilinmiyor.")?;
     if crate::win::bring_to_front(window) { Ok(()) } else { Err("Pencere bulunamadı ya da öne getirilemedi.".into()) }
+}
+
+/// Dock'un Zody karosu: ilgi isteyen oturumun penceresi öne gelir. Hangisi olduğu burada seçilir, dock'a oturum bilgisi
+/// gitmez.
+#[tauri::command]
+pub fn dock_ai_focus(hub: State<'_, Arc<AgentHub>>) -> Result<(), String> {
+    let window = {
+        let state = hub.lock();
+        urgent(state.snapshot().agents.iter().map(|s| (s.id.as_str(), s.status, s.last_seen))).and_then(|id| state.window(&id))
+    };
+    let window = window.ok_or("Öne getirilecek oturum yok.")?;
+    if crate::win::bring_to_front(window) { Ok(()) } else { Err("Pencere bulunamadı ya da öne getirilemedi.".into()) }
+}
+
+/// En çok ilgi isteyen oturum: onay, cevap bekleyen, hata, çalışan, biten; eşitse en son görülen (saf, testli).
+fn urgent<'a>(sessions: impl Iterator<Item = (&'a str, state::Status, u64)>) -> Option<String> {
+    use state::Status::*;
+    let rank = |status| match status {
+        WaitingApproval => 0,
+        WaitingInput => 1,
+        Error => 2,
+        Running => 3,
+        Done => 4,
+    };
+    sessions.min_by_key(|&(_, status, seen)| (rank(status), std::cmp::Reverse(seen))).map(|(id, ..)| id.to_owned())
 }
 
 /// Ajana not: `now` true ise bir sonraki araç çağrısında, değilse tur biterken iletilir.
@@ -331,23 +634,42 @@ pub fn agents_note(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: Strin
     result
 }
 
-/// Boştaki Claude oturumuna adadan görev: tur sonunda bekleyen köprü Claude'u uyandırır.
+/// Boştaki AI aracı oturumuna adadan görev: tur sonunda bekleyen köprü AI aracını uyandırır.
 #[tauri::command]
 pub fn agents_task(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, text: String) -> Result<(), String> {
     if !crate::settings::current(&app).features.agent_notes {
         return Err("Ajana not kapalı (Ayarlar → Özellikler).".into());
     }
     // Zodyvel'in başlattığı oturumda köprü beklemez: görev sürecin girdisine yazılır.
-    let direct = hub.lock().launched_live(&session);
-    let result = if direct {
-        let tool_id = session.strip_prefix("claude:").unwrap_or(&session).to_owned();
-        let text = hub.lock().direct_task(&session, &text, now_ms());
-        text.and_then(|text| crate::tasks::send(&app, &tool_id, &text))
-    } else {
-        hub.lock().send_task(&session, &text, now_ms())
+    // Karar ve durum değişimi tek kilit altında: arada süreç biterse kapanmış girdiye yazılmaz.
+    let direct = {
+        let mut state = hub.lock();
+        if state.launched_live(&session) { Some(state.direct_task(&session, &text, now_ms())) } else { None }
+    };
+    let result = match direct {
+        Some(text) => {
+            let tool_id = session.strip_prefix("claude:").unwrap_or(&session).to_owned();
+            text.and_then(|text| crate::tasks::send(&app, &tool_id, &text))
+        }
+        None => hub.lock().send_task(&session, &text, now_ms()),
     };
     hub.publish();
     result
+}
+
+/// L1: limite takılan oturuma "Devam".
+#[tauri::command]
+pub fn agents_limit_resume(hub: State<'_, Arc<AgentHub>>, session: String) -> Result<(), String> {
+    let result = hub.lock().limit_resume(&session, now_ms());
+    hub.publish();
+    result
+}
+
+/// L1: limit bekleyişini bırak (AI aracı araçta kendi hâlinde kalır).
+#[tauri::command]
+pub fn agents_limit_dismiss(hub: State<'_, Arc<AgentHub>>, session: String) {
+    hub.lock().limit_dismiss(&session);
+    hub.publish();
 }
 
 /// Sıradaki notu geri al (henüz iletilmediyse).
@@ -401,4 +723,19 @@ pub fn agents_demo(hub: State<'_, Arc<AgentHub>>, kind: Option<String>) {
     };
     hub.lock().demo_request(now_ms(), kind);
     hub.publish();
+}
+
+#[cfg(test)]
+mod dock_tests {
+    use super::state::Status;
+    use super::urgent;
+
+    #[test]
+    fn dock_focus_picks_most_urgent() {
+        let pick = |list: &[(&str, Status, u64)]| urgent(list.iter().copied());
+        assert_eq!(pick(&[]), None);
+        assert_eq!(pick(&[("a", Status::Running, 9), ("b", Status::WaitingApproval, 1), ("c", Status::Error, 5)]).as_deref(), Some("b"));
+        // Aynı durumda en son görülen.
+        assert_eq!(pick(&[("a", Status::Done, 2), ("b", Status::Done, 7)]).as_deref(), Some("b"));
+    }
 }

@@ -16,9 +16,11 @@ use zodyvel_phone_proto::session::Keypair;
 
 mod discover;
 mod live;
+pub mod xfer;
 pub mod remind;
 pub use remind::Reminder;
-pub use live::{ApprovalInfo, LiveState, Notice, QuestionInfo, SessionInfo, StepInfo, ERR_CANCELED, ERR_DROPPED, ERR_NO_ANSWER, ERR_OFFLINE};
+pub use xfer::{InboxFile, Rejected, StageFile, StageResult, StagedInfo, XferInfo, XFER_MAX};
+pub use live::{ApprovalInfo, LiveState, Notice, QuestionInfo, RemoteInfo, SessionInfo, StepInfo, ERR_CANCELED, ERR_DROPPED, ERR_NO_ANSWER, ERR_OFFLINE};
 
 /// Ayrıntı okuma penceresi: doğrulamadan sonra bu kadar süre içerik görünür (Plan: 2 dk).
 pub const READ_WINDOW: Duration = Duration::from_secs(120);
@@ -64,6 +66,10 @@ pub trait Platform: Send + Sync {
     /// G3: bilgisayarı yerel ağda arar (aday adresler). `None` → çekirdeğin kendi mDNS araması (sınamada değiştirilir).
     fn discover(&self) -> Option<Vec<String>> {
         None
+    }
+    /// G8b: gelen kutusundaki dosyayı Galeri/İndirilenler'e kopyalar (yalnız kullanıcı dokununca çağrılır). Dönen: kısa sonuç metni.
+    fn save_file(&self, _path: &std::path::Path, _name: &str) -> Result<String, String> {
+        Err("Bu cihazda kaydetme yok.".into())
     }
     /// A-O1: canlı durum değişti (bağlantı, oturumlar, onaylar, hatırlatma sayısı). Arayüz varsa yeniden çeker;
     /// ekransızken hiçbir şey yapmaz.
@@ -137,7 +143,10 @@ fn now_secs() -> u64 {
 
 impl Core {
     pub fn new(platform: Box<dyn Platform>, dir: PathBuf) -> Self {
-        Core { platform, dir, pending: Mutex::new(None), unlocked_until: Mutex::new(None), live: Mutex::new(None), live_shared: Mutex::new(Default::default()), remind: Mutex::new(()) }
+        let core = Core { platform, dir, pending: Mutex::new(None), unlocked_until: Mutex::new(None), live: Mutex::new(None), live_shared: Mutex::new(Default::default()), remind: Mutex::new(()) };
+        // G8b: önceki süreçten kalan hazırlanmış dosyalar ve yarım gelenler silinir.
+        core.xfer_startup();
+        core
     }
 
     fn file(&self) -> PathBuf {

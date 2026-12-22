@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recall-list"
+description = "Enables the recall_list command without any pre-configured scope."
+commands.allow = ["recall_list"]
+
+[[permission]]
+identifier = "deny-recall-list"
+description = "Denies the recall_list command without any pre-configured scope."
+commands.deny = ["recall_list"]

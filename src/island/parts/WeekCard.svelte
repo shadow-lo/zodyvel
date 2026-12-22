@@ -18,7 +18,7 @@
   const bars = (date: string) =>
     plansOn(events, date)
       .slice(0, 4)
-      .map(e => ({ id: e.id, k: e.color || 'var(--accent)', w: e.time ? Math.max(34, Math.min(100, ((e.minutes || 30) / 180) * 100)) : 100, timed: minuteOf(e.time) !== null }));
+      .map(e => ({ id: e.id, k: e.color || 'var(--text-3)', w: e.time ? Math.max(34, Math.min(100, ((e.minutes || 30) / 180) * 100)) : 100, timed: minuteOf(e.time) !== null }));
 </script>
 
 <div class="week">
@@ -46,7 +46,6 @@
     cursor: pointer;
     border: 1px solid var(--line);
     background: var(--glass), var(--surface);
-    box-shadow: var(--card-depth);
     border-radius: 13px;
     padding: 6px 8px;
     display: flex;
@@ -63,7 +62,7 @@
     border-color: var(--line-strong);
   }
   .day.today {
-    box-shadow: inset 0 0 0 1.5px var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--wa-45);
   }
   .dh {
     display: flex;
@@ -78,7 +77,7 @@
     font-weight: 600;
   }
   .day.today .dh b {
-    color: var(--accent-soft);
+    color: var(--text);
   }
   .bars {
     display: flex;
@@ -89,8 +88,7 @@
     display: block;
     height: 4px;
     border-radius: 3px;
-    background: var(--k);
-    opacity: 0.85;
+    background: var(--wa-40);
   }
   .bars i.allday {
     opacity: 0.45;

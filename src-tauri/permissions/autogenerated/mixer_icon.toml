@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mixer-icon"
+description = "Enables the mixer_icon command without any pre-configured scope."
+commands.allow = ["mixer_icon"]
+
+[[permission]]
+identifier = "deny-mixer-icon"
+description = "Denies the mixer_icon command without any pre-configured scope."
+commands.deny = ["mixer_icon"]

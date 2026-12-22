@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-connections-inspect"
+description = "Enables the connections_inspect command without any pre-configured scope."
+commands.allow = ["connections_inspect"]
+
+[[permission]]
+identifier = "deny-connections-inspect"
+description = "Denies the connections_inspect command without any pre-configured scope."
+commands.deny = ["connections_inspect"]

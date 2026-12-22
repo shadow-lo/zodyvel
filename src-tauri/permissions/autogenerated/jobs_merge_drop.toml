@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jobs-merge-drop"
+description = "Enables the jobs_merge_drop command without any pre-configured scope."
+commands.allow = ["jobs_merge_drop"]
+
+[[permission]]
+identifier = "deny-jobs-merge-drop"
+description = "Denies the jobs_merge_drop command without any pre-configured scope."
+commands.deny = ["jobs_merge_drop"]

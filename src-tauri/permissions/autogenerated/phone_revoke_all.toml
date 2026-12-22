@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-revoke-all"
+description = "Enables the phone_revoke_all command without any pre-configured scope."
+commands.allow = ["phone_revoke_all"]
+
+[[permission]]
+identifier = "deny-phone-revoke-all"
+description = "Denies the phone_revoke_all command without any pre-configured scope."
+commands.deny = ["phone_revoke_all"]

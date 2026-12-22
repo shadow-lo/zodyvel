@@ -33,7 +33,7 @@
   <div class="body list">
     {#each list as s (s.id)}
       <button class="ss" class:att={needsMe(s)} disabled={busy} onclick={() => onopen(s.id)}>
-        <Zody tone={statusTone(s.status)} tool={s.tool} />
+        <span class="dot st-{statusTone(s.status)}"></span>
         <span class="tx"><b>{s.name}</b><small>{s.folder ? s.folder + ' · ' : ''}{statusText(s.status)}</small></span>
         <span class="tm">{timeLabel(s, now)}</span>
       </button>

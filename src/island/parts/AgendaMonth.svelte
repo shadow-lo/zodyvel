@@ -42,7 +42,7 @@
       >
         {Number(c.slice(8))}
         <span class="bars">
-          {#each plansOn(events, c).slice(0, 4) as e (e.id)}<i style:--k={e.color || 'var(--accent)'}></i>{/each}
+          {#each plansOn(events, c).slice(0, 4) as e (e.id)}<i style:--k={e.color || 'var(--text-3)'}></i>{/each}
         </span>
       </button>
     {/each}
@@ -51,7 +51,7 @@
     <h4>{title}<small>{sum.count ? `${sum.count} plan${sum.looped ? ` · döngüde ${sum.looped}` : ''}` : 'Plan yok'}</small></h4>
     <div class="items">
       {#each list as e (e.id)}
-        <button class="it" style:--k={e.color || 'var(--accent)'} onclick={() => onedit(e)}>
+        <button class="it" style:--k={e.color || 'var(--text-3)'} onclick={() => onedit(e)}>
           <i></i><span>{e.title}<small>{time(e)}</small></span>
         </button>
       {/each}
@@ -70,7 +70,6 @@
   .card {
     background: var(--glass), var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: 16px;
     min-height: 0;
   }
@@ -115,8 +114,8 @@
     font-weight: 500;
   }
   .mc.today {
-    box-shadow: inset 0 0 0 1.5px var(--accent-soft);
-    color: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--wa-45);
+    color: var(--text);
   }
   .mc.sel {
     background: var(--surface-3);
@@ -131,7 +130,7 @@
     max-width: 14px;
     height: 4px;
     border-radius: 2px;
-    background: var(--k);
+    background: var(--wa-40);
   }
   .dl {
     padding: 10px 12px;
@@ -165,12 +164,11 @@
     gap: 8px;
     padding: 5px 7px;
     border-radius: 9px;
-    background: var(--surface-2);
     text-align: left;
     font-size: var(--fs-12);
   }
   .it:hover {
-    background: var(--surface-3);
+    background: var(--surface-2);
   }
   .it i {
     flex: none;

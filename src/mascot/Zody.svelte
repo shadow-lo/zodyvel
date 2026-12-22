@@ -22,9 +22,13 @@
     greet?: boolean;
     /** Yalnız gözler: ekran çerçevesi, parlama ve işaret çizilmez (çentikteki "her zaman açık" Zody, Faz 4). */
     bare?: boolean;
+    /** Göz rengini durum renginden farklı ver (sade B: gözler sahnenin renk alanıyla aynı). */
+    eyeColor?: string;
+    /** Yorgun (G7): kapsül gözler yarı kapalı, durağan; göz takibi yok. Yalnız kapsül gözde görünür. */
+    tired?: boolean;
   }
 
-  let { mood = 'idle', size = 22, body, alive = false, interactive = false, greet = false, bare = false }: Props = $props();
+  let { mood = 'idle', size = 22, body, alive = false, interactive = false, greet = false, bare = false, eyeColor, tired = false }: Props = $props();
 
   /** Bu boydan küçük Zody imleci izlemez (çentik, liste satırları): fark edilmez. */
   const TRACK_MIN = 30;
@@ -61,7 +65,7 @@
   let gx = $state(0);
   let gy = $state(0);
 
-  const eye = $derived(EYE[mood]);
+  const eye = $derived(eyeColor ?? EYE[mood]);
   const frame = $derived(body ?? 'var(--accent)');
   /** Gözün biçimi: kısa süreli ifade durumun önüne geçer. */
   type Shape = 'pill' | 'arc' | 'cross' | 'line' | 'pout' | 'dizzy' | 'wink';
@@ -81,7 +85,9 @@
   // Kapsül boyları (eskizdeki ölçüler): çalışırken kısık, onayda iri.
   const pw = $derived(mood === 'attention' ? 14 : 13);
   const ph = $derived(mood === 'working' ? 11 : mood === 'attention' ? 24 : 22);
-  const tracking = $derived(alive && size >= TRACK_MIN && mood !== 'working' && mood !== 'sleep');
+  /** Yarı kapalı göz yalnız kapsül biçiminde (kısa ifadeler ve diğer durumlar önüne geçer). */
+  const drowsy = $derived(tired && shape === 'pill');
+  const tracking = $derived(alive && size >= TRACK_MIN && mood !== 'working' && mood !== 'sleep' && !drowsy);
   const lx = $derived(tracking ? gx * 4 : 0);
   const ly = $derived(tracking ? gy * 3 : 0);
 
@@ -204,7 +210,11 @@
 
 {#snippet one(cx: number, right: boolean)}
   {#if shape !== 'line'}<ellipse cx={cx} cy={CY} rx="15" ry="19" fill="url(#{uid}h)" />{/if}
-  {#if shape === 'pill' || (shape === 'wink' && !right)}
+  {#if drowsy}
+    <!-- Yorgun (G7): kapsülün üst yarısı düz kapakla kesik; durağan. -->
+    <g clip-path="url(#{uid}t)">{@render pill(cx, pw, Math.max(ph, 18))}</g>
+    <rect x={cx - pw / 2 - 1.5} y={CY - 2.2} width={pw + 3} height="2.6" rx="1.3" fill={eye} />
+  {:else if shape === 'pill' || (shape === 'wink' && !right)}
     {@render pill(cx, pw, ph)}
   {:else if shape === 'arc' || shape === 'wink'}
     <path d="M{cx - 7} {CY + 3} Q{cx} {CY - 9} {cx + 7} {CY + 3}" fill="none" stroke="url(#{uid}f)" stroke-width="6" stroke-linecap="round" />
@@ -216,7 +226,8 @@
     <circle cx={cx} cy={CY} r="6.5" fill="none" stroke={eye} stroke-width="3.2" stroke-dasharray="30 11" />
     <circle cx={cx} cy={CY} r="1.8" fill={eye} />
   {:else}
-    <rect x={cx - 6.5} y={CY - 2} width="13" height="4" rx="2" fill={eye} />
+    <!-- Uyku (G8): iki ayrık, aşağı kıvrık kısa kavis (kapalı göz); durağan. -->
+    <path d="M{cx - 6.5} {CY - 1.5} Q{cx} {CY + 5.5} {cx + 6.5} {CY - 1.5}" fill="none" stroke={eye} stroke-width="4" stroke-linecap="round" />
   {/if}
 {/snippet}
 
@@ -224,6 +235,7 @@
   bind:this={el}
   class="zody {mood} {act ? `act-${act}` : ''}"
   class:alive
+  class:drowsy
   class:hover
   class:tap={interactive}
   style:--s="{size}px"
@@ -238,6 +250,7 @@
         <radialGradient id="{uid}h"><stop offset="0" stop-color={eye} stop-opacity=".55" /><stop offset=".55" stop-color={eye} stop-opacity=".16" /><stop offset="1" stop-color={eye} stop-opacity="0" /></radialGradient>
         <linearGradient id="{uid}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="eye-top" /><stop offset="1" stop-color={eye} /></linearGradient>
         <linearGradient id="{uid}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="frame-top" /><stop offset="1" class="frame-bottom" /></linearGradient>
+        <clipPath id="{uid}t"><rect x="0" y={CY - 1} width="100" height="50" /></clipPath>
         <radialGradient id="{uid}s" cx=".5" cy=".62" r=".7"><stop offset="0" stop-color={eye} stop-opacity={mood === 'sleep' ? 0 : 0.2} /><stop offset="1" stop-color={eye} stop-opacity="0" /></radialGradient>
       </defs>
       {#if !bare}<g class="frame">
@@ -362,14 +375,14 @@
 
   @media (prefers-reduced-motion: no-preference) {
     /* Tek sürekli döngü: çalışırken gözler adım adım sağa sola bakar (saniyede ~1 adım, CPU'suz). */
-    .alive.working .eyes {
+    .alive.working:not(.drowsy) .eyes {
       animation: scan 2.4s steps(1, end) infinite;
     }
     /* Olayla gelen göz kırpma: blinkKey değişince <g> yeniden kurulur, animasyon bir kez oynar. */
     .alive .eyes.blink {
       animation: blink 0.2s ease-in-out;
     }
-    .alive.working .eyes.blink {
+    .alive.working:not(.drowsy) .eyes.blink {
       animation:
         blink 0.2s ease-in-out,
         scan 2.4s steps(1, end) 0.2s infinite;

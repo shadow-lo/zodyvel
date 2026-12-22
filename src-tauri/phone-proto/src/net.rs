@@ -31,18 +31,48 @@ pub fn listening_allowed(profiles: &[Category]) -> bool {
     !profiles.is_empty() && profiles.iter().all(|c| *c == Category::Private)
 }
 
-/// Windows'ta canlı sorgu (PowerShell). Diğer sistemlerde None.
+/// Windows'ta canlı sorgu: Ağ Listesi Yöneticisi (COM), bağlı ağların türü. Süreç açılmaz (eskiden her 30 sn'de
+/// PowerShell, ~150–400 ms CPU, 3-#8). Diğer sistemlerde None.
 #[cfg(windows)]
 pub fn query_profiles() -> Option<Vec<Category>> {
-    use std::os::windows::process::CommandExt;
-    // Tam yol: uygulama klasörüne bırakılmış sahte `powershell.exe` çalışmasın.
-    let ps = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-    let o = std::process::Command::new(ps)
-        .args(["-NoProfile", "-Command", "Get-NetConnectionProfile | ForEach-Object { $_.NetworkCategory }"])
-        .creation_flags(0x0800_0000)
-        .output()
-        .ok()?;
-    Some(parse_profiles(&String::from_utf8_lossy(&o.stdout)))
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    // İş parçacığı COM'a hazır değilse MTA olarak hazırlanır; başka kipte hazırsa (RPC_E_CHANGED_MODE) olduğu gibi kullanılır.
+    let inited = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let out = nlm_categories();
+    if inited {
+        unsafe { CoUninitialize() };
+    }
+    out
+}
+
+#[cfg(windows)]
+fn nlm_categories() -> Option<Vec<Category>> {
+    use windows::Win32::Networking::NetworkListManager::{
+        INetwork, INetworkListManager, NetworkListManager, NLM_ENUM_NETWORK_CONNECTED, NLM_NETWORK_CATEGORY_DOMAIN_AUTHENTICATED,
+        NLM_NETWORK_CATEGORY_PRIVATE, NLM_NETWORK_CATEGORY_PUBLIC,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    let manager: INetworkListManager = unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL) }.ok()?;
+    let networks = unsafe { manager.GetNetworks(NLM_ENUM_NETWORK_CONNECTED) }.ok()?;
+    let mut out = Vec::new();
+    loop {
+        let mut item: [Option<INetwork>; 1] = [None];
+        let mut fetched = 0u32;
+        if unsafe { networks.Next(&mut item, Some(&mut fetched)) }.is_err() || fetched == 0 {
+            break;
+        }
+        let Some(net) = item[0].take() else { break };
+        out.push(match unsafe { net.GetCategory() } {
+            Ok(NLM_NETWORK_CATEGORY_PRIVATE) => Category::Private,
+            Ok(NLM_NETWORK_CATEGORY_PUBLIC) => Category::Public,
+            Ok(NLM_NETWORK_CATEGORY_DOMAIN_AUTHENTICATED) => Category::DomainAuthenticated,
+            _ => Category::Unknown,
+        });
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    Some(out)
 }
 #[cfg(not(windows))]
 pub fn query_profiles() -> Option<Vec<Category>> {
@@ -158,5 +188,16 @@ mod tests {
         }
         assert!(t.tracked() <= MAX_TRACKED);
         assert!(t.blocked(ip), "yasaklı IP tablo dolunca da yasaklı kalır");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod nlm_tests {
+    #[test]
+    fn live_query_answers_without_powershell() {
+        let t = std::time::Instant::now();
+        let profiles = super::query_profiles().expect("Ağ Listesi Yöneticisi açılmalı");
+        println!("ağlar={profiles:?} süre={:?}", t.elapsed());
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
     }
 }

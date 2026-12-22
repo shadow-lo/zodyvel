@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-modes-pick-app"
+description = "Enables the modes_pick_app command without any pre-configured scope."
+commands.allow = ["modes_pick_app"]
+
+[[permission]]
+identifier = "deny-modes-pick-app"
+description = "Denies the modes_pick_app command without any pre-configured scope."
+commands.deny = ["modes_pick_app"]

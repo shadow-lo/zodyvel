@@ -16,7 +16,7 @@
   }
   let { system, battery, detail, onopen }: Props = $props();
 
-  const batteryColor = $derived(!battery ? '' : battery.plugged || battery.percent > 20 ? 'var(--green)' : battery.percent > 10 ? 'var(--amber)' : 'var(--red)');
+  const batteryColor = $derived(!battery ? '' : battery.plugged || battery.percent > 10 ? 'var(--text)' : 'var(--red)');
   const batterySub = $derived(
     !battery
       ? ''
@@ -43,9 +43,9 @@
     <p class="none">Ölçülüyor…</p>
   {:else}
     <button class="card gauges" style:--n={battery ? 4 : 3} onclick={detail ? openTaskManager : onopen} title={detail ? "Görev Yöneticisi'ni aç" : 'Ayrıntıyı aç'}>
-      <Gauge value={system.cpu} label="CPU" sub="işlemci" color="var(--blue)" {size} />
-      <Gauge value={system.gpu} label="GPU" sub="en yüksek motor" color="var(--accent)" {size} />
-      <Gauge value={ram} label="RAM" sub="{gb(system.ramUsedGb)} / {gb(system.ramTotalGb)}" color="var(--amber)" {size} />
+      <Gauge value={system.cpu} label="CPU" sub="işlemci" color="var(--text)" {size} />
+      <Gauge value={system.gpu} label="GPU" sub="en yüksek motor" color="var(--text)" {size} />
+      <Gauge value={ram} label="RAM" sub="{gb(system.ramUsedGb)} / {gb(system.ramTotalGb)}" color="var(--text)" {size} />
       {#if battery}
         <Gauge value={battery.percent} label="Pil" sub={batterySub} color={batteryColor} {size} />
       {/if}
@@ -68,7 +68,7 @@
 
 <style>
   .body {
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     padding: 0 10px 10px;
     display: flex;
     gap: 8px;
@@ -76,8 +76,6 @@
   .card {
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
-    background-image: var(--card-sheen);
     border-radius: 16px;
   }
   .gauges {
@@ -151,7 +149,7 @@
   .bar b {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: var(--text-2);
     transform-origin: left;
     transition: transform var(--t-slow) var(--ease);
   }
@@ -169,7 +167,7 @@
   }
   .tm-link {
     margin-left: auto;
-    color: var(--accent-soft);
+    color: var(--text-2);
     font-size: var(--fs-11);
     font-weight: 500;
   }

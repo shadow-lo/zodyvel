@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-tasks"
+description = "Enables the dock_tasks command without any pre-configured scope."
+commands.allow = ["dock_tasks"]
+
+[[permission]]
+identifier = "deny-dock-tasks"
+description = "Denies the dock_tasks command without any pre-configured scope."
+commands.deny = ["dock_tasks"]

@@ -10,6 +10,8 @@
 // olarak gösterilir (şarja takıldı, pilden çalışıyor, pil azaldı).
 
 import { duration, toolName } from './format';
+import { saidLine } from './said';
+import { lateLine, pick, TONE } from './tone';
 import type { Tab } from './island-machine';
 import { focusStepText, minutesText } from './today';
 import type { AgentSession, AgentStatus, ApprovalRequest, Battery, EventDue, FocusStep, MeterDone, ModeDone, ModeIcon, ZodyMood } from './types';
@@ -28,16 +30,68 @@ export interface Notice {
   open?: { session: string; section: 'changed' | null };
   /** Bitiş bildirimi (Faz 4–5a): Zodymetre doldu ya da mod bitti; büyük çizilir, düğmeleri vardır. */
   finish?: Finish;
+  /** F2: küçültülmüş bekleyen sonuç (live.ts heldView); fareyle gelince Uygula/Vazgeç kartı açılır. */
+  held?: boolean;
+  /** Tuşa basınca çıkan anlık not (ses kapalı, pencere yok): kartta düğmesi olmaz. */
+  quick?: boolean;
+  /** Windows bildirimi (win-notes.ts): hangi uygulamadan geldiği ve açılacak bildirimin kimliği. */
+  win?: { id: number; app: string; aumid: string };
+  /** Bir AI oturumundan (İş bitiren kart): proje, kısa bilgi ("14 dk · 3 dosya") ve ne olduğu; kart bunları yazar. */
+  ai?: { session: string; project: string; meta: string; said: string };
+  /** Küçültülmüş (ya da Rahatsız etme'de bekleyen) onay isteği: hapta "proje bekliyor" ve kalan süre yazar. */
+  small?: { id: string; until: number | null };
 }
 
 /** Bitiş: Zodymetre (+5 dk / Yeniden / Tamam; adı ve bugünkü turu) ya da mod (kapattığı uygulamaları
  * yeniden aç / 5 dk mola / Tamam), rengi kaynağından. */
 export type Finish =
   | { kind: 'meter'; minutes: number; meterId: number | null; name: string; color: string; rounds: number; totalMs: number }
-  | { kind: 'mode'; minutes: number; modeId: string; name: string; color: string; icon: ModeIcon; reopen: string[] };
+  | { kind: 'mode'; minutes: number; modeId: string; name: string; color: string; icon: ModeIcon; reopen: string[] }
+  | { kind: 'result'; held: HeldResult }
+  /** Su ve mola (water.ts): "İçtim" bardağı sayar, `drank` iken dolan bardak, teşekkür ve "Geri al" görünür.
+   * `pace`: şu ana kadar içilmiş olması iyi olan pay (0..1, bardaktaki çizgi). */
+  | { kind: 'water'; glasses: number; goal: number; drank: boolean; pace: number };
 
-/** Bitiş düğmeleri: Zodymetre 'add' (+5 dk) / 'again'; mod 'reopen' / 'break' (5 dk mola); 'ok' kapat. */
-export type FinishAction = 'add' | 'again' | 'reopen' | 'break' | 'ok';
+/** Bitiş düğmeleri: Zodymetre 'add' (+5 dk) / 'again'; mod 'reopen' / 'break' (5 dk mola); 'ok' kapat.
+ * Bekleyen sonuç (F2): 'apply' (Uygula: işlendi say) / 'dismiss' (Vazgeç: yalnız bildirimi kapat).
+ * Su (water.ts): 'drink' (İçtim: bardak +1) / 'later' (15 dk sonra yeniden sor) / 'undo' (az önce sayılan bardağı geri al). */
+export type FinishAction = 'add' | 'again' | 'reopen' | 'break' | 'ok' | 'apply' | 'dismiss' | 'drink' | 'later' | 'undo';
+
+/** Faz 5 F2 (Özellikler › Sonuç bekler): dosya değiştiren bir tur bitince bildirim süre dolunca kaybolmaz,
+ * Uygula ya da Vazgeç denene kadar çentikte bekler. Zamanlayıcı yok; yalnız bu listede durur. Zodyvel
+ * dosyalara dokunmaz (geri alma yetkisi yok): iki düğme de yalnız bildirimi kapatır. */
+export interface HeldResult {
+  key: string;
+  session: string;
+  tool: AgentSession['tool'];
+  project: string;
+  turnMs: number | null;
+  files: number;
+  said?: string;
+}
+
+/** Çentikte sırayla gösterilen en çok bekleyen sonuç; fazlası Gün sekmesinde liste. */
+export const MAX_HELD = 3;
+/** Bellekte tutulan en çok bekleyen sonuç (en eskiler düşer). */
+export const HELD_CAP = 20;
+
+/** Bitti olayı bekleyen sonuç olur mu: özellik açık ve turda dosya değişti. */
+export const holdsResult = (e: AgentEvent, on: boolean) => on && e.kind === 'done' && e.files > 0;
+
+/** Yeni bekleyen sonuç: aynı oturumun eskisi düşer (son tur geçerli), sıra korunur, en çok HELD_CAP. */
+export function pushHeld(list: readonly HeldResult[], e: AgentEvent): HeldResult[] {
+  const next = [...list.filter(h => h.session !== e.session), { key: e.key, session: e.session, tool: e.tool, project: e.project, turnMs: e.turnMs, files: e.files, ...(e.said && { said: e.said }) }];
+  return next.slice(-HELD_CAP);
+}
+
+/** Bekleyen sonucun bildirim yazısı: geniş kartta "Bitti · 4 dk 12 sn · bekliyor", küçük hapta proje + dosya. */
+export function heldText(h: HeldResult): { title: string; detail: string; short: string } {
+  return {
+    title: h.turnMs !== null ? `Bitti · ${duration(h.turnMs)} · bekliyor` : 'Bitti · bekliyor',
+    detail: `${toolName(h.tool)} · ${h.project} · ${h.files} dosya değişti`,
+    short: `${h.project} · ${h.files} dosya`,
+  };
+}
 
 /** Kısa süreli olay: bir ajan işini bitirdi ya da hata verdi. */
 export interface AgentEvent {
@@ -51,11 +105,14 @@ export interface AgentEvent {
   turnMs: number | null;
   /** Turda değişen farklı dosya sayısı. */
   files: number;
+  /** Ne olduğu: biten turda ajanın son cevabının ilk cümlesi, hatada hatanın adı. Yalnız bellekte. */
+  said?: string;
 }
 
 /** Bekleme hatırlatması: oturum uzun süredir kullanıcının yanıtını bekliyor (onay isteği dışında). */
 export interface Reminder {
   key: string;
+  session: string;
   tool: AgentSession['tool'];
   project: string;
   minutes: number;
@@ -65,7 +122,7 @@ export interface Reminder {
 export type Toast = Omit<Notice, 'more'>;
 
 /** Kısa bildirimin ekranda kalma süresi. */
-/** Bitti/hata olayının en uzun kalışı; çentikte asıl süreyi live.ts NOTICE_HOLD_MS belirler (fareyle bakılırsa uzar). */
+/** Bitti/hata olayının en uzun kalışı; çentikte asıl süreyi notice-queue.ts HOLD_MS belirler (fareyle bakılırsa uzar). */
 export const FLASH_MS = 30_000;
 
 const MINUTE = 60_000;
@@ -90,6 +147,10 @@ export interface NoticeInput {
   now?: number;
   /** Uzun süredir yanıt bekleyen oturumun hatırlatması (birkaç saniye). */
   reminder?: Reminder | null;
+  /** Uygula/Vazgeç bekleyen sonuçlar (F2); ilki gösterilir. */
+  held?: readonly HeldResult[];
+  /** Z8: başlıklar Zody'nin sıcak cümleleriyle (tone.ts); olgular alt satırda. */
+  warm?: boolean;
 }
 
 /**
@@ -115,6 +176,7 @@ export function agentEvents(previous: ReadonlyMap<string, AgentStatus>, agents: 
       project: a.project,
       turnMs: a.turnStartedAt !== null && a.turnEndedAt !== null && a.turnEndedAt >= a.turnStartedAt ? a.turnEndedAt - a.turnStartedAt : null,
       files: a.turnFiles,
+      said: (a.status === 'done' ? saidLine(a.lastReply) : saidLine(a.step)) || undefined,
     }));
 }
 
@@ -129,7 +191,7 @@ export function dueReminder(agents: AgentSession[], now: number, minutes: number
     const waited = now - a.statusSince;
     const key = `${a.id}:${a.statusSince}`;
     if (waited < minutes * MINUTE || reminded.has(key)) continue;
-    return { key, tool: a.tool, project: a.project, minutes: Math.floor(waited / MINUTE) };
+    return { key, session: a.id, tool: a.tool, project: a.project, minutes: Math.floor(waited / MINUTE) };
   }
   return null;
 }
@@ -162,8 +224,14 @@ export function updateNote(previous: string, current: string, now: number): Toas
 }
 
 /** Bitti/hata bildiriminin yazısı; özet açıksa tur süresi ve değişen dosya sayısı da yazılır. */
-function flashText(flash: AgentEvent, summary: boolean): { title: string; detail: string } {
+function flashText(flash: AgentEvent, summary: boolean, warm = false): { title: string; detail: string } {
   const base = `${toolName(flash.tool)} · ${flash.project}`;
+  if (warm) {
+    const title = pick(flash.key, flash.kind === 'done' ? TONE.done : TONE.error);
+    if (!summary) return { title, detail: base };
+    const parts = [base, flash.turnMs !== null ? duration(flash.turnMs) : '', flash.files > 0 ? `${flash.files} dosya` : ''];
+    return { title, detail: parts.filter(Boolean).join(' · ') };
+  }
   const title = flash.kind === 'done' ? 'Bitti' : 'Hata verdi';
   if (!summary) return { title, detail: base };
   return {
@@ -187,6 +255,8 @@ export function noticeFor({
   lateAfterMin = null,
   now = Date.now(),
   reminder = null,
+  held = [],
+  warm = false,
 }: NoticeInput): Notice | null {
   const first = approvals.find(r => r.actionable) ?? approvals[0];
   if (!first && eventDue) {
@@ -228,7 +298,24 @@ export function noticeFor({
   if (!first && flash) {
     // Yazıda dosya sayısı görünüyorsa tıklayınca o oturumun Değişenler sekmesi açılır.
     const section = doneSummary && flash.files > 0 ? 'changed' : null;
-    return { key: flash.key, mood: flash.kind, ...flashText(flash, doneSummary), tab: 'ai', more: 0, open: { session: flash.session, section } };
+    const meta = doneSummary ? [flash.turnMs !== null ? duration(flash.turnMs) : '', flash.files > 0 ? `${flash.files} dosya` : ''].filter(Boolean).join(' · ') : '';
+    return {
+      key: flash.key,
+      mood: flash.kind,
+      ...flashText(flash, doneSummary, warm),
+      tab: 'ai',
+      more: 0,
+      open: { session: flash.session, section },
+      ai: { session: flash.session, project: flash.project, meta: meta || toolName(flash.tool), said: flash.said ?? '' },
+    };
+  }
+  // Bekleyen sonuç (F2): Bitiş gibi kalır, kısa olaylar onu iter ama silmez.
+  const h = held[0];
+  if (!first && h) {
+    const text = heldText(h);
+    const title = h.said || (warm ? pick(h.key, TONE.held) : text.title);
+    const detail = (warm || h.said) && h.turnMs !== null ? `${text.detail} · ${duration(h.turnMs)}` : text.detail;
+    return { key: `held:${h.key}`, mood: 'done', title, detail, tab: 'ai', more: Math.min(held.length, MAX_HELD) - 1, open: { session: h.session, section: 'changed' }, finish: { kind: 'result', held: h } };
   }
   // Modun içinde odak aşaması bitti: sıradaki kendiliğinden başladı, kısa not yeter (söner).
   if (!first && timerDone?.focus) {
@@ -238,10 +325,12 @@ export function noticeFor({
     return {
       key: `remind:${reminder.key}`,
       mood: 'attention',
-      title: `${reminder.minutes} dk'dır yanıtını bekliyor`,
+      title: warm ? `${reminder.minutes} dk oldu, yanıtını bekliyor` : `${reminder.minutes} dk'dır yanıtını bekliyor`,
       detail: `${toolName(reminder.tool)} · ${reminder.project}`,
       tab: 'ai',
       more: 0,
+      open: { session: reminder.session, section: null },
+      ai: { session: reminder.session, project: reminder.project, meta: toolName(reminder.tool), said: '' },
     };
   }
   if (!first) return toast ? { ...toast, more: 0 } : null;
@@ -249,7 +338,11 @@ export function noticeFor({
   // bir kez daha oynar (hatırlatma); sonraki dakikalarda yalnız sayı değişir.
   const waited = Math.floor((now - first.createdAt) / MINUTE);
   const late = lateAfterMin !== null && waited >= lateAfterMin;
-  const title = late
+  const title = warm && first.actionable
+    ? late
+      ? lateLine(waited, first.kind === 'question')
+      : pick(first.id, first.kind === 'question' ? TONE.question : first.kind === 'plan' ? TONE.plan : TONE.permission)
+    : late
     ? `${waited} dk'dır ${first.kind === 'question' ? 'cevap' : 'onay'} bekliyor`
     : !first.actionable
       ? 'Araçta onay bekliyor'

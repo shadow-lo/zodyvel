@@ -145,7 +145,7 @@
     border-radius: 12px;
     background: var(--surface-2);
     border: 1px solid var(--line-strong);
-    box-shadow: 0 10px 28px rgb(0 0 0 / 0.45);
+    box-shadow: 0 10px 28px var(--ka-45);
   }
   li button {
     width: 100%;

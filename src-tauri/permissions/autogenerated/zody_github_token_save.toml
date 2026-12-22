@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zody-github-token-save"
+description = "Enables the zody_github_token_save command without any pre-configured scope."
+commands.allow = ["zody_github_token_save"]
+
+[[permission]]
+identifier = "deny-zody-github-token-save"
+description = "Denies the zody_github_token_save command without any pre-configured scope."
+commands.deny = ["zody_github_token_save"]

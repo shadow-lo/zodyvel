@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-open"
+description = "Enables the widgets_open command without any pre-configured scope."
+commands.allow = ["widgets_open"]
+
+[[permission]]
+identifier = "deny-widgets-open"
+description = "Denies the widgets_open command without any pre-configured scope."
+commands.deny = ["widgets_open"]

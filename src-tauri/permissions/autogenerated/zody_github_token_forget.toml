@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zody-github-token-forget"
+description = "Enables the zody_github_token_forget command without any pre-configured scope."
+commands.allow = ["zody_github_token_forget"]
+
+[[permission]]
+identifier = "deny-zody-github-token-forget"
+description = "Denies the zody_github_token_forget command without any pre-configured scope."
+commands.deny = ["zody_github_token_forget"]

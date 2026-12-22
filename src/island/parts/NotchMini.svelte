@@ -6,18 +6,19 @@
     | { op: 'write'; session: string }
     | { op: 'close' }
     | { op: 'music'; action: 'toggle' | 'next' | 'prev' }
+    | { op: 'musicFocus' }
     | { op: 'timer'; action: 'start' | 'pause' | 'add' | 'reset'; id: number };
 </script>
 
 <script lang="ts">
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
   // Mini pencereler (Faz 9; eskiz design/eskiz-paket3.html ekran 1–3): fare bir hapa gelince ('Mini pencere'
   // kipinde) hap bu pencereye büyür. Mini AI 540×140, Mini Oynatıcı 420×112, Mini Kronometre 420×128.
   // Boşta hiçbir şey kıpırdamaz: saniyelik sayaç yalnız pencere açıkken ve bir şey sürerken çalışır,
   // ilerleme çizgisi yalnız transform (scaleX) ile güncellenir.
   import Zody from '../../mascot/Zody.svelte';
-  import { categoryOf } from '../../lib/agent-view';
   import { clockText } from '../../lib/clock-cards';
-  import { agentColor, toolName } from '../../lib/format';
+  import { toolName } from '../../lib/format';
   import { meterItems, MINI_SIZE, type LiveItem, type MiniKind } from '../../lib/live';
   import { stepVerb } from '../../lib/steps';
   import type { AgentSession, AgentStep, MeterState, NowPlaying, ZodyMood } from '../../lib/types';
@@ -43,20 +44,19 @@
   const size = $derived(MINI_SIZE[kind]);
 
   // Kendi saniyelik saati: yalnız AI turu ya da şarkı sürerken ve pencere açıkken (bileşen kapanınca durur).
-  let tick = $state(Date.now());
+  const tick = $derived(seconds.now);
   const ticking = $derived((kind === 'ai' && session?.status === 'running') || (kind === 'music' && Boolean(music?.playing)));
   $effect(() => {
     if (!ticking) return;
-    tick = Date.now();
-    const id = setInterval(() => (tick = Date.now()), 1000);
-    return () => clearInterval(id);
+    return tickSeconds();
   });
   const at = $derived(Math.max(now, tick));
 
   // ---------- Mini AI ----------
   const MOOD: Record<string, ZodyMood> = { running: 'working', done: 'done', error: 'error', waiting_input: 'attention' };
   const mood = $derived<ZodyMood>(session ? (MOOD[session.status] ?? 'idle') : 'idle');
-  const tone = $derived(mood === 'done' ? 'var(--green)' : mood === 'error' ? 'var(--red)' : mood === 'attention' ? 'var(--amber)' : 'var(--accent-soft)');
+  // Sade B (design/sade-B-bildirim.html): tek renk durumdan; renk alanı, Zody gözleri ve süre aynı renkte.
+  const tone = $derived(mood === 'done' ? 'var(--st-done)' : mood === 'error' ? 'var(--st-error)' : mood === 'attention' ? 'var(--st-approval)' : 'var(--st-working)');
   const turn = $derived.by(() => {
     if (!session) return [] as AgentStep[];
     const from = session.turnStartedAt ?? session.statusSince;
@@ -70,13 +70,13 @@
     return clockText(Math.max(0, to - from));
   });
   const statusText = $derived(
-    !session ? '' : session.status === 'running' ? (current ? stepVerb(current) : 'Çalışıyor') : session.status === 'error' ? 'Hata' : session.step === 'Durduruldu' ? 'Durduruldu' : 'Bitti',
+    !session ? '' : session.status === 'running' ? 'Çalışıyor' : session.status === 'waiting_input' ? 'Seni bekliyor' : session.status === 'error' ? 'Hata' : session.step === 'Durduruldu' ? 'Durduruldu' : 'Bitti',
   );
-  /** Son cevaptan iki satır (Markdown işaretleri atılır); tur sürerken anlık adım. */
-  const answer = $derived.by(() => {
+  /** Tek sakin satır: tur sürerken anlık adım, bitince son cevabın başı (Markdown işaretleri atılır). */
+  const detail = $derived.by(() => {
     if (!session) return '';
-    const reply = session.status !== 'running' ? session.lastReply : null;
-    const text = reply ?? session.step;
+    if (session.status === 'running' && current) return [stepVerb(current), current.target && current.kind !== 'done' ? current.target : ''].filter(Boolean).join(' ');
+    const text = (session.status !== 'running' ? session.lastReply : null) ?? session.step;
     return text
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/[`*_#>]+/g, '')
@@ -84,24 +84,6 @@
       .replace(/\s+/g, ' ')
       .trim();
   });
-  const category = $derived(session ? categoryOf(session) : null);
-  const stages = $derived(turn.slice(-5));
-  const stageText = $derived.by(() => {
-    if (!turn.length) return '';
-    if (session?.status === 'running') return `${turn.length}. aşama · ${current ? stepVerb(current).toLocaleLowerCase('tr') : ''}`;
-    const files = session?.turnFiles ?? 0;
-    return `${turn.length} aşama${files ? ` · ${files} dosya` : ''}`;
-  });
-  const KIND_TONE: Partial<Record<AgentStep['kind'], string>> = {
-    read: 'var(--blue)',
-    search: 'var(--blue)',
-    web: 'var(--blue)',
-    edit: 'var(--accent-soft)',
-    write: 'var(--accent-soft)',
-    bash: 'var(--teal)',
-  };
-  const stageTone = (s: AgentStep) => (s.state === 'failed' ? 'var(--red)' : (KIND_TONE[s.kind] ?? 'var(--text-2)'));
-
   // ---------- Mini Oynatıcı ----------
   const position = $derived.by(() => {
     if (!music) return 0;
@@ -116,67 +98,44 @@
   const timer = $derived(timers.find(t => t.meterId === (picked ?? item?.meterId)) ?? timers[0] ?? null);
 </script>
 
-{#snippet stageIcon(s: AgentStep)}
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    {#if s.kind === 'read'}
-      <path d="M5 4h10l4 4v12H5z" /><path d="M9 12h6M9 16h4" />
-    {:else if s.kind === 'search' || s.kind === 'web'}
-      <circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" />
-    {:else if s.kind === 'edit' || s.kind === 'write'}
-      <path d="M4 20h4L19 9l-4-4L4 16z" />
-    {:else if s.kind === 'bash'}
-      <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" />
-    {:else}
-      <circle cx="12" cy="12" r="3" />
-    {/if}
-  </svg>
-{/snippet}
-
 <div class="mini {kind}" class:still={reduce} style:width="{size.w}px">
   {#if kind === 'ai' && session}
-    <div class="lf" style:--k={tone}>
-      <Zody {mood} size={74} body={agentColor(session.tool)} />
-      <span class="t">{elapsed}</span>
-      <span class="s">{statusText}</span>
+    <span class="field" style:--c={tone} aria-hidden="true"></span>
+    <Zody {mood} size={64} body="var(--wa-16)" eyeColor={tone} />
+    <div class="txt">
+      <span class="eyebrow">{statusText} · {elapsed}</span>
+      <b class="title">{session.project}</b>
+      <span class="sub">{detail}{detail ? ' · ' : ''}{toolName(session.tool)}</span>
     </div>
-    <div class="rt">
-      <div class="hd">
-        <b>{session.project}</b>
-        {#if category}<span class="cat" style:--k={agentColor(session.tool)}>{category}</span>{/if}
-        <small>{toolName(session.tool)}</small>
-      </div>
-      <div class="ans">{answer}</div>
-      {#if stages.length}
-        <div class="stg">
-          {#each stages as s, i (i)}
-            {#if i}<span class="ln" class:d={s.state !== 'now'}></span>{/if}
-            <span class="sg" class:now={s.state === 'now' && !reduce} class:failed={s.state === 'failed'} style:--k={stageTone(s)}>{@render stageIcon(s)}</span>
-          {/each}
-          <span class="lb">{stageText}</span>
-        </div>
-      {/if}
-      <div class="bt">
-        {#if session.status === 'running'}
-          {#if session.attach}
-            <button class="btn stop" onclick={() => onaction({ op: 'stop', session: session.id })}>Durdur</button>
-          {:else if session.app}
-            <button class="btn" onclick={() => onaction({ op: 'front', session: session.id })}>Pencereyi öne getir</button>
-          {/if}
+    <div class="acts">
+      <button class="x" title="Kapat" aria-label="Kapat" onclick={() => onaction({ op: 'close' })}>
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <!-- Tek düğme; kartın boş yeri ayrıntıyı açar (alttaki hap). -->
+      {#if session.status === 'running'}
+        {#if session.attach}
+          <button class="btn main" onclick={() => onaction({ op: 'stop', session: session.id })}>Durdur</button>
+        {:else if session.app}
+          <button class="btn main" onclick={() => onaction({ op: 'front', session: session.id })}>Pencereye git</button>
         {:else}
-          <button class="btn" onclick={() => onaction({ op: 'write', session: session.id })}>Yaz</button>
+          <button class="btn main" onclick={() => onaction({ op: 'detail', session: session.id })}>Ayrıntı</button>
         {/if}
-        <button class="btn acc" onclick={() => onaction({ op: 'detail', session: session.id })}>Ayrıntı</button>
-        <span class="grow"></span>
-        <button class="btn ghost ico" title="Kapat" aria-label="Kapat" onclick={() => onaction({ op: 'close' })}>
-          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
-        </button>
-      </div>
+      {:else}
+        <button class="btn main" onclick={() => onaction({ op: 'write', session: session.id })}>Yaz</button>
+      {/if}
     </div>
   {:else if kind === 'music' && music}
     <span class="cover">{#if art}<img src={art} alt="" />{/if}</span>
     <div class="tx">
       <b>{music.title}</b>
-      <span class="ar">{music.artist}{#if music.app}<small>{music.artist ? ' · ' : ''}{music.app}</small>{/if}</span>
+      <span class="ar"
+        ><span class="who">{music.artist}</span>{#if music.app}{#if music.artist}<small> · </small>{/if}<!-- Kaynak (Chrome, Spotify): medyanın çaldığı açık uygulamaya / sekmeye geçer. --><button
+            class="src"
+            title={`${music.app} penceresine geç`}
+            onclick={() => onaction({ op: 'musicFocus' })}
+            >{music.app}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h9v9M18 6L7 17" /></svg></button
+          >{/if}</span
+      >
       <div class="ctl">
         <button class="c" title="Önceki" aria-label="Önceki" disabled={!music.canPrev} onclick={() => onaction({ op: 'music', action: 'prev' })}>
           <svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg>
@@ -259,30 +218,15 @@
     border-radius: 9px;
     color: var(--text);
     background: var(--surface-2);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+    box-shadow: inset 0 1px 0 var(--wa-8);
   }
   .btn:hover {
     background: var(--surface-3);
-  }
-  .btn.acc {
-    background: var(--accent);
-    color: #fff;
-    font-weight: 650;
-  }
-  .btn.stop {
-    background: color-mix(in srgb, var(--red) 14%, transparent);
-    color: color-mix(in srgb, var(--red) 45%, #fff);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
   }
   .btn.ghost {
     background: none;
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-2);
-  }
-  .btn.ico {
-    padding: 4px 6px;
-    display: grid;
-    place-items: center;
   }
   .btn svg {
     width: 13px;
@@ -292,130 +236,90 @@
     stroke-width: 2.2;
     stroke-linecap: round;
   }
-  .grow {
-    flex: 1;
-  }
 
-  /* Mini AI */
+  /* Mini AI (sade B): kutu yok; sol yarıda durum rengi, tek başlık, tek sakin satır, tek düğme. */
   .ai {
-    display: grid;
-    grid-template-columns: 92px minmax(0, 1fr);
-    gap: 4px;
-    padding: 8px 14px 12px 6px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 16px 14px 22px;
   }
-  .lf {
+  .ai > :not(.field) {
+    position: relative;
+  }
+  .field {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--c) 55%, transparent) 0%, color-mix(in srgb, var(--c) 18%, transparent) 36%, transparent 68%);
+  }
+  .txt {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 2px;
   }
-  .lf .t {
-    font-size: var(--fs-15);
-    font-weight: 600;
+  .eyebrow {
+    font-size: var(--fs-12);
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
-    color: var(--k);
-    line-height: 1;
   }
-  .lf .s {
-    font-size: var(--fs-11);
-    color: var(--text-3);
-  }
-  .rt {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .hd {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-  }
-  .hd b {
-    font-size: var(--fs-15);
+  .title {
+    margin-top: 1px;
+    font-size: 17px;
     font-weight: 650;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .hd small {
-    margin-left: auto;
-    font-size: var(--fs-11-5);
-    color: var(--text-3);
-    white-space: nowrap;
-  }
-  .cat {
-    font-size: var(--fs-11);
-    padding: 1px 8px;
-    border-radius: 99px;
-    border: 1px solid color-mix(in srgb, var(--k) 35%, transparent);
-    color: var(--text-2);
-    white-space: nowrap;
-  }
-  .ans {
+  .sub {
+    margin-top: 3px;
     font-size: var(--fs-12-5, 12.5px);
-    color: var(--text);
-    line-height: 1.4;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    min-height: 1.4em;
-  }
-  .stg {
-    display: flex;
-    align-items: center;
-  }
-  .sg {
-    width: 20px;
-    height: 20px;
-    border-radius: 7px;
-    display: grid;
-    place-items: center;
-    flex: none;
-    background: var(--island);
-    border: 1px solid color-mix(in srgb, var(--k) 45%, transparent);
-    color: var(--k);
-  }
-  .sg svg {
-    width: 11px;
-    height: 11px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2.3;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .sg.now {
-    box-shadow: 0 0 10px color-mix(in srgb, var(--k) 65%, transparent);
-    background: color-mix(in srgb, var(--k) 18%, var(--island));
-  }
-  .ln {
-    height: 2px;
-    width: 12px;
-    flex: none;
-    background: rgb(255 255 255 / 0.14);
-  }
-  .ln.d {
-    background: color-mix(in srgb, var(--teal) 55%, transparent);
-  }
-  .lb {
-    margin-left: 9px;
-    font-size: var(--fs-11-5);
     color: var(--text-3);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    min-width: 0;
   }
-  .bt {
+  .acts {
+    flex: none;
+    align-self: stretch;
     display: flex;
-    gap: 6px;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: space-between;
   }
-
+  .ai .btn.main {
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background: var(--primary-bg);
+    color: var(--primary-ink);
+    font-weight: 600;
+    font-size: var(--fs-12-5, 12.5px);
+    box-shadow: inset 0 0 0 1px var(--primary-line);
+  }
+  .ai .btn.main:hover {
+    background: var(--primary-bg-hover);
+  }
+  .x {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+  .x:hover {
+    color: var(--text);
+  }
+  .x svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
   /* Mini Oynatıcı */
   .music {
     display: flex;
@@ -459,6 +363,42 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .ar {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .ar .who {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .src {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: 2px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: var(--fs-11);
+    color: var(--text-2);
+    background: var(--wa-6);
+    cursor: pointer;
+  }
+  .src:hover {
+    color: var(--text-1);
+    background: var(--wa-10);
+  }
+  .src svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+  }
   .music small {
     font-size: var(--fs-11);
     color: var(--text-3);
@@ -494,8 +434,8 @@
   .c.pp {
     width: 34px;
     height: 34px;
-    background: #fff;
-    color: #000;
+    background: var(--primary-bg);
+    color: var(--primary-ink);
   }
   .c.pp svg {
     width: 12px;
@@ -514,7 +454,7 @@
     flex: 1;
     height: 3px;
     border-radius: 3px;
-    background: rgb(255 255 255 / 0.1);
+    background: var(--wa-10);
     overflow: hidden;
   }
   .tr i {

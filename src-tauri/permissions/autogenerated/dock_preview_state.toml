@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-preview-state"
+description = "Enables the dock_preview_state command without any pre-configured scope."
+commands.allow = ["dock_preview_state"]
+
+[[permission]]
+identifier = "deny-dock-preview-state"
+description = "Denies the dock_preview_state command without any pre-configured scope."
+commands.deny = ["dock_preview_state"]

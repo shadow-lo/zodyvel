@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-step"
+description = "Enables the agents_step command without any pre-configured scope."
+commands.allow = ["agents_step"]
+
+[[permission]]
+identifier = "deny-agents-step"
+description = "Denies the agents_step command without any pre-configured scope."
+commands.deny = ["agents_step"]

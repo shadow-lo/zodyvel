@@ -22,7 +22,7 @@ impl Vault for MemVault {
 struct H { acts: Mutex<Vec<Action>>, code: Mutex<Option<String>> }
 impl Host for H {
     fn state(&self) -> StateView {
-        StateView { sessions: vec![], approvals: vec![ApprovalView { id: "ap1".into(), session: "claude:1".into(), kind: "permission".into(), action: "Dosya yaz".into(), questions: vec![] }] }
+        StateView { sessions: vec![], approvals: vec![ApprovalView { id: "ap1".into(), session: "claude:1".into(), kind: "permission".into(), action: "Dosya yaz".into(), questions: vec![] }], remote: None }
     }
     fn act(&self, _d: &str, a: Action) -> Result<(), String> { self.acts.lock().unwrap().push(a); Ok(()) }
     fn folders(&self) -> Vec<FolderItem> { vec![] }

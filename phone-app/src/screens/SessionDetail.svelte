@@ -7,8 +7,8 @@
   import { errText } from '../lib/format';
   import { MAX_TEXT, statusOf, statusText, statusTone, timeLabel, toolName } from '../lib/view';
   import type { LiveState, SessionInfo } from '../lib/types';
-  let { session, live, now, unlocked, unlock, onback, ondone }: {
-    session: SessionInfo; live: LiveState; now: number; unlocked: boolean;
+  let { session, live, now, rlab = null, unlocked, unlock, onback, ondone }: {
+    session: SessionInfo; live: LiveState; now: number; rlab?: string | null; unlocked: boolean;
     unlock: () => Promise<boolean>; onback: () => void; ondone: () => void;
   } = $props();
 
@@ -49,12 +49,13 @@
 </div>
 <div class="body">
   <div class="top">
-    <Zody size="lg" tone={statusTone(session.status)} tool={session.tool} />
+    <Zody size="lg" tone={statusTone(session.status)} />
     <div class="tx">
       <b>{session.name}</b>
       <small>{#if session.folder}<span class="cat"><Icon name="folder" size={12} />{session.folder}</span> · {/if}{toolName(session.tool)} · {statusText(session.status)}{timeLabel(session, now) ? ' · ' + timeLabel(session, now) : ''}</small>
     </div>
   </div>
+  {#if rlab}<div class="rlab"><span>{rlab}</span></div>{/if}
 
   {#if !unlocked || session.steps === null}
     <div class="lockbox">
@@ -67,7 +68,7 @@
     {#if session.steps.length}
       <div class="steps">
         {#each session.steps as x, i (i)}
-          <div class:now={i === session.steps.length - 1 && st === 'running'}>
+          <div class:now={i === session.steps.length - 1 && st === 'running'} class="st-work">
             <span class="s k-{KIND[x.kind] ?? 'other'}"><Icon name={KIND[x.kind] ?? 'other'} size={12} /></span>{x.label}<span class="mono">{x.target}</span>
           </div>
         {/each}

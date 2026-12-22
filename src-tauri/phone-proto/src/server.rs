@@ -22,6 +22,8 @@ const MAX_CONNS: usize = 6;
 const TOUCH_EVERY: Duration = Duration::from_secs(3600);
 /// G4: doğrulanmış oturumda saniyede en çok ileti (ping/folders/agenda dahil); aşan bağlantı kapanır.
 const MAX_MSGS_PER_SEC: usize = 20;
+/// G8a: doğrulanmış oturumda saniyede en çok aktarım iletisi (parça/ack); ≈ 19 MB/sn üst sınır.
+const MAX_XFER_MSGS_PER_SEC: usize = 600;
 /// Henüz el sıkışmamış bağlantılar: toplam ve IP başına sınır, el sıkışma için TOPLAM süre.
 const MAX_PENDING: usize = 3;
 /// M-D2: son bağlandığı IP'den gelen kayıtlı cihaz için ek yuva (yabancı IP'ler bu yuvayı dolduramaz).
@@ -75,6 +77,12 @@ pub trait Host: Send + Sync + 'static {
     fn event(&self, e: Event);
     /// Windows ağ profili Özel mi (önbellekli olabilir).
     fn network_ok(&self) -> bool;
+    /// G8a: dosya aktarımı ayarı (boyut sınırı + Gelenler klasörü). `None`: aktarım kapalı, her teklif reddedilir.
+    fn xfer_config(&self) -> Option<crate::xfer::XferConfig> {
+        None
+    }
+    /// G8a: aktarım olayı (ilerleme, bitti, iptal, hata); içerik yok, yalnız ad/boyut/özet. `device`: "ad · kimlik".
+    fn xfer_event(&self, _device: &str, _e: &crate::xfer::XferEvent) {}
     /// G4: Google Key Attestation iptal listesi (masaüstünün indirdiği son kopya). `None`: hiç alınamadı.
     fn revocations(&self) -> Option<Arc<crate::attest::Revocations>> {
         None
@@ -114,7 +122,9 @@ enum Out {
 struct Conn {
     id: u64,
     device: String,
+    who: String,
     tx: Sender<Out>,
+    xfer: Arc<Mutex<crate::xfer::Xfer>>,
 }
 #[derive(Default)]
 struct PairState {
@@ -202,6 +212,31 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// G8a: bağlı bir telefona dosya teklif etme hakkı (köprü kilidi tutmaz; başka iş parçacığında çalıştırılır).
+pub struct SendTicket {
+    inner: Arc<Inner>,
+    tx: Sender<Out>,
+    xfer: Arc<Mutex<crate::xfer::Xfer>>,
+    who: String,
+    limit: u64,
+}
+
+impl SendTicket {
+    /// Dosyanın SHA-256'sını hesaplar ve teklifi yollar. Döner: aktarım kimliği.
+    pub fn run(self, path: &std::path::Path) -> Result<String, String> {
+        let out = crate::xfer::Outgoing::open(path, self.limit)?;
+        let id = out.id.clone();
+        let offer = lock(&self.xfer).begin_send(out)?;
+        xfer_flush(&self.inner, &self.who, &self.xfer);
+        if self.tx.send(Out::Reply(offer.to_string())).is_err() {
+            lock(&self.xfer).abort_all("disconnected");
+            xfer_flush(&self.inner, &self.who, &self.xfer);
+            return Err("Telefon bağlı değil.".into());
+        }
+        Ok(id)
+    }
+}
+
 pub struct Bridge {
     inner: Arc<Inner>,
     accept_thread: Option<std::thread::JoinHandle<()>>,
@@ -252,6 +287,10 @@ impl Bridge {
             live: Mutex::new(Vec::new()),
             known_ips: Mutex::new(VecDeque::new()),
         });
+        // G8a: önceki oturumdan yetim kalmış yarım aktarım dosyaları silinir.
+        if let Some(cfg) = inner.host.xfer_config() {
+            crate::xfer::cleanup_partials(&cfg.dir);
+        }
         let i2 = inner.clone();
         let accept_thread = std::thread::Builder::new()
             .name("phone-accept".into())
@@ -485,6 +524,44 @@ impl Bridge {
         }
     }
 
+    /// G8a: bağlı telefona dosya teklif eder (bilgisayardan telefona). Telefon cihaz kilidiyle onaylayınca (imzalı `xy`)
+    /// aktarım başlar. SHA-256 baştan hesaplandığı için büyük dosyada bir süre alabilir: arayüz iş parçacığında çağırma.
+    /// Döner: aktarım kimliği.
+    pub fn send_file(&self, device_id: &str, path: &std::path::Path) -> Result<String, String> {
+        self.send_ticket(device_id)?.run(path)
+    }
+
+    /// Hızlı denetimler (ayar, cihaz, bağlantı); ağır iş (SHA-256) `SendTicket::run`'da, köprü kilidi dışında yapılır.
+    pub fn send_ticket(&self, device_id: &str) -> Result<SendTicket, String> {
+        let cfg = self.inner.host.xfer_config().ok_or("Dosya aktarımı kapalı.")?;
+        let hw = lock(&self.inner.data).devices.iter().find(|d| d.id == device_id).map(|d| d.hw).ok_or("Telefon eşli değil.")?;
+        if !hw && RESTRICT_UNPROTECTED {
+            return Err(UNPROTECTED_DENIED.to_string());
+        }
+        let (tx, xfer, who) = {
+            let conns = lock(&self.inner.conns);
+            let c = conns.iter().find(|c| c.device == device_id).ok_or("Telefon bağlı değil.")?;
+            (c.tx.clone(), c.xfer.clone(), c.who.clone())
+        };
+        Ok(SendTicket { inner: self.inner.clone(), tx, xfer, who, limit: cfg.limit() })
+    }
+
+    /// G8a: süren aktarımı (gelen ya da giden) iptal eder; yarım dosya silinir, karşıya `xx` gider.
+    pub fn cancel_transfer(&self, device_id: &str, id: &str) -> bool {
+        let found = {
+            let conns = lock(&self.inner.conns);
+            conns.iter().find(|c| c.device == device_id).map(|c| (c.tx.clone(), c.xfer.clone(), c.who.clone()))
+        };
+        let Some((tx, xfer, who)) = found else { return false };
+        let msgs = lock(&xfer).cancel(id, "cancelled");
+        let any = !msgs.is_empty();
+        for m in msgs {
+            let _ = tx.send(Out::Reply(m.to_string()));
+        }
+        xfer_flush(&self.inner, &who, &xfer);
+        any
+    }
+
     pub fn connected(&self) -> usize {
         lock(&self.inner.conns).len()
     }
@@ -559,7 +636,7 @@ fn agenda_msg(a: &AgendaView) -> String {
 }
 
 fn state_msg(s: &StateView) -> String {
-    json!({"t": "state", "sessions": s.sessions, "approvals": s.approvals}).to_string()
+    json!({"t": "state", "sessions": s.sessions, "approvals": s.approvals, "remote": s.remote}).to_string()
 }
 
 /// El sıkışma süresi dolan bağlantıları keser (yeni bağlantı gelmesini beklemeden; M-D2).
@@ -899,6 +976,7 @@ fn normal(inner: &Arc<Inner>, stream: TcpStream, ip: IpAddr, pend: PendGuard) {
     let _ = wsock.set_write_timeout(Some(IO_TIMEOUT));
     let _ = ch.io().set_read_timeout(Some(IO_TIMEOUT));
 
+    let xfer = Arc::new(Mutex::new(crate::xfer::Xfer::new()));
     let (tx, rx) = channel::<Out>();
     let cid = inner.next_conn.fetch_add(1, Ordering::SeqCst);
     {
@@ -911,7 +989,7 @@ fn normal(inner: &Arc<Inner>, stream: TcpStream, ip: IpAddr, pend: PendGuard) {
         for c in conns.iter().filter(|c| c.device == dev.id) {
             let _ = c.tx.send(Out::Bye("replaced"));
         }
-        conns.push(Conn { id: cid, device: dev.id.clone(), tx: tx.clone() });
+        conns.push(Conn { id: cid, device: dev.id.clone(), who: format!("{} · {}", dev.name, dev.id), tx: tx.clone(), xfer: xfer.clone() });
     }
     inner.host.event(Event::Changed);
     // M-D4: giden iletiler (durum, ajanda, cevaplar) kuyrukta bekleyen ayrı yazan iş parçacığından gider; okuyan
@@ -926,8 +1004,11 @@ fn normal(inner: &Arc<Inner>, stream: TcpStream, ip: IpAddr, pend: PendGuard) {
         writer_loop(&i2, wr, &wctl, rx, &c2, hw, level);
     });
     if writer.is_ok() {
-        session_loop(inner, &mut rd, &tx, &closed, &dev, &hash, ip);
+        session_loop(inner, &mut rd, &tx, &closed, &dev, &hash, ip, &xfer);
     }
+    // G8a: bağlantı bitti: süren aktarımlar iptal, yarım dosyalar silinir.
+    lock(&xfer).abort_all("disconnected");
+    xfer_flush(inner, &format!("{} · {}", dev.name, dev.id), &xfer);
     // Kuyruk kapanır: yazan taraf bekleyen son iletiyi (bye) yollar, soketi kapatır ve biter.
     drop(tx);
     lock(&inner.conns).retain(|c| c.id != cid);
@@ -993,16 +1074,43 @@ fn writer_loop(inner: &Inner, mut w: SendHalf<TcpStream>, ctl: &TcpStream, rx: R
     let _ = ctl.shutdown(Shutdown::Both);
 }
 
+/// G8a: yalnız parça iletisi (`xc`) `MAX_INCOMING`'ten büyük olabilir (`MAX_XFER_MSG`); başka büyük ileti bağlantıyı düşürür.
 fn recv_half(rd: &mut RecvHalf<TcpStream>) -> Option<Value> {
     let b = rd.recv().ok()?;
-    if b.len() > MAX_INCOMING {
+    if b.len() > crate::xfer::MAX_XFER_MSG {
         return None;
     }
-    serde_json::from_slice(&b).ok()
+    let v: Value = serde_json::from_slice(&b).ok()?;
+    if b.len() > MAX_INCOMING && v.get("t").and_then(Value::as_str) != Some("xc") {
+        return None;
+    }
+    Some(v)
+}
+
+/// G8a: aktarım olaylarını ana bilgisayara ve (bitenler için) denetim kaydına iletir. Kilit dışında çağrılır.
+fn xfer_flush(inner: &Inner, who: &str, xfer: &Mutex<crate::xfer::Xfer>) {
+    use crate::xfer::{Dir, XState};
+    let evs = lock(xfer).take_events();
+    for e in evs {
+        inner.host.xfer_event(who, &e);
+        let what = match e.dir {
+            Dir::In => "dosya aldı",
+            Dir::Out => "dosya gönderdi",
+        };
+        // Denetim: yalnız ad + boyut + SHA-256 (içerik yok).
+        let line = |r: &str| inner.host.audit(who, &format!("{what}: {} · {} bayt · sha256:{}", e.name, e.size, e.sha), r);
+        match &e.state {
+            XState::Done => line("ok"),
+            XState::Failed(why) => line(&format!("hata: {why}")),
+            XState::Cancelled => line("iptal"),
+            _ => {}
+        }
+    }
 }
 
 /// Okuyan yarı: telefonun iletilerini işler, cevapları yazan yarının kuyruğuna koyar.
-fn session_loop(inner: &Arc<Inner>, rd: &mut RecvHalf<TcpStream>, tx: &Sender<Out>, closed: &AtomicBool, dev: &Device, hash: &[u8], ip: IpAddr) {
+#[allow(clippy::too_many_arguments)]
+fn session_loop(inner: &Arc<Inner>, rd: &mut RecvHalf<TcpStream>, tx: &Sender<Out>, closed: &AtomicBool, dev: &Device, hash: &[u8], ip: IpAddr, xfer: &Arc<Mutex<crate::xfer::Xfer>>) {
     let bye = |why: &'static str| {
         let _ = tx.send(Out::Bye(why));
     };
@@ -1011,6 +1119,8 @@ fn session_loop(inner: &Arc<Inner>, rd: &mut RecvHalf<TcpStream>, tx: &Sender<Ou
     let mut recent: VecDeque<Instant> = VecDeque::new();
     let mut all_recent: VecDeque<Instant> = VecDeque::new();
     let mut bad_sigs = 0u8;
+    let mut xrecent: VecDeque<Instant> = VecDeque::new();
+    let who = format!("{} · {}", dev.name, dev.id);
     let mut last_touch = Instant::now();
     // Kayıttaki güncel cihaz (iptal ya da koruma durumu oturum sırasında değişebilir). `None`: kaldırıldı.
     let current = |inner: &Inner| lock(&inner.data).devices.iter().find(|d| d.id == dev.id && d.apub == dev.apub).map(|d| d.hw);
@@ -1037,11 +1147,63 @@ fn session_loop(inner: &Arc<Inner>, rd: &mut RecvHalf<TcpStream>, tx: &Sender<Ou
         match rd.io().peek(&mut one) {
             Ok(0) => return,
             Ok(_) => {}
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                // G8a: aktarım süre aşımları (sessiz kalan aktarım iptal edilir, yarım dosya silinir).
+                let replies = lock(xfer).tick();
+                for r in replies {
+                    if !reply(r) {
+                        return;
+                    }
+                }
+                xfer_flush(inner, &who, xfer);
+                continue;
+            }
             Err(_) => return,
         }
         let _ = rd.io().set_read_timeout(Some(IO_TIMEOUT));
         let Some(msg) = recv_half(rd) else { return };
+        // G8a: aktarım iletileri (`xo xy xc xa xf xx`) genel sınırın dışında, ayrı sınırla işlenir.
+        if let Some(t) = msg.get("t").and_then(Value::as_str).filter(|t| matches!(*t, "xo" | "xy" | "xc" | "xa" | "xf" | "xx")) {
+            let now = Instant::now();
+            while xrecent.front().is_some_and(|x| now.duration_since(*x) > Duration::from_secs(1)) {
+                xrecent.pop_front();
+            }
+            xrecent.push_back(now);
+            if xrecent.len() > MAX_XFER_MSGS_PER_SEC {
+                lock(&inner.throttle).fail(ip);
+                bye("busy");
+                return;
+            }
+            // Kısıt açıksa korumasız telefon aktarım yapamaz (teklifler `disabled` ile reddedilir).
+            let Some(hw_now) = current(inner) else {
+                bye("revoked");
+                return;
+            };
+            let cfg = if hw_now || !RESTRICT_UNPROTECTED { inner.host.xfer_config() } else { None };
+            // Bilgisayardan telefona kabul: cihaz kilidiyle atılmış imza şart (`act`'taki sayaç ve oturum bağı).
+            let mut accept_ok = false;
+            if t == "xy" && msg.get("ok").and_then(Value::as_bool) == Some(true) {
+                let id = msg.get("id").and_then(Value::as_str).unwrap_or("");
+                let n = msg.get("n").and_then(Value::as_u64).unwrap_or(0);
+                let sig = msg.get("sig").and_then(Value::as_str).unwrap_or("");
+                if let Some(text) = lock(xfer).accept_text_for(id) {
+                    if n > last_n && verify_action(&dev.apub, hash, n, &text, sig) {
+                        last_n = n;
+                        accept_ok = true;
+                    } else {
+                        lock(&inner.throttle).fail(ip);
+                    }
+                }
+            }
+            let replies = lock(xfer).handle(cfg.as_ref(), &msg, accept_ok);
+            for r in replies {
+                if !reply(r) {
+                    return;
+                }
+            }
+            xfer_flush(inner, &who, xfer);
+            continue;
+        }
         // G4 (D4): genel ileti sınırı (ping/folders/agenda da diskten okuyabilir).
         let now = Instant::now();
         while all_recent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(1)) {

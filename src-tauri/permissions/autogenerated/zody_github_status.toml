@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zody-github-status"
+description = "Enables the zody_github_status command without any pre-configured scope."
+commands.allow = ["zody_github_status"]
+
+[[permission]]
+identifier = "deny-zody-github-status"
+description = "Denies the zody_github_status command without any pre-configured scope."
+commands.deny = ["zody_github_status"]

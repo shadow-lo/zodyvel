@@ -43,6 +43,13 @@
     return () => clearInterval(t);
   });
 
+  const maxMb = $derived(data.settings.phoneFiles?.maxMb ?? 200);
+
+  async function setMaxMb(value: number): Promise<void> {
+    const mb = Math.max(1, Math.min(4096, Math.round(Number.isFinite(value) ? value : 200)));
+    await update(s => (s.phoneFiles = { maxMb: mb }));
+  }
+
   async function setEnabled(on: boolean): Promise<void> {
     error = null;
     if (!on) await cancelPair();
@@ -192,10 +199,17 @@
   </section>
 
   <section class="group">
+    <h3>Dosya aktarımı</h3>
+    <div class="row"><span class="tx"><b>Tek dosyanın en büyük boyutu (MB)</b><small>Telefondan gelen dosyalar BelgelerZodyvelGelenler klasörüne iner; asla otomatik açılmaz. Çalıştırılabilir dosyalar (exe, bat, ps1, lnk, msi…) hiç yazılmadan reddedilir.</small></span>
+      <input type="number" min="1" max="4096" step="10" aria-label="Dosya boyutu sınırı (MB)" value={maxMb} onchange={e => void setMaxMb(e.currentTarget.valueAsNumber)} style="width:84px" />
+    </div>
+  </section>
+
+  <section class="group">
     <h3>Telefona ne gider</h3>
     <div class="row"><span class="tx"><b>Onay ve soru özetleri</b><small>Oturum adı, durum, komutun tek satırı (en çok 140 karakter).</small></span></div>
     <div class="row"><span class="tx"><b>Ajanda (önümüzdeki 14 gün)</b><small>Yalnız başlık, saat, tekrar ve ön bildirim süresi. Hatırlatmayı telefon kendisi kurar; plan bazında Ajanda'dan kapatılır.</small></span></div>
-    <div class="row"><span class="tx"><b>Hiçbir zaman gitmeyenler</b><small>Komut çıktısı, dosya içeriği, kod farkı, plan metni, son cevap. "Her zaman izin ver" ve erişim seviyesi telefonda yok; telefondan açılan görev hep varsayılan izinle başlar.</small></span></div>
+    <div class="row"><span class="tx"><b>Hiçbir zaman gitmeyenler</b><small>Komut çıktısı, kod farkı, plan metni, son cevap; dosya içeriği de yalnız sen "Telefona gönder" dediğin dosyalar için (telefonda parmak izi/PIN onayıyla) gider. "Her zaman izin ver" ve erişim seviyesi telefonda yok; telefondan açılan görev hep varsayılan izinle başlar.</small></span></div>
   </section>
 
   <section class="group">
@@ -307,7 +321,7 @@
     border-radius: 16px;
     background: var(--surface-2);
     border: 1px solid var(--line-strong);
-    box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+    box-shadow: 0 20px 60px var(--ka-50);
   }
   .modal h4 {
     margin: 0;

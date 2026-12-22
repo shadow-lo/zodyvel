@@ -19,7 +19,7 @@ impl Vault for MemVault {
 struct H { code: Mutex<Option<String>>, acts: Mutex<Vec<Action>>, agenda: Mutex<Vec<AgendaItem>> }
 impl Host for H {
     fn state(&self) -> StateView {
-        StateView { sessions: vec![SessionView { id: "c:1".into(), tool: "claude".into(), name: "x".into(), status: "running".into(), step: "".into(), reply: None, folder: "Zodyvel".into(), started: Some(1_794_000_000), steps: vec![StepView::new("read", "Okudu", "a.ts")] }], approvals: vec![ApprovalView { id: "ap1".into(), session: "c:1".into(), kind: "permission".into(), action: "a".into(), questions: vec![] }] }
+        StateView { sessions: vec![SessionView { id: "c:1".into(), tool: "claude".into(), name: "x".into(), status: "running".into(), step: "".into(), reply: None, folder: "Zodyvel".into(), started: Some(1_794_000_000), steps: vec![StepView::new("read", "Okudu", "a.ts")] }], approvals: vec![ApprovalView { id: "ap1".into(), session: "c:1".into(), kind: "permission".into(), action: "a".into(), questions: vec![] }], remote: Some(RemoteView { active: true, paused: false, started: 1_794_000_100 }) }
     }
     fn act(&self, _: &str, a: Action) -> Result<(), String> {
         if matches!(&a, Action::Note { text, .. } if text == "reddet") { return Err("Bu oturum telefona açık değil.".into()); }
@@ -178,6 +178,8 @@ fn live_link_notifies_and_signs_decisions() {
     let st = core.live_state();
     assert!(st.running && st.link == "connected" && st.approvals.len() == 1);
     assert!(st.approvals[0].action.is_none(), "ayrıntı penceresi kapalıyken eylem metni görünmez");
+    // M2: Uzaktan Kontrol etiketi kilitsiz görünür (yalnız bayrak + başlangıç).
+    assert_eq!(st.remote, Some(RemoteInfo { paused: false, started: 1_794_000_100 }));
     // Bildirim içeriği: eylem metni ("a") hiçbir bildirimde yok.
     assert!(!format!("{:?}", fake.notices.lock().unwrap()).contains("\"a\""));
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-weather-set-city"
+description = "Enables the weather_set_city command without any pre-configured scope."
+commands.allow = ["weather_set_city"]
+
+[[permission]]
+identifier = "deny-weather-set-city"
+description = "Denies the weather_set_city command without any pre-configured scope."
+commands.deny = ["weather_set_city"]

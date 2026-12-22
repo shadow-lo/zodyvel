@@ -9,6 +9,8 @@
 //! yalnız sayılar (kalan istek hakkı, satır sayısı) ve durum kodları yazılır.
 
 pub(crate) mod api;
+pub mod access;
+pub mod zody;
 mod http;
 
 use std::collections::BTreeMap;

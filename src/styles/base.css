@@ -1,14 +1,67 @@
 /* Zodyvel tasarım değişkenleri. Sistem yazı tipi kullanılır: indirilen font yok. */
 :root {
+  /* Z9: cam ve gölge tonları tek yerde. Bileşenler ham rgb() yerine bunları kullanır; ad yüzde (--wa-4-5 = beyaz %4,5,
+     --ka-55 = siyah %55). Değer değişirse bütün temalara geçer. */
+  --wa-2: rgb(255 255 255 / 0.02);
+  --wa-2-5: rgb(255 255 255 / 0.025);
+  --wa-3: rgb(255 255 255 / 0.03);
+  --wa-4: rgb(255 255 255 / 0.04);
+  --wa-4-5: rgb(255 255 255 / 0.045);
+  --wa-5: rgb(255 255 255 / 0.05);
+  --wa-5-5: rgb(255 255 255 / 0.055);
+  --wa-6: rgb(255 255 255 / 0.06);
+  --wa-7: rgb(255 255 255 / 0.07);
+  --wa-7-5: rgb(255 255 255 / 0.075);
+  --wa-8: rgb(255 255 255 / 0.08);
+  --wa-9: rgb(255 255 255 / 0.09);
+  --wa-10: rgb(255 255 255 / 0.1);
+  --wa-11-5: rgb(255 255 255 / 0.115);
+  --wa-12: rgb(255 255 255 / 0.12);
+  --wa-13: rgb(255 255 255 / 0.13);
+  --wa-14: rgb(255 255 255 / 0.14);
+  --wa-15: rgb(255 255 255 / 0.15);
+  --wa-16: rgb(255 255 255 / 0.16);
+  --wa-20: rgb(255 255 255 / 0.2);
+  --wa-30: rgb(255 255 255 / 0.3);
+  --wa-35: rgb(255 255 255 / 0.35);
+  --wa-40: rgb(255 255 255 / 0.4);
+  --wa-45: rgb(255 255 255 / 0.45);
+  --wa-50: rgb(255 255 255 / 0.5);
+  --ka-25: rgb(0 0 0 / 0.25);
+  --ka-35: rgb(0 0 0 / 0.35);
+  --ka-40: rgb(0 0 0 / 0.4);
+  --ka-45: rgb(0 0 0 / 0.45);
+  --ka-50: rgb(0 0 0 / 0.5);
+  --ka-55: rgb(0 0 0 / 0.55);
+  --ka-60: rgb(0 0 0 / 0.6);
+  --ka-70: rgb(0 0 0 / 0.7);
+  --ka-85: rgb(0 0 0 / 0.85);
+  --glass-base: rgb(10 10 12 / 0.72);
+  --sheet-hi: rgb(40 42 54 / 0.97);
+  --sheet-lo: rgb(22 23 31 / 0.97);
+  /* Dock, panelleri ve önizleme kartı: adayla aynı zemin. */
+  --dock-solid: var(--island);
+  /* Dış çizgileri: yarı saydam beyaz yerine zemine karışmış tema rengi (opak: arkadaki açık pencere sızmaz). */
+  --dock-line: color-mix(in oklab, var(--island) 78%, var(--accent));
+  /* Dock'tan açılan panel ve menü: zemine bir tutam vurgu rengi. Dock karosu: vurgunun çok soluk tonu. */
+  --dock-pop: color-mix(in oklab, var(--island) 93%, var(--accent));
+  --wl: 0.235;
+  /* Dock widget'ları ve ses panelinin kartları: "Siyah" widget görünümüyle aynı (widgets/colors.css). */
+  --dock-card: #0b0b0d;
+  --dock-card-line: rgb(255 255 255 / 0.11);
+  /* Su karosu: tema ne olursa olsun mavi. */
+  --dock-water: #4f9dff;
+  --dock-tile: oklch(from var(--accent) var(--wl) min(calc(c * 0.5), 0.014) h);
   /* Kara cam (Faz 2a, K2): tek görünüm. Ada zemini siyah; kartlar yarı saydam cam, böylece alttan
-     yükselen dalgalı ışık (Aura.svelte) kartların altından görünür. Değerler md/faz1-tasarim-kararlari.md §2.3. */
+     renk alanı (ColorField.svelte) kartların altından görünür. Değerler md/faz1-tasarim-kararlari.md §2.3. */
   --island: #000;
   --surface: rgb(255 255 255 / 0.045);
   --surface-2: rgb(255 255 255 / 0.075);
   --surface-3: rgb(255 255 255 / 0.115);
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.15);
-  --text: #f4f5f8;
+  /* Sade B: saf beyaz yerine yumuşak kırık beyaz (büyük saat, başlıklar, ana düğme yazısı). */
+  --text: #e8e8ec;
   --text-2: #b1b6c4;
   --text-3: #8c92a4;
 
@@ -17,12 +70,13 @@
   --on-accent: #140f33;
   --accent-2: #6fe3cf;
   --bg: #101119;
-  /* Durum renkleri (Zody'nin gözleri, çipler, dalgalı ışık): her temada aynı. */
+  /* Durum renkleri (Zody'nin gözleri, çipler, renk alanı): her temada aynı. */
   --blue: #5b9cff;
   --teal: #6fe3cf;
   --amber: #ffc857;
   --green: #62e39b;
   --red: #ff6b81;
+  --on-red: #2b0009;
   --coral: #ff8f7a;
   --mint: #dcffe9;
   /* Revize (16 Kasım 2026, design/renk-animasyon-revize.html). Amber düğme ve yazı rengi tek yerde. */
@@ -32,6 +86,15 @@
   --working: #ff9a5c;
   --done: var(--green);
   --error: var(--red);
+  /* Renk alanı (sade B, Faz 1): durum başına tek renk; boşta alan yok. --st-music kapak renginin kancası
+     (cover.ts --cover yazar; Faz 2'de müzik sahnesi kullanacak). */
+  --st-working: var(--working);
+  --st-approval: var(--amber);
+  --st-done: var(--done);
+  --st-error: var(--error);
+  --st-remote: var(--accent);
+  --st-music: var(--cover, var(--coral));
+  --st-shelf: var(--accent);
   --ag-claude: #f0977a;
   --ag-codex: #7aa8ff;
   --ag-other: #b3a8ff;
@@ -61,6 +124,8 @@
   /* Ada büyürken yay: yaklaşık %5 taşar, sönerek yerine oturur (sönüm 0,68). linear() desteklenmezse --spring. */
   --spring-open: var(--spring);
   --shrink: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Kademeli belirme aralığı (G4): içerik öğeleri bu arayla sırayla gelir. */
+  --stagger: 30ms;
 
   /* Yazı ölçeği: 6 basamak, en küçük 10,5 px (eski adlar uyum için duruyor). */
   --fs-9: 10.5px;
@@ -94,12 +159,48 @@
   --cover-glow: radial-gradient(90% 160% at 22% 50%, color-mix(in srgb, var(--cover, transparent) 28%, transparent), transparent 75%);
   --cover-line: color-mix(in srgb, var(--cover, var(--line)) 30%, var(--line));
 
+  /* Z1: Zody teması kök token'ları. Bu dosyadaki :root Zody'dir; Saat ve Kokpit lib/theme.ts'te
+     `extends: 'zody'` ile türer ve yalnız farkları yazar. Burada değişen değer üç temaya birden geçer. */
+  /* Durum rengi üstündeki koyu yazı (yeşil/açık düğme, rozet); sabit renkler yerine tek yerden. */
+  --on-green: #04140b;
+  --on-bright: #0b0c11;
+  /* Kaydırıcı ve anahtar topuzu. */
+  --knob: #fff;
+  /* Köşe basamakları (kart --card-r'de): küçük çip, orta satır/düğme. */
+  --r-s: 8px;
+  --r-m: 12px;
+  /* Zody Dots (Z2 çizer; design/zody-tema.html "B + A dokunuşları"): 5 nokta, iki sıra = iki hesap. Sönük
+     nokta, yanan nokta ve limit seviyeleri; durum renkleri yukarıdaki --st-* token'larından gelir. */
+  --dot-size: 6px;
+  --dot-gap: 5px;
+  --dot-row-gap: 4px;
+  --dot-on: #f2f3f6;
+  --dot-off: rgb(255 255 255 / 0.14);
+  --dot-low: var(--amber);
+  --dot-empty: var(--red);
+
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   font-size: 13.5px;
   line-height: 1.35;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   color-scheme: dark;
+}
+/* Açık ada zeminlerinde dock karosu da biraz açılır (lib/theme.ts applyTheme). */
+[data-surface='grafit'],
+[data-surface='lacivert'] {
+  --wl: 0.3;
+}
+
+/* Ana düğme (sade B): düz beyaz yerine o anki durum renginden hafif cam. --state-c adanın kökünde renk
+   alanıyla birlikte konur (Island.svelte); renk alanı yoksa açık gri cam. Tokenlar --state-c'yi taşıyan
+   kökte yeniden hesaplansın diye orada da tanımlı. */
+:root,
+[data-state-c] {
+  --primary-bg: color-mix(in srgb, var(--state-c, rgb(255 255 255 / 0.5)) 24%, rgb(255 255 255 / 0.1));
+  --primary-bg-hover: color-mix(in srgb, var(--state-c, rgb(255 255 255 / 0.5)) 34%, rgb(255 255 255 / 0.14));
+  --primary-line: color-mix(in srgb, var(--state-c, rgb(255 255 255 / 0.5)) 40%, transparent);
+  --primary-ink: var(--text);
 }
 
 *,
@@ -156,10 +257,11 @@ button:active:not(:disabled) {
   user-select: none;
 }
 
+/* Windows animasyonları kapalıyken ada kendi kuralını uygular (G12: Tam seçiliyse Az); diğer pencereler kısalır. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  body:not(.island-body) *,
+  body:not(.island-body) *::before,
+  body:not(.island-body) *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -171,6 +273,30 @@ button:active:not(:disabled) {
 .reduce-motion *::after {
   animation: none !important;
   transition-duration: 0.01ms !important;
+}
+
+/* G4 yay: sönüm 0,68 olan gerçek yay eğrisi, en çok %5,4 taşar (levels.ts OVERSHOOT bu payı ayırır). */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-open: linear(0, 0.0427, 0.1468, 0.2826, 0.4284, 0.569, 0.6951, 0.8016, 0.8869, 0.9515, 0.9976, 1.0278, 1.0453, 1.0531, 1.0539, 1.0502, 1.0438, 1.0361, 1.0282, 1.0208, 1.0143, 1.009, 1.0047, 1.0016, 0.9994, 0.9981, 0.9973, 0.9971, 1);
+  }
+}
+
+/* G12 Az: taşmasız kısa geçiş, kademe yok. Bileşenler süreyi --t-* ile aldığı için hepsi birlikte kısalır. */
+.less-motion {
+  --spring-open: var(--ease);
+  --stagger: 0ms;
+  --t-base: 160ms;
+  --t-slow: 280ms;
+}
+
+/* G4 uzun yazı (lib/fade-text.ts): sığmayan satır "…" yerine sağ kenarda solar. */
+.fx-long {
+  text-overflow: clip !important;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+}
+.fx-run {
+  display: inline-block;
 }
 
 /* Ortak giriş animasyonları (Finish, Notch): yalnız transform ve opacity. Bileşenler süreyi --t-* ile verir. */
@@ -190,5 +316,34 @@ button:active:not(:disabled) {
   from {
     transform: translateX(-7px);
     opacity: 0;
+  }
+}
+
+/* Z1 ortak keyframe'ler (önce bileşenlerde birebir aynı kopyalar vardı). `z-` öneki bileşenin kendi yerel
+   keyframe'iyle çakışmasın diye. Yalnız transform ve opacity. */
+@keyframes z-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes z-roll {
+  from {
+    transform: translateY(5px);
+    opacity: 0;
+  }
+}
+@keyframes z-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes z-open {
+  from {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes z-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

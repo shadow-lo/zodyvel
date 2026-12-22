@@ -3,7 +3,8 @@
   export type IconName =
     | 'home' | 'palette' | 'island' | 'grid' | 'bell' | 'link' | 'key' | 'power' | 'info'
     | 'ai' | 'music' | 'today' | 'pc' | 'folder' | 'motion' | 'sound' | 'spark' | 'battery' | 'clock'
-    | 'plan' | 'chart' | 'search' | 'phone';
+    | 'plan' | 'chart' | 'search' | 'phone' | 'moon' | 'tray' | 'mail' | 'branch' | 'grip' | 'eyes' | 'drop' | 'sun'
+    | 'timer' | 'note' | 'pin';
 </script>
 
 <script lang="ts">
@@ -11,7 +12,17 @@
 </script>
 
 <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
-  {#if name === 'home'}
+  {#if name === 'sun'}
+    <circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
+  {:else if name === 'timer'}
+    <circle cx="12" cy="13.5" r="7.5" /><path d="M12 9.5v4l2.5 1.5M9.5 3h5" />
+  {:else if name === 'note'}
+    <path d="M6 4h12v11l-5 5H6z" /><path d="M18 15h-5v5M9.5 8.5h5M9.5 12h3" />
+  {:else if name === 'pin'}
+    <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
+  {:else if name === 'drop'}
+    <path d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z" /><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.5" />
+  {:else if name === 'home'}
     <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
   {:else if name === 'palette'}
     <circle cx="12" cy="12" r="9" /><circle class="f" cx="8" cy="10" r="1.3" /><circle class="f" cx="12" cy="7.5" r="1.3" /><circle class="f" cx="16" cy="10" r="1.3" /><path d="M12 21a3 3 0 0 1 0-6h2" />
@@ -55,6 +66,18 @@
     <rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" />
   {:else if name === 'search'}
     <circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" />
+  {:else if name === 'moon'}
+    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+  {:else if name === 'tray'}
+    <path d="M3 13l3-8h12l3 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M3 13h5l1.5 2.5h5L16 13h5" />
+  {:else if name === 'mail'}
+    <rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M4 7l8 6 8-6" />
+  {:else if name === 'branch'}
+    <circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="7" r="2.2" /><path d="M6 7.2v9.6M18 9.2c0 4-6 3.5-11.2 7.4" />
+  {:else if name === 'grip'}
+    <circle class="f" cx="9" cy="6" r="1.4" /><circle class="f" cx="15" cy="6" r="1.4" /><circle class="f" cx="9" cy="12" r="1.4" /><circle class="f" cx="15" cy="12" r="1.4" /><circle class="f" cx="9" cy="18" r="1.4" /><circle class="f" cx="15" cy="18" r="1.4" />
+  {:else if name === 'eyes'}
+    <rect x="3" y="6" width="18" height="12" rx="6" /><rect class="f" x="8" y="9.5" width="2.4" height="5" rx="1.2" /><rect class="f" x="13.6" y="9.5" width="2.4" height="5" rx="1.2" />
   {:else}
     <path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z" />
   {/if}

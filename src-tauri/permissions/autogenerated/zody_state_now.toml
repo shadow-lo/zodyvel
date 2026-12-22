@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zody-state-now"
+description = "Enables the zody_state_now command without any pre-configured scope."
+commands.allow = ["zody_state_now"]
+
+[[permission]]
+identifier = "deny-zody-state-now"
+description = "Denies the zody_state_now command without any pre-configured scope."
+commands.deny = ["zody_state_now"]

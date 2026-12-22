@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ask-hide"
+description = "Enables the ask_hide command without any pre-configured scope."
+commands.allow = ["ask_hide"]
+
+[[permission]]
+identifier = "deny-ask-hide"
+description = "Denies the ask_hide command without any pre-configured scope."
+commands.deny = ["ask_hide"]

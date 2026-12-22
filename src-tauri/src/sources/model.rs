@@ -35,7 +35,7 @@ pub struct SourceItem {
     pub tag: Option<String>,
     /// Tarayıcıda aç.
     pub url: Option<String>,
-    /// "open" | "mark_read" | "rerun" | "fix_with_claude" | "preview"
+    /// "open" | "mark_read" | "rerun" | "fix_with_ai" | "preview"
     pub actions: Vec<String>,
     /// Mail: iletinin geldiği hesap (birden çok Gmail bağlıyken satırda gösterilir).
     #[serde(default)]
@@ -103,7 +103,7 @@ pub struct SourceState {
     pub status: String,
     /// Türkçe, kullanıcıya gösterilir. İçinde gizli bilgi ya da ileti içeriği olmaz.
     pub error: Option<String>,
-    /// "ad@gmail.com" / "Ad"
+    /// "ad@gmail.com" / "Kullanıcı"
     pub account: Option<String>,
     /// Okunmamış / bekleyen sayısı.
     pub badge: u32,

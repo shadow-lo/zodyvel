@@ -103,7 +103,7 @@
     <div class="top">
       {#if next}
         {@const e = next.event}
-        <div class="card next" style:--k={e.color || 'var(--accent)'}>
+        <div class="card next" style:--k={e.color || 'var(--text-3)'}>
           <span class="bar"></span>
           <button class="tx" onclick={() => edit(e)} title="Planı düzenle">
             <span class="t1"><b>{running ? 'Şimdi' : 'Sıradaki'}</b> · {running ? 'sürüyor' : untilText(next, now)}</span>
@@ -196,7 +196,7 @@
 <style>
   .body {
     position: relative;
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     padding: 0 10px 10px;
     display: flex;
   }
@@ -214,7 +214,6 @@
   .card {
     background: var(--glass), var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: 16px;
     min-width: 0;
     min-height: 0;
@@ -267,7 +266,6 @@
     width: 4px;
     border-radius: 4px;
     background: var(--k);
-    box-shadow: 0 0 10px color-mix(in srgb, var(--k) 60%, transparent);
   }
   .next .tx {
     flex: 1;
@@ -282,7 +280,7 @@
     color: var(--text-3);
   }
   .t1 b {
-    color: var(--k, var(--text-2));
+    color: var(--text-2);
     font-weight: 650;
   }
   .t2 {
@@ -325,10 +323,7 @@
     line-height: 1;
     font-weight: 700;
     letter-spacing: -0.02em;
-    background: linear-gradient(180deg, #fff, color-mix(in srgb, var(--k) 70%, #fff));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--text);
   }
   .cd small {
     font-size: 15px;
@@ -399,8 +394,8 @@
     border-radius: 11px;
     font-size: var(--fs-12);
     font-weight: 650;
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--primary-bg);
+    color: var(--primary-ink);
   }
   .add svg {
     width: 14px;
@@ -448,12 +443,12 @@
     transition: transform var(--t-fast) var(--ease);
   }
   .sw.on {
-    background: color-mix(in srgb, var(--accent) 70%, #000);
+    background: var(--text-2);
     box-shadow: none;
   }
   .sw.on::after {
     transform: translateX(11px);
-    background: #fff;
+    background: var(--knob);
   }
 
   .tl {
@@ -479,9 +474,9 @@
     margin: 0;
     padding: 4px 12px;
     border-radius: 99px;
-    background: rgb(0 0 0 / 0.85);
+    background: var(--ka-85);
     border: 1px solid var(--line-strong);
     font-size: var(--fs-11-5);
-    color: var(--amber);
+    color: var(--text-2);
   }
 </style>

@@ -1,4 +1,10 @@
-// Temalar: vurgu rengi (anahtarlar, seçili simge, zamanlayıcı, Zody'nin çerçevesi) ve ada zemini (varsayılan Kara).
+import type { Layout } from './types';
+
+// Tema (K1, Z1): Zody, Saat, Kokpit (appearance.layout; kayıt aşağıda THEME_DEFS). Renk tonu temanın altında
+// seçilir: vurgu rengi (THEMES, appearance.theme) ve ada rengi (SURFACES, appearance.surface); alan adları eski
+// dosyalarla uyum için değişmedi.
+//
+// Renk tonu: vurgu rengi (anahtarlar, seçili simge, zamanlayıcı, Zody'nin çerçevesi) ve ada zemini (varsayılan Kara).
 // Durum renkleri (onay turuncu, bitti yeşil, hata kırmızı, müzik mercan) her temada aynı kalır.
 // Ada ve ayarlar penceresi aynı fonksiyonla boyanır; değişiklik settings://changed ile ikisine de ulaşır.
 
@@ -34,14 +40,131 @@ export const SURFACES: Surface[] = [
   { id: 'lacivert', name: 'Gece mavisi', island: '#0a1020', bg: '#0c1222' },
 ];
 
+// ---- Tema kaydı (Z1, DERIN 4.5; design/zody-tema.html) ----
+//
+// Zody kök temadır ve varsayılandır. Zody'nin bütün token'ları (renk, köşe, aralık, süre, eğri, Dots ölçüleri)
+// src/styles/base.css `:root`'ta durur; Saat ve Kokpit `extends: 'zody'` ile ondan türer ve yalnız farklı olan
+// token'ları `tokens` alanında taşır. Böylece Zody'de yapılan arayüz güncellemesi (base.css'te bir değer)
+// kendiliğinden diğer temalara da geçer. Düzen farkları (ana ekran, sekme grupları, karşılama turu) da tema
+// tanımındadır: kod `layout === 'cockpit'` diye sormaz, `themeOf(layout).home` gibi bir özelliğe bakar.
+
+/** CSS özel özelliği adı (`--card-r` gibi). */
+export type TokenName = `--${string}`;
+
+/** Zody Dots yerleşimi (Z2 çizer). Seçilen yön "B + A dokunuşları": 5 nokta, iki sıra = iki hesap; A'dan göz
+ *  kırpma ve "bitti" gülümsemesi. Yalnız durum adı ve sayı alır (metin yok). */
+export interface DotsSlot {
+  kind: 'pulse';
+  count: number;
+  rows: 1 | 2;
+  blink: boolean;
+  smile: boolean;
+}
+
+export interface ThemeDef {
+  id: Layout;
+  name: string;
+  note: string;
+  /** Yeni tema rozeti. */
+  fresh?: boolean;
+  /** Türediği tema (kök Zody'de yok). Tanımlanmayan her alan ve token oradan gelir. */
+  extends?: Layout;
+  /** Temanın kendi ana ekranı (sekme çubuğunda en solda ve üzerine gelince açılan): yok, Saat ya da Kokpit. */
+  home?: 'clock' | 'cockpit' | null;
+  /** Sekme grupları: Zody/Saat düzeni, Kokpit düzeni (lib/groups.ts) ya da T2 Sekmeler teması: grup yok, her sekme
+   *  tek simge (lib/tabbar.ts, TabsBar.svelte); AI de tek ekran (mini yok). */
+  groups?: 'classic' | 'cockpit' | 'flat';
+  /** İlk açılış turu: klasik tur ya da Kokpit uyanışı + kurulum listesi. */
+  tour?: 'classic' | 'cockpit';
+  /** Zody Dots'un yeri; null: bu temada Dots yok. */
+  dots?: DotsSlot | null;
+  /** Açık panel buzlu cam olabilir (ada camı, Görünüm › Ada zemini). Yalnız bu temalarda seçenek görünür. */
+  glass?: boolean;
+  /** Zody'ye göre farklı token'lar (base.css `:root` değerlerinin üstüne yazılır). */
+  tokens?: Readonly<Record<TokenName, string>>;
+}
+
+/** Çözülmüş tema: zincirdeki bütün alanlar dolu, token'lar birleşmiş. */
+export type ResolvedTheme = Required<Omit<ThemeDef, 'extends' | 'fresh'>> & { fresh: boolean };
+
+/** Ayarlar › Görünüm'deki tema kartları (sıra da bu). İlki kök ve varsayılan. */
+export const THEME_DEFS: readonly ThemeDef[] = [
+  {
+    id: 'zody',
+    name: 'Zody',
+    note: 'Varsayılan. Sade asistan: üzerine gelince Zody ve mini AI, sık kullanılan hemen elinde.',
+    home: null,
+    groups: 'classic',
+    tour: 'classic',
+    dots: { kind: 'pulse', count: 5, rows: 2, blink: true, smile: true },
+    tokens: {},
+  },
+  { id: 'clock', name: 'Saat', note: 'Ana ekran büyük saat ve günün kartları.', extends: 'zody', home: 'clock' },
+  {
+    id: 'cockpit',
+    name: 'Kokpit',
+    note: 'AI oturumları önde, Gelenler ve Bağlam (Raf + istemler) sayfaları.',
+    fresh: true,
+    extends: 'zody',
+    home: 'cockpit',
+    groups: 'cockpit',
+    tour: 'cockpit',
+  },
+  // T2 (design/tema-sekmeler.html §1, 14.12.2026): üstte yalnız simgelerden tek sıra sekme, yazı yok. İlk
+  // sekme Zody'nin yüzü (AI Yöneticisi), sıra Ayarlar › Modüller'den. Ada açılınca doğrudan panel (mini yok).
+  {
+    id: 'tabs',
+    name: 'Sekmeler',
+    note: 'Üstte tek sıra sekme: her özellik tek tıkla, sıra Modüller sayfasından.',
+    fresh: true,
+    extends: 'zody',
+    groups: 'flat',
+    glass: true,
+  },
+];
+
+/** Eski ad (Görünüm, kurulum listesi, arama dizini). */
+export const LAYOUTS = THEME_DEFS;
+export type LayoutDef = ThemeDef;
+
+export const layoutById = (id: string): ThemeDef => THEME_DEFS.find(l => l.id === id) ?? THEME_DEFS[0]!;
+
+/** Temayı zinciriyle çözer (kök Zody). Bilinmeyen kimlik Zody olur; döngü varsa kökte durur. */
+export function resolveTheme(id: string): ResolvedTheme {
+  const chain: ThemeDef[] = [];
+  for (let def: ThemeDef | undefined = layoutById(id); def && !chain.includes(def); def = def.extends ? layoutById(def.extends) : undefined) chain.push(def);
+  const pick = <K extends keyof ThemeDef>(key: K): ThemeDef[K] | undefined => chain.find(d => d[key] !== undefined)?.[key];
+  const tokens: Record<TokenName, string> = {};
+  for (const def of [...chain].reverse()) Object.assign(tokens, def.tokens);
+  const own = chain[0]!;
+  return {
+    id: own.id,
+    name: own.name,
+    note: own.note,
+    fresh: own.fresh ?? false,
+    home: pick('home') ?? null,
+    groups: pick('groups') ?? 'classic',
+    tour: pick('tour') ?? 'classic',
+    dots: pick('dots') ?? null,
+    glass: pick('glass') ?? false,
+    tokens,
+  };
+}
+
+const RESOLVED = new Map(THEME_DEFS.map(d => [d.id, resolveTheme(d.id)]));
+/** Çözülmüş tema (önbellekten; ekranlar her karede sorabilir). */
+export const themeOf = (layout: string): ResolvedTheme => RESOLVED.get(layout as Layout) ?? RESOLVED.get('zody')!;
+
 export const themeById = (id: string): Theme => THEMES.find(t => t.id === id) ?? THEMES[0]!;
 export const surfaceById = (id: string): Surface => SURFACES.find(s => s.id === id) ?? SURFACES[0]!;
 
-/** CSS değişkenleri; ada ve ayarlar penceresi `applyTheme` ile kullanır (saf, testli). */
-export function themeVars(theme: string, surface: string): Record<string, string> {
+/** CSS değişkenleri; ada ve ayarlar penceresi `applyTheme` ile kullanır (saf, testli). Önce temanın token
+ *  farkları, sonra kullanıcının seçtiği vurgu ve ada rengi (seçim her temada geçerli). */
+export function themeVars(theme: string, surface: string, layout = 'zody'): Record<string, string> {
   const t = themeById(theme);
   const s = surfaceById(surface);
   return {
+    ...themeOf(layout).tokens,
     '--accent': t.accent,
     '--accent-soft': t.accentSoft,
     '--accent-2': t.accent2,
@@ -51,7 +174,16 @@ export function themeVars(theme: string, surface: string): Record<string, string
   };
 }
 
-export function applyTheme(theme: string, surface: string): void {
+/** Son uygulamada köke yazılan adlar: tema değişince eski temanın farkları silinir, base.css'e dönülür. */
+let written = new Set<string>();
+
+export function applyTheme(theme: string, surface: string, layout = 'zody'): void {
   const root = document.documentElement;
-  for (const [name, value] of Object.entries(themeVars(theme, surface))) root.style.setProperty(name, value);
+  const vars = themeVars(theme, surface, layout);
+  for (const name of written) if (!(name in vars)) root.style.removeProperty(name);
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+  written = new Set(Object.keys(vars));
+  root.dataset.theme = themeOf(layout).id;
+  // Zemini açık ya da koyu olan yüzeylerin tonu ada rengine göre ayarlanır (base.css --wl).
+  root.dataset.surface = surfaceById(surface).id;
 }

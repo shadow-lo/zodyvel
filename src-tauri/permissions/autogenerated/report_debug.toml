@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-debug"
+description = "Enables the report_debug command without any pre-configured scope."
+commands.allow = ["report_debug"]
+
+[[permission]]
+identifier = "deny-report-debug"
+description = "Denies the report_debug command without any pre-configured scope."
+commands.deny = ["report_debug"]

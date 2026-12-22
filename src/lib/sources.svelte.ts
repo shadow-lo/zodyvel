@@ -113,13 +113,27 @@ export async function sourceRefresh(id: SourceId): Promise<void> {
   await call('source_refresh', { id });
 }
 
+/** Mail sekmesi açılınca otomatik yenileme en çok bu sıklıkta (hızlı sekme geçişleri istek yağdırmasın). */
+export const MAIL_AUTO_MS = 30_000;
+let mailAutoAt = -Infinity;
+
+/** Mail sekmesi açıldı (tüm temalar): mail bağlıysa ("ok") ve kaynaklar duraklatılmamışsa "Yenile" düğmesinin işini
+ *  kendiliğinden yapar; bağlı değilse hiçbir şey yapmaz. Yalnız mevcut mail bağlantısı, yeni bir dış istek yok.
+ *  Yenileme başlatıldıysa true. */
+export function mailOpened(now = Date.now()): boolean {
+  if (hub.paused || sourceState('mail').status !== 'ok' || now - mailAutoAt < MAIL_AUTO_MS) return false;
+  mailAutoAt = now;
+  void sourceRefresh('mail');
+  return true;
+}
+
 /** Kurulum: bilgiler Windows Kimlik Bilgisi Yöneticisi'ne gider; sonuç `sources://update` ile gelir
  *  ("connecting" → "ok"/"error"). Hata metni ya da null. Mail'de `slot`: değiştirilen hesap; yoksa yeni
  *  hesap eklenir (en çok `MAIL_SLOTS`). */
 export async function sourceConnect<K extends SourceId>(id: K, fields: SourceFields[K], slot?: number): Promise<string | null> {
   if (!inTauri) {
     if (id !== 'mail') {
-      apply({ ...sourceState(id), status: 'ok', account: 'Demo' });
+      apply({ ...sourceState(id), status: 'ok', account: 'Deniz' });
       return null;
     }
     const address = (fields as SourceFields['mail']).address;

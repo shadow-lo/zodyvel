@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-ai-focus"
+description = "Enables the dock_ai_focus command without any pre-configured scope."
+commands.allow = ["dock_ai_focus"]
+
+[[permission]]
+identifier = "deny-dock-ai-focus"
+description = "Denies the dock_ai_focus command without any pre-configured scope."
+commands.deny = ["dock_ai_focus"]

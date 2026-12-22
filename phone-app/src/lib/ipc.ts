@@ -1,4 +1,4 @@
-import type { AgendaView, AppState, FolderItem, LiveState, PairBegin, Probe, SessionInfo, ApprovalInfo } from './types';
+import type { AgendaView, AppState, FolderItem, InboxFile, LiveState, PairBegin, Probe, SessionInfo, ApprovalInfo, StageResult, StagedInfo, XferInfo } from './types';
 
 // Tarayıcıda (telefon dışında) görsel deneme için sahte arka uç. Adres çubuğu: ?hw=0 (korumasız), ?off=1 (ağ dışı), ?pair=0 (eşleşmemiş).
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -8,6 +8,7 @@ const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now();
 const sec = () => Math.floor(now() / 1000);
+const mockRemoteStart = sec() - 180;
 
 let mockState: AppState = qs.get('pair') === '0'
   ? { phase: 'none', device_secure: true, desktop_name: null, fingerprint: null, unlocked: false }
@@ -17,11 +18,14 @@ let mockRemind = true;
 let mockBoot = false;
 const mockNet = qs.get('off') !== '1';
 let mockUntil = 0;
+let mockStaged: StagedInfo[] = [];
+let mockXfers: XferInfo[] = [{ id: 'x1', dir: 'in', name: 'fatura-kasim.pdf', size: 412_000, done: 0, state: 'offered', why: null }];
+let mockInbox: InboxFile[] = [{ name: 'IMG_4021.jpg', size: 4_800_000, modified: sec() - 3600 }];
 const mockHw = qs.get('hw') === '0' ? false : true;
 const t0 = sec();
 let mockSessions: SessionInfo[] = [
-  { id: 's1', tool: 'claude', name: 'Veritabanı göçü', folder: 'Gezgin', status: 'waiting_approval', started: t0 - 200, step: 'Komut bekliyor: npm test', steps: [{ kind: 'read', label: 'Okudu', target: 'migrate.ts' }, { kind: 'edit', label: 'Düzenledi', target: 'schema.sql' }, { kind: 'bash', label: 'Çalıştıracak', target: 'npm test' }], reply: 'Göç dosyasını yazdım; testleri çalıştırıp bir şeyi bozmadığına bakmak istiyorum.' },
-  { id: 's2', tool: 'claude', name: 'Naber', folder: 'Ödev', status: 'running', started: t0 - 42, step: 'Düzenliyor: auth.ts', steps: [{ kind: 'read', label: 'Okudu', target: 'auth.ts' }, { kind: 'search', label: 'Aradı', target: '"refresh"' }, { kind: 'edit', label: 'Düzenliyor', target: 'auth.ts' }], reply: 'Giriş akışındaki token yenileme hatasını buldum; şimdi süresi dolan oturumu yakalayıp yeniden deneyen kısmı düzenliyorum.' },
+  { id: 's1', tool: 'claude', name: 'Veritabanı göçü', folder: 'Defter', status: 'waiting_approval', started: t0 - 200, step: 'Komut bekliyor: npm test', steps: [{ kind: 'read', label: 'Okudu', target: 'migrate.ts' }, { kind: 'edit', label: 'Düzenledi', target: 'schema.sql' }, { kind: 'bash', label: 'Çalıştıracak', target: 'npm test' }], reply: 'Göç dosyasını yazdım; testleri çalıştırıp bir şeyi bozmadığına bakmak istiyorum.' },
+  { id: 's2', tool: 'claude', name: 'Naber', folder: 'İlker', status: 'running', started: t0 - 42, step: 'Düzenliyor: auth.ts', steps: [{ kind: 'read', label: 'Okudu', target: 'auth.ts' }, { kind: 'search', label: 'Aradı', target: '"refresh"' }, { kind: 'edit', label: 'Düzenliyor', target: 'auth.ts' }], reply: 'Giriş akışındaki token yenileme hatasını buldum; şimdi süresi dolan oturumu yakalayıp yeniden deneyen kısmı düzenliyorum.' },
   { id: 's3', tool: 'codex', name: 'Rapor tablosu', folder: 'Okul', status: 'waiting_input', started: t0 - 190, step: 'Soru soruyor', steps: [{ kind: 'read', label: 'Okudu', target: 'rapor.xlsx' }], reply: null },
   { id: 's4', tool: 'claude', name: 'Sunum notları', folder: 'Okul', status: 'done', started: t0 - 18 * 60, step: 'Bitti · 2 dosya', steps: [{ kind: 'edit', label: 'Düzenledi', target: 'notlar.md' }, { kind: 'edit', label: 'Düzenledi', target: 'sunum.md' }], reply: 'Sunum notlarını iki dosyada toparladım.' },
 ];
@@ -98,7 +102,43 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         reminders: mockRemind,
         reminder_count: mockRemind ? mockAgenda().items.filter((i) => i.notify && i.time).length : null,
         autostart: mockBoot,
+        xfers: mockLiveOn && mockNet ? mockXfers : [],
+        staged: mockStaged,
+        inbox: mockInbox,
+        // M2: tarayıcı önizlemesinde Uzaktan Kontrol etiketi görünsün (3 dk önce başlamış görev).
+        remote: mockLiveOn && mockNet ? { paused: false, started: mockRemoteStart } : null,
       } satisfies LiveState as T;
+    case 'xfer_pick':
+      await wait(500);
+      mockStaged = [...mockStaged, { id: 's' + sec(), name: 'IMG_4022.jpg', size: 3_200_000 }];
+      return { staged: mockStaged, rejected: [] } satisfies StageResult as T;
+    case 'xfer_unstage':
+      mockStaged = args?.id ? mockStaged.filter((s) => s.id !== args.id) : [];
+      return undefined as T;
+    case 'xfer_send': {
+      await wait(700);
+      if (!mockLiveOn || !mockNet) throw 'Bilgisayara bağlı değilsin.';
+      if (!mockHw) throw 'Bu telefon donanım korumalı değil; bu eylem kapalı.';
+      const n = mockStaged.length;
+      mockXfers = [...mockStaged.map((s) => ({ id: 'o' + s.id, dir: 'out' as const, name: s.name, size: s.size, done: s.size, state: 'done', why: null })), ...mockXfers];
+      mockStaged = [];
+      return n as T;
+    }
+    case 'xfer_accept':
+      await wait(700);
+      mockXfers = mockXfers.map((x) => (x.id === args?.id ? { ...x, state: 'done', done: x.size } : x));
+      mockInbox = [{ name: mockXfers.find((x) => x.id === args?.id)?.name ?? 'dosya', size: 412_000, modified: sec() }, ...mockInbox];
+      return undefined as T;
+    case 'xfer_decline':
+    case 'xfer_cancel':
+      mockXfers = mockXfers.map((x) => (x.id === args?.id ? { ...x, state: 'cancelled' } : x));
+      return undefined as T;
+    case 'xfer_save':
+      await wait(400);
+      return (/\.(jpe?g|png|webp|heic)$/i.test(String(args?.name)) ? 'Galeri' : 'İndirilenler') as T;
+    case 'xfer_delete':
+      mockInbox = mockInbox.filter((f) => f.name !== args?.name);
+      return undefined as T;
     case 'live_set_enabled':
       mockLiveOn = !!args?.on;
       return undefined as T;
@@ -116,7 +156,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       return mockAct('stop', args) as T;
     case 'live_folders':
       if (!mockLiveOn || !mockNet) throw 'Bilgisayara bağlı değilsin.';
-      return (mockHw ? [{ id: 'f1', name: 'Zodyvel' }, { id: 'f2', name: 'Gezgin' }, { id: 'f3', name: 'Okul' }, { id: 'f4', name: 'Ödev' }] : []) as T;
+      return (mockHw ? [{ id: 'f1', name: 'Zodyvel' }, { id: 'f2', name: 'Defter' }, { id: 'f3', name: 'Okul' }, { id: 'f4', name: 'İlker' }] : []) as T;
     case 'live_agenda':
       return mockAgenda() as T;
     case 'reminders_set':
@@ -157,7 +197,23 @@ export const ipc = {
   liveFolders: () => call<FolderItem[]>('live_folders'),
   liveAgenda: () => call<AgendaView>('live_agenda'),
   batteryExempt: () => call<boolean>('battery_exempt'),
+  // G8b: dosya aktarımı. Gönderme TEK cihaz kilidi doğrulaması ister (çekirdekte zorlanır); kabul de imzalıdır.
+  xferPick: () => call<StageResult>('xfer_pick'),
+  xferUnstage: (id?: string) => call<void>('xfer_unstage', { id: id ?? null }),
+  xferSend: () => call<number>('xfer_send'),
+  xferAccept: (id: string) => call<void>('xfer_accept', { id }),
+  xferDecline: (id: string) => call<void>('xfer_decline', { id }),
+  xferCancel: (id: string) => call<void>('xfer_cancel', { id }),
+  xferSave: (name: string) => call<string>('xfer_save', { name }),
+  xferDelete: (name: string) => call<void>('xfer_delete', { name }),
 };
+
+/** G8b: paylaşım menüsünden dosya geldi (yük: hazırlananlar + reddedilenler). */
+export async function onXferShared(cb: (r: StageResult) => void): Promise<() => void> {
+  if (mock) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<StageResult>('xfer-shared', (e) => cb(e.payload));
+}
 
 /** A-O1: Rust canlı durum değişince `live-changed` olayını yollar (yükü yok). Dönen işlev dinlemeyi bırakır.
  *  Tarayıcı denemesinde olay yok; ekran kendi eylemlerinden sonra zaten yeniden çeker. */

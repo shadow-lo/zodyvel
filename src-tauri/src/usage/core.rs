@@ -1,4 +1,4 @@
-//! Claude kullanım özeti: Claude Code'un yerel konuşma kayıtlarından (`~/.claude/projects/**/*.jsonl`)
+//! AI aracı kullanım özeti: AI aracının yerel konuşma kayıtlarından (`~/.<araç>/projects/**/*.jsonl`)
 //! token, tahmini API maliyeti ve haftalık çalışma özeti. Saf kısım (dosya okuma std ile); Tauri yok.
 //!
 //! - Yalnız istenince okunur (panel açıkken). Her dosyanın okunan yeri tutulur; sonraki okumada yalnız
@@ -29,8 +29,8 @@ pub struct Price {
     pub cache_read: f64,
 }
 
-/// Model kimliğini aile anahtarına indirger: `claude-opus-4-5-20251101` → `opus-4-5`,
-/// `claude-3-5-haiku-20241022` → `haiku-3-5`, `claude-sonnet-4-20250514` → `sonnet-4-0`.
+/// Model kimliğini aile anahtarına indirger: `ai-opus-4-5-20251101` → `opus-4-5`,
+/// `ai-3-5-haiku-20241022` → `haiku-3-5`, `ai-sonnet-4-20250514` → `sonnet-4-0`.
 pub fn model_key(model: &str) -> Option<String> {
     let lower = model.trim().to_ascii_lowercase();
     let name = lower.split(['[', '@', ':']).next()?.trim();
@@ -38,7 +38,7 @@ pub fn model_key(model: &str) -> Option<String> {
     let name = name.strip_prefix("claude-")?;
     let parts: Vec<&str> = name.split('-').filter(|p| !p.is_empty()).collect();
     let family = parts.iter().position(|p| matches!(*p, "opus" | "sonnet" | "haiku" | "fable" | "mythos"))?;
-    // Sürüm: aileden önceki (eski adlandırma, claude-3-5-haiku) ya da sonraki kısa sayılar; tarih (8 hane) ve
+    // Sürüm: aileden önceki (eski adlandırma, ai-3-5-haiku) ya da sonraki kısa sayılar; tarih (8 hane) ve
     // "v1" gibi ekler atlanır.
     let numeric = |p: &&str| p.len() <= 2 && p.chars().all(|c| c.is_ascii_digit());
     let mut version: Vec<&str> = parts[..family].iter().copied().filter(numeric).collect();
@@ -598,9 +598,9 @@ mod tests {
     #[test]
     fn lines_are_parsed_and_noise_is_skipped() {
         let usage = r#"{"input_tokens":10,"output_tokens":200,"cache_creation_input_tokens":1000,"cache_read_input_tokens":5000,"cache_creation":{"ephemeral_5m_input_tokens":400,"ephemeral_1h_input_tokens":600}}"#;
-        let line = assistant("msg_1", "2026-10-15T09:00:00.500Z", "s1", r"C:\\work\\Psrc", "claude-opus-4-5-20251101", usage);
+        let line = assistant("msg_1", "2026-10-15T09:00:00.500Z", "s1", r"C:\\work\\Demo", "claude-opus-4-5-20251101", usage);
         let Some(Entry::Msg(m)) = parse_line(&line) else { panic!("mesaj bekleniyordu") };
-        assert_eq!((m.project.as_str(), m.model.as_str(), m.key.as_str()), ("Psrc", "opus-4-5", "msg_1:req_msg_1"));
+        assert_eq!((m.project.as_str(), m.model.as_str(), m.key.as_str()), ("Demo", "opus-4-5", "msg_1:req_msg_1"));
         assert_eq!((m.tokens.cache_5m, m.tokens.cache_1h, m.tokens.cache_read), (400, 600, 5000));
         assert_eq!(m.at, parse_time("2026-10-15T09:00:00.5Z").unwrap());
         assert!(m.cost.unwrap() > 0.0);
@@ -640,11 +640,11 @@ mod tests {
                 cost: cost("opus-4-5", &Tokens { input: 1000, output, ..Tokens::default() }),
             })
         };
-        ledger.push("a.jsonl", msg("k1", "2026-10-15T09:00:00Z", "s1", "Psrc", 100));
+        ledger.push("a.jsonl", msg("k1", "2026-10-15T09:00:00Z", "s1", "Demo", 100));
         // Aynı yanıtın sonraki satırı (daha çok çıktı) ve başka dosyadaki kopyası: bir kez sayılır.
-        ledger.push("a.jsonl", msg("k1", "2026-10-15T09:00:01Z", "s1", "Psrc", 300));
-        ledger.push("b.jsonl", msg("k1", "2026-10-15T09:00:01Z", "s1", "Psrc", 300));
-        ledger.push("a.jsonl", msg("k2", "2026-10-15T09:03:00Z", "s1", "Psrc", 100));
+        ledger.push("a.jsonl", msg("k1", "2026-10-15T09:00:01Z", "s1", "Demo", 300));
+        ledger.push("b.jsonl", msg("k1", "2026-10-15T09:00:01Z", "s1", "Demo", 300));
+        ledger.push("a.jsonl", msg("k2", "2026-10-15T09:03:00Z", "s1", "Demo", 100));
         // 30 dk ara: aktif süreye eklenmez.
         // Oturum içinde başka klasöre geçilse de proje oturumun başladığı klasördür.
         ledger.push("a.jsonl", msg("k3", "2026-10-15T09:33:00Z", "s1", "src-tauri", 100));
@@ -661,7 +661,7 @@ mod tests {
         // k1 son satırı (09:00:01) → k2 (09:03:00): 179 sn; k3 30 dk sonra: sayılmaz.
         assert_eq!(t.active_ms, 179_000);
         assert_eq!((t.files, t.added, t.removed), (1, 4, 1));
-        assert_eq!(t.projects.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Psrc", "Site"]);
+        assert_eq!(t.projects.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Demo", "Site"]);
         assert_eq!(t.models[0].name, "Opus 4.5");
         assert!((t.cost - (4.0 * 1000.0 * 5.0 + 600.0 * 25.0) / 1e6).abs() < 1e-12);
         assert_eq!(s.last_week, Totals::default());
@@ -671,12 +671,12 @@ mod tests {
     #[test]
     fn refresh_reads_only_new_complete_lines_and_forgets_old_files() {
         let dir = std::env::temp_dir().join(format!("zodyvel-usage-{}", std::process::id()));
-        let project = dir.join("projects").join("C--work-Psrc");
+        let project = dir.join("projects").join("C--work-Demo");
         std::fs::create_dir_all(&project).unwrap();
         let file = project.join("s1.jsonl");
         let usage = r#"{"input_tokens":10,"output_tokens":20}"#;
-        let one = assistant("m1", "2026-10-15T09:00:00Z", "s1", "/w/Psrc", "claude-opus-4-5", usage);
-        let two = assistant("m2", "2026-10-15T09:01:00Z", "s1", "/w/Psrc", "claude-opus-4-5", usage);
+        let one = assistant("m1", "2026-10-15T09:00:00Z", "s1", "/w/Demo", "claude-opus-4-5", usage);
+        let two = assistant("m2", "2026-10-15T09:01:00Z", "s1", "/w/Demo", "claude-opus-4-5", usage);
         std::fs::write(&file, format!("{one}\n{{\"type\":\"user\"}}\n{}", &two[..20])).unwrap();
         let mut ledger = Ledger::default();
         assert_eq!(ledger.refresh(&dir, 0), 1);

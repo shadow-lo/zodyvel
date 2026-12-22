@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-agents"
+description = "Enables the widgets_agents command without any pre-configured scope."
+commands.allow = ["widgets_agents"]
+
+[[permission]]
+identifier = "deny-widgets-agents"
+description = "Denies the widgets_agents command without any pre-configured scope."
+commands.deny = ["widgets_agents"]

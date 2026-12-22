@@ -1,0 +1,341 @@
+@import './colors.css';
+/* Kartların ortak kalıbı (masaüstü ve çekmece). Kart kutusunu doldurur; kutu `container: w / size` olmalı.
+   Boy basamakları: dar < 260 px genişlik, yüksek ≥ 250 px. Küçük 176×176, Orta 368×176, Büyük 368×368; aradaki
+   boylar en yakın basamağın dizilişini alır. Hareket yalnız transform/opacity ve yalnız olayla; boşta hareket yok. */
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.widget {
+  position: relative;
+  box-sizing: border-box;
+  height: 100cqh;
+  padding: 14px 16px;
+  border-radius: var(--w-r);
+  background: var(--w-bg);
+  color: var(--w-fg);
+  box-shadow: inset 0 0 0 1px var(--w-edge);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow: hidden;
+  user-select: none;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.widget > * {
+  flex: none;
+  min-width: 0;
+}
+
+/* Başlıksız kart: konu içerikten bellidir, resim ya da büyük yazı kenara kadar gider. */
+.widget.bare {
+  padding: 16px;
+}
+/* Tek dokunuşluk kart: görünmez düğme kartın tamamını kaplar, üstteki düğmeler ondan önce gelir. */
+.widget .whole {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.widget .whole:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--w-r);
+}
+
+/* Başlık: konu simgesi, ad, sağda kısa durum. */
+.widget h3 {
+  margin: 0;
+  min-height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.widget h3 > :first-child {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.widget h3 svg {
+  color: var(--w-icon);
+}
+.widget h3 em {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-style: normal;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--w-dim);
+}
+.widget :is(h3 em, .cut) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.widget small {
+  display: block;
+  color: var(--w-dim);
+  font-size: 12px;
+}
+.widget b {
+  font-weight: 600;
+}
+.widget .num {
+  font:
+    700 38px/1 'Segoe UI Variable Display',
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+/* Büyük cümle: kartta okunacak tek şey. */
+.widget .say {
+  font:
+    400 19px/1.25 'Segoe UI Variable Display',
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+.widget .num em {
+  font-style: normal;
+  font-size: 0.62em;
+  opacity: 0.8;
+}
+/* Yan yana: büyük sayı ya da resim ve yanında iki satır yazı. */
+.widget .pair {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+}
+.widget .pair > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.widget .pair b {
+  display: block;
+}
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--w-dim);
+}
+.dot.work {
+  background: var(--w-work);
+}
+.dot:is(.wait, .warn) {
+  background: var(--w-wait);
+}
+.dot:is(.done, .ok) {
+  background: var(--w-ok);
+}
+.dot:is(.error, .bad) {
+  background: var(--w-bad);
+}
+.dot.main {
+  background: var(--w-main);
+}
+
+/* Liste: kalan yeri doldurur, yarım satır görünmez; sığmayan satırlar kartın içinde kayar. */
+.widget .rows {
+  --row: 32px;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.widget .rows ul {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 100%;
+  max-height: round(down, 100%, var(--row));
+  overflow: hidden auto;
+  scrollbar-width: none;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+}
+.widget .rows li {
+  box-sizing: border-box;
+  height: var(--row);
+  scroll-snap-align: start;
+}
+.widget .row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+}
+.widget .row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Tıklanabilir öğeler. */
+.widget button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.widget button:focus-visible {
+  outline: 2px solid var(--w-main);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.widget :is(h3 button, .hit):hover {
+  opacity: 0.8;
+}
+.widget input {
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 11px;
+  outline: none;
+  background: var(--w-fill);
+  color: inherit;
+  font: inherit;
+}
+.widget input:focus {
+  box-shadow: inset 0 0 0 1.5px var(--w-main);
+}
+.widget ::placeholder {
+  color: var(--w-dim);
+  opacity: 1;
+}
+/* Kartın altı: düğmeler ya da son satır. */
+.widget .ft {
+  margin-top: auto;
+}
+.widget .btns {
+  display: flex;
+  gap: 6px;
+}
+.widget .btn {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--w-fill);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    transform 120ms ease-out,
+    opacity 120ms ease-out;
+}
+.widget .btn.sq {
+  flex: none;
+  width: 32px;
+  padding: 0;
+}
+.widget .btn.main {
+  background: var(--w-main);
+  color: var(--w-on);
+}
+.widget .btn:focus-visible {
+  border-radius: 16px;
+}
+.widget .btn:hover {
+  opacity: 0.85;
+}
+.widget .btn:active {
+  transform: scale(0.95);
+}
+.widget .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+}
+/* İlerleme çubuğu: yalnız scaleX. */
+.widget .track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--w-fill);
+  overflow: hidden;
+}
+.widget .track i {
+  display: block;
+  height: 100%;
+  background: var(--w-main);
+  transform-origin: 0 0;
+  transition: transform 400ms ease-out;
+}
+.widget .track i.warn {
+  background: var(--w-wait);
+}
+.widget .track i.bad {
+  background: var(--w-bad);
+}
+[data-motion='less'] .widget .track i,
+[data-motion='off'] .widget :is(.track i, .btn) {
+  transition: none;
+}
+
+/* Yuvarlak onay kutusu. */
+.widget .box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--w-main);
+}
+
+/* Yalnız belli boyda görünenler. `!important`: kartın kendi `display` kuralı bunu ezmesin. */
+@container w (max-height: 249px) {
+  .widget .tall {
+    display: none !important;
+  }
+}
+@container w (max-width: 259px) {
+  .widget .wide:not(.long) {
+    display: none !important;
+  }
+}
+/* `long`: dar ama yüksek kartta da görünür. */
+@container w (max-width: 259px) and (max-height: 249px) {
+  .widget .wide.long {
+    display: none !important;
+  }
+}
+/* En küçük boylar: başlık gider, içerik kalır. */
+@container w (max-height: 135px) {
+  .widget h3 {
+    display: none;
+  }
+}
+@container w (max-width: 150px) {
+  .widget {
+    padding-inline: 12px;
+  }
+}

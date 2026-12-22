@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notifs-request-access"
+description = "Enables the notifs_request_access command without any pre-configured scope."
+commands.allow = ["notifs_request_access"]
+
+[[permission]]
+identifier = "deny-notifs-request-access"
+description = "Denies the notifs_request_access command without any pre-configured scope."
+commands.deny = ["notifs_request_access"]

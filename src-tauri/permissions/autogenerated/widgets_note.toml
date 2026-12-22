@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-note"
+description = "Enables the widgets_note command without any pre-configured scope."
+commands.allow = ["widgets_note"]
+
+[[permission]]
+identifier = "deny-widgets-note"
+description = "Denies the widgets_note command without any pre-configured scope."
+commands.deny = ["widgets_note"]

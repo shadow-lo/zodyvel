@@ -31,6 +31,7 @@ impl Host for TestHost {
         StateView {
             sessions: vec![SessionView { id: "claude:1".into(), tool: "claude".into(), name: "Deneme".into(), status: "waiting_approval".into(), step: "Dosya yaz".into(), reply: None, folder: "Zodyvel".into(), started: Some(1_794_000_000), steps: vec![StepView::new("read", "Okudu", "a.ts"), StepView::new("edit", "Düzenledi", "b.ts")] }],
             approvals: vec![ApprovalView { id: "ap1".into(), session: "claude:1".into(), kind: "permission".into(), action: "Dosya yaz".into(), questions: vec![] }],
+            remote: Some(RemoteView { active: true, paused: true, started: 1_794_000_100 }),
         }
     }
     fn act(&self, _d: &str, a: Action) -> Result<(), String> { self.acts.lock().unwrap().push(a); Ok(()) }
@@ -129,6 +130,8 @@ fn pairing_then_signed_actions() {
     // T4-c: klasör adı, başlangıç ve son adımlar gider.
     assert_eq!((st["sessions"][0]["folder"].as_str(), st["sessions"][0]["started"].as_i64()), (Some("Zodyvel"), Some(1_794_000_000)));
     assert_eq!(st["sessions"][0]["steps"][1]["label"], "Düzenledi");
+    // M2: Uzaktan Kontrol yalnız bayrak + başlangıç olarak gider (görev metni, uygulama yok).
+    assert_eq!(st["remote"], json!({"active": true, "paused": true, "started": 1_794_000_100}));
     let ack = act(&mut ch, &ph, 1, json!({"k":"decide","id":"ap1","d":"allow"}));
     assert_eq!(ack["ok"], true);
     assert_eq!(host.acts.lock().unwrap().len(), 1);

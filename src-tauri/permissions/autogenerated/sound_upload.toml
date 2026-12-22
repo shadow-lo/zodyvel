@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sound-upload"
+description = "Enables the sound_upload command without any pre-configured scope."
+commands.allow = ["sound_upload"]
+
+[[permission]]
+identifier = "deny-sound-upload"
+description = "Denies the sound_upload command without any pre-configured scope."
+commands.deny = ["sound_upload"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apps-import-windows"
+description = "Enables the apps_import_windows command without any pre-configured scope."
+commands.allow = ["apps_import_windows"]
+
+[[permission]]
+identifier = "deny-apps-import-windows"
+description = "Denies the apps_import_windows command without any pre-configured scope."
+commands.deny = ["apps_import_windows"]

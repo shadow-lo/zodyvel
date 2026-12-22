@@ -26,3 +26,10 @@
 -keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.internal.mlkit_vision_barcode.** { *; }
 -dontwarn com.google.mlkit.**
+# M3 (B1 doğrulaması): ML Kit'in ortak/vision iç paketleri ve Firebase bileşen keşfi de yansımayla çalışır;
+# barkod eklentisinin komut ve argüman sınıfları Tauri'ce yansımayla çağrılır.
+-keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }
+-keep class com.google.android.gms.internal.mlkit_common.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class app.tauri.barcodescanner.** { *; }
+-dontwarn com.google.android.gms.internal.mlkit_**

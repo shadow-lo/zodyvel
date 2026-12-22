@@ -63,12 +63,21 @@ pub fn run(git: &Path, repo: &Path, args: &[&str], input: Option<&[u8]>, timeout
     run_env(git, repo, args, input, timeout, &[])
 }
 
+/// Her git çağrısının önündeki ayarlar. W3 (DERIN 3.2): taranan klasöre arşivden açılmış bir deponun
+/// `.git/config`'i `core.fsmonitor = <komut>` ile `git status` sırasında kod çalıştıramasın; `ext::` uzak adresleri
+/// (fetch/pull/push) komut çalıştıramasın. Commit hook'ları kullanıcının tercihi olduğu için açık kalır.
+pub const SAFE_ARGS: [&str; 11] = [
+    "-c", "core.quotepath=off", "-c", "color.ui=never",
+    "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "protocol.ext.allow=never",
+    "--literal-pathspecs",
+];
+
 /// `run`, ek ortam değişkenleriyle (GitHub girişi için, bkz. `core::auth_env`).
 pub fn run_env(git: &Path, repo: &Path, args: &[&str], input: Option<&[u8]>, timeout: Duration, env: &[(String, String)]) -> Result<Output, String> {
     let mut command = Command::new(git);
     command.envs(env.iter().map(|(k, v)| (k, v)));
     command
-        .args(["-c", "core.quotepath=off", "-c", "color.ui=never", "--literal-pathspecs"])
+        .args(SAFE_ARGS)
         .args(args)
         .current_dir(repo)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -101,10 +110,7 @@ pub fn run_env(git: &Path, repo: &Path, args: &[&str], input: Option<&[u8]>, tim
         bytes
     });
     let err_reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(e) = err.as_mut() {
-            let _ = e.take(64 * 1024).read_to_end(&mut bytes);
-        }
+        let bytes = err.as_mut().map(|e| read_capped(e, STDERR_CAP)).unwrap_or_default();
         String::from_utf8_lossy(&bytes).into_owned()
     });
     let deadline = Instant::now() + timeout;
@@ -123,6 +129,17 @@ pub fn run_env(git: &Path, repo: &Path, args: &[&str], input: Option<&[u8]>, tim
     let stdout = reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
     Ok(Output { ok: status.success(), stdout, stderr })
+}
+
+const STDERR_CAP: u64 = 64 * 1024;
+
+/// İlk `cap` baytı tutar, kalanı sonuna kadar okuyup atar. Boru boşaltılmazsa çocuk süreç tampon
+/// dolunca yazarken sonsuza dek bloklanır (ör. dosya başına CRLF uyarısı basan büyük `git add`).
+fn read_capped<R: Read>(r: &mut R, cap: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let _ = r.by_ref().take(cap).read_to_end(&mut bytes);
+    let _ = std::io::copy(r, &mut std::io::sink());
+    bytes
 }
 
 fn checked(out: Output) -> Result<Output, String> {
@@ -227,7 +244,7 @@ fn to_trash(file: &Path) -> Result<(), String> {
 
 /// GitHub'daki durumu indirir (dosyalar değişmez); ardından "↓n GitHub'da yeni" görünür.
 pub fn fetch(git: &Path, repo: &Path, token: Option<&str>) -> Result<(), String> {
-    net(git, repo, &["fetch", "--quiet", "--all", "--no-recurse-submodules"], token, FETCH_TIMEOUT).map(|_| ())
+    net(git, repo, &["fetch", "--quiet", "--all", "--no-recurse-submodules"], None, token, FETCH_TIMEOUT).map(|_| ())
 }
 
 /// GitHub'daki yeni commitleri alır, yalnız ileri sararak (fast-forward): birleştirme commit'i yapmaz,
@@ -237,7 +254,7 @@ pub fn pull(git: &Path, repo: &Path, token: Option<&str>) -> Result<(), String> 
         return Err("Depoda yarım kalmış birleştirme ya da rebase var; önce GitHub Desktop'ta bitir.".into());
     }
     let (remote, _) = push_target(git, repo)?;
-    net(git, repo, &["fetch", "--quiet", "--no-recurse-submodules", "--", &remote], token, FETCH_TIMEOUT)?;
+    net(git, repo, &["fetch", "--quiet", "--no-recurse-submodules", "--", &remote], Some(&remote), token, FETCH_TIMEOUT)?;
     checked(run(git, repo, &["merge", "--ff-only", "--quiet", "@{upstream}"], None, COMMIT_TIMEOUT)?).map(|_| ())
 }
 
@@ -261,15 +278,56 @@ fn push_target(git: &Path, repo: &Path) -> Result<(String, String), String> {
 pub fn push(git: &Path, repo: &Path, token: Option<&str>) -> Result<(), String> {
     let (remote, merge) = push_target(git, repo)?;
     let refspec = format!("HEAD:{merge}");
-    net(git, repo, &["push", "--porcelain", "--", &remote, &refspec], token, PUSH_TIMEOUT).map(|_| ())
+    net(git, repo, &["push", "--porcelain", "--", &remote, &refspec], Some(&remote), token, PUSH_TIMEOUT).map(|_| ())
+}
+
+/// İlgili uzakların (verilmediyse hepsinin) çekme ve gönderme adreslerinin tümü `https://github.com/` mi.
+/// `insteadOf`/`pushInsteadOf` yeniden yazımları açılmış olarak okunur (`git remote get-url`).
+fn github_only(git: &Path, repo: &Path, remote: Option<&str>) -> bool {
+    let lines = |args: &[&str]| -> Option<Vec<String>> {
+        let out = run(git, repo, args, None, STATUS_TIMEOUT).ok().filter(|o| o.ok)?;
+        Some(String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect())
+    };
+    let remotes = match remote {
+        Some(r) => vec![r.to_owned()],
+        None => lines(&["remote"]).unwrap_or_default(),
+    };
+    !remotes.is_empty()
+        && remotes.iter().all(|r| {
+            [vec!["remote", "get-url", "--all", "--", r.as_str()], vec!["remote", "get-url", "--push", "--all", "--", r.as_str()]]
+                .iter()
+                .all(|args| lines(args).is_some_and(|urls| !urls.is_empty() && urls.iter().all(|u| u.starts_with("https://github.com/"))))
+        })
+}
+
+/// Tokenlı ağ komutunun kanca klasörü: her zaman boş (içine bir şey düştüyse silinip yeniden açılır).
+fn empty_hooks() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let hooks = base.join("Zodyvel").join("yerel-git").join("hooks");
+    if std::fs::read_dir(&hooks).map(|mut r| r.next().is_some()).unwrap_or(false) {
+        let _ = std::fs::remove_dir_all(&hooks);
+    }
+    std::fs::create_dir_all(&hooks).ok()?;
+    Some(hooks)
 }
 
 /// Ağ komutu (push, fetch): önce Zodyvel'e bağlı GitHub tokenıyla; giriş hatası olursa (ya da token yoksa)
 /// bilgisayarın kendi git girişiyle (Git Credential Manager vb.).
-fn net(git: &Path, repo: &Path, args: &[&str], token: Option<&str>, timeout: Duration) -> Result<Output, String> {
-    let env = core::auth_env(token);
-    if !env.is_empty() {
-        let out = run_env(git, repo, args, None, timeout, &env)?;
+///
+/// Denetim O2: token git sürecinin ortamında durduğu için git'in başlattığı her alt süreç (kanca, kimlik
+/// yardımcısı, ssh, imza programı) onu okuyabilir. Bu yüzden tokenlı deneme yalnız ilgili uzakların bütün
+/// adresleri `https://github.com/` ise yapılır; kancalar boş bir klasöre yönlenir, kimlik yardımcıları, soru
+/// programları ve push imzası kapatılır. Tokensız ikinci deneme kullanıcının olağan git ayarları ve kancalarıyla çalışır.
+fn net(git: &Path, repo: &Path, args: &[&str], remote: Option<&str>, token: Option<&str>, timeout: Duration) -> Result<Output, String> {
+    let mut env = core::auth_env(token);
+    if let Some(hooks) = (!env.is_empty() && github_only(git, repo, remote)).then(empty_hooks).flatten() {
+        let hooks = format!("core.hooksPath={}", hooks.to_string_lossy());
+        let mut all: Vec<&str> = vec!["-c", &hooks, "-c", "credential.helper=", "-c", "core.askPass=", "-c", "push.gpgSign=false"];
+        all.extend_from_slice(args);
+        // Boş GIT_ASKPASS, `core.askPass` ve `SSH_ASKPASS`'tan önce okunur ve hiçbir program çalıştırmaz.
+        env.push(("GIT_ASKPASS".into(), String::new()));
+        env.push(("SSH_ASKPASS".into(), String::new()));
+        let out = run_env(git, repo, &all, None, timeout, &env)?;
         if out.ok || !core::auth_failed(&out.stderr) {
             return checked(out);
         }
@@ -286,6 +344,14 @@ pub fn github_remote(git: &Path, repo: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_capped_keeps_head_and_drains_rest() {
+        let mut cur = std::io::Cursor::new(vec![b'x'; 200_000]);
+        let head = read_capped(&mut cur, STDERR_CAP);
+        assert_eq!(head.len() as u64, STDERR_CAP);
+        assert_eq!(cur.position(), 200_000, "kalan okunup atılmalı");
+    }
 
     fn sh(dir: &Path, args: &[&str]) {
         let ok = Command::new("git").args(args).current_dir(dir).env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success();
@@ -316,6 +382,18 @@ mod tests {
         sh(&work, &["commit", "--quiet", "-m", "ilk"]);
         sh(&work, &["push", "--quiet", "-u", "origin", "main"]);
         (root, remote, work)
+    }
+
+    /// W3: arşivden gelmiş bir deponun `core.fsmonitor` komutu Zodyvel'in `git status`'unda çalışmaz.
+    #[test]
+    fn repo_fsmonitor_command_never_runs() {
+        let git = find_git().expect("git");
+        let (root, _remote, work) = setup("fsmonitor");
+        sh(&work, &["config", "core.fsmonitor", "echo x > fsm-ran.txt; false"]);
+        let iz = work.join("fsm-ran.txt");
+        status(&git, &work).unwrap();
+        assert!(!iz.exists(), "fsmonitor komutu çalışmamalı");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -443,8 +521,8 @@ mod tests {
         let git = find_git().expect("git");
         let (root, _remote, work) = setup("ident");
         assert_eq!(github_remote(&git, &work), None);
-        sh(&work, &["remote", "add", "gh", "https://github.com/Ornek/Zodyvel.git"]);
-        assert_eq!(github_remote(&git, &work).as_deref(), Some("ornek/zodyvel"));
+        sh(&work, &["remote", "add", "gh", "https://github.com/Shadow/Zodyvel.git"]);
+        assert_eq!(github_remote(&git, &work).as_deref(), Some("shadow/zodyvel"));
         let st = status(&git, &work).unwrap();
         assert!(st.files.is_empty() && st.ahead == 0);
         let _ = std::fs::remove_dir_all(root);
@@ -459,8 +537,22 @@ mod tests {
         assert_eq!(text(&out), env[2].1);
         let plain = run(&git, &work, &["config", "--get", "http.https://github.com/.extraheader"], None, STATUS_TIMEOUT).unwrap();
         assert!(!plain.ok, "token kalıcı ayara yazılmaz");
-        // Yerel (github.com olmayan) uzakta token işi bozmaz.
+        // Yerel (github.com olmayan) uzakta token denenmez, iş bozulmaz.
+        assert!(!github_only(&git, &work, None));
         fetch(&git, &work, Some("ghp_test")).unwrap();
+        // Uzaklardan biri github.com değilse ya da adres başka yere yeniden yazılıyorsa tokenlı deneme yapılmaz.
+        sh(&work, &["remote", "add", "gh", "https://github.com/Shadow/Zodyvel.git"]);
+        assert!(github_only(&git, &work, Some("gh")));
+        assert!(!github_only(&git, &work, None), "origin yerel");
+        sh(&work, &["config", "remote.gh.pushurl", "ssh://git@example.com/x.git"]);
+        assert!(!github_only(&git, &work, Some("gh")));
+        sh(&work, &["config", "--unset", "remote.gh.pushurl"]);
+        sh(&work, &["config", "url.ssh://git@example.com/.insteadOf", "https://github.com/"]);
+        assert!(!github_only(&git, &work, Some("gh")));
+        // Kanca klasörü her seferinde boş.
+        let hooks = empty_hooks().unwrap();
+        std::fs::write(hooks.join("pre-push"), "#!/bin/sh\nexit 1\n").unwrap();
+        assert!(std::fs::read_dir(empty_hooks().unwrap()).unwrap().next().is_none());
         let _ = std::fs::remove_dir_all(root);
     }
 }

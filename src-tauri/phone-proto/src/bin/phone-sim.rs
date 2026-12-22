@@ -32,6 +32,7 @@ impl Host for SimHost {
         StateView {
             sessions: vec![SessionView { id: "claude:sim".into(), tool: "claude".into(), name: "Deneme oturumu".into(), status: "waiting_approval".into(), step: "Dosya yaz".into(), reply: None, ..Default::default() }],
             approvals: self.approvals.lock().unwrap().clone(),
+            remote: None,
         }
     }
     fn act(&self, d: &str, a: Action) -> Result<(), String> {

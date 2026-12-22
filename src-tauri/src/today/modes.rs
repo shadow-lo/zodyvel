@@ -95,7 +95,10 @@ fn clean_apps(list: Vec<AppRef>, exe_only: bool) -> Vec<AppRef> {
     let mut out: Vec<AppRef> = Vec::new();
     for mut a in list {
         a.path = a.path.trim().to_owned();
-        let ok = crate::apps::is_program(&a.path) && (!exe_only || a.exe().to_ascii_lowercase().ends_with(".exe"));
+        let exe = a.exe().to_ascii_lowercase();
+        // Kapatılacaklara sistem süreçleri ve Zodyvel girmez (explorer, dwm, csrss…).
+        let ok = crate::apps::is_program(&a.path)
+            && (!exe_only || (exe.ends_with(".exe") && !crate::actions::ops::kapatma_yasak(exe.trim_end_matches(".exe"))));
         if !ok || out.iter().any(|x| x.path.eq_ignore_ascii_case(&a.path)) {
             continue;
         }
@@ -147,6 +150,8 @@ pub struct ModeRun {
     pub phase_left_ms: u64,
     /// Bu modun kapattığı (başlarken açık olan) uygulamalar; bitince "yeniden açılsın mı?" diye sorulur.
     pub closed: Vec<AppRef>,
+    /// Kapatılmak istenip kapanmayanlar (görünür penceresi kaldı: kaydedilmemiş iş sorusu olabilir; zorlanmadı).
+    pub left_open: Vec<String>,
 }
 
 /// Mod başlar. `minutes` None ise tanımdaki süre. Odak döngüsü tanımda açıksa ve özellik açıksa.
@@ -166,6 +171,7 @@ pub fn start(d: &ModeDef, minutes: Option<u32>, now: u64, focus_on: bool) -> Mod
         phase_ends_at: focus.map(|_| now + phase_ms),
         phase_left_ms: phase_ms,
         closed: Vec::new(),
+        left_open: Vec::new(),
     }
 }
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-actions-pending"
+description = "Enables the actions_pending command without any pre-configured scope."
+commands.allow = ["actions_pending"]
+
+[[permission]]
+identifier = "deny-actions-pending"
+description = "Denies the actions_pending command without any pre-configured scope."
+commands.deny = ["actions_pending"]

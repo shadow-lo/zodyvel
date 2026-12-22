@@ -1,4 +1,4 @@
-//! Claude kullanım özeti komutu (Ayarlar → Özellikler → Kullanım ve maliyet özeti). Kayıtlar yalnız
+//! AI aracı kullanım özeti komutu (Ayarlar → Özellikler → Kullanım ve maliyet özeti). Kayıtlar yalnız
 //! arayüz isteyince (AI paneli açıkken) ve arka plandaki bir iş parçacığında okunur; özellik kapalıyken
 //! hiçbir dosya açılmaz. Ayrıntı: `core.rs`.
 
@@ -16,7 +16,7 @@ pub struct UsageHub {
     ledger: Arc<Mutex<Ledger>>,
 }
 
-/// Claude Code'un kayıt klasörü: `CLAUDE_CONFIG_DIR` ya da `%USERPROFILE%\.claude`, altında `projects`.
+/// AI aracının kayıt klasörü: `*_CONFIG_DIR` ya da `%USERPROFILE%\.<araç>`, altında `projects`.
 fn projects_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
@@ -34,7 +34,9 @@ pub async fn usage_summary(
     last_week: Span,
     days: Vec<Span>,
 ) -> Result<Option<Summary>, String> {
-    if !crate::settings::current(&app).features.usage {
+    // Denetim D6: AI ajanları modülü kapalıyken AI aracı kayıtları da okunmaz.
+    let settings = crate::settings::current(&app);
+    if !settings.features.usage || !settings.modules.agents {
         return Ok(None);
     }
     let since = days.iter().chain([&today, &week, &last_week]).map(|s| s.from).min().unwrap_or(today.from);
@@ -51,11 +53,12 @@ pub async fn usage_summary(
 /// Kaydın sonundan okunan en çok bayt: son yanıt neredeyse her zaman buradadır.
 const TAIL: u64 = 512 * 1024;
 
-/// AI ayrıntısı: bir Claude oturumunun modeli ve tahmini bağlam doluluğu. `session`: aracın oturum
+/// AI ayrıntısı: bir AI aracı oturumunun modeli ve tahmini bağlam doluluğu. `session`: aracın oturum
 /// kimliği (yalnız harf, rakam ve tire). Özellik kapalıysa ya da kayıt bulunamazsa `None`.
 #[tauri::command]
 pub async fn usage_session(app: AppHandle, session: String) -> Result<Option<self::core::SessionContext>, String> {
-    if !crate::settings::current(&app).features.agent_context {
+    let settings = crate::settings::current(&app);
+    if !settings.features.agent_context || !settings.modules.agents {
         return Ok(None);
     }
     if session.is_empty() || session.len() > 64 || !session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {

@@ -10,26 +10,30 @@
 //! - "Her zaman izin ver" yalnız aracın kendi önerdiği güvenli bir kural varsa sunulur; kural köprüde,
 //!   aracın özgün önerisinden yazılır (ada kural metni üretmez).
 //! - Codex'in seçenekli sorusu hook ile cevaplanamaz: yalnız bilgi kartıdır ("Terminale git").
-//! - Plan incelemesi (Claude plan modu): plan bir istektir; Onayla, Reddet ya da notla geri çevir.
+//! - Plan incelemesi (AI aracı plan modu): plan bir istektir; Onayla, Reddet ya da notla geri çevir.
 //!   Özellik kapalıysa kart açılmaz, karar araçta kalır. Oturum yeni bir araç adımına geçtiyse
 //!   (plan araçta onaylandı) kart kalkar.
 //! - Ajanın kendi yapılacaklar listesi (`TodoWrite`, `TaskCreate/TaskUpdate`, Codex `update_plan`),
 //!   tur sonundaki cevabı, izin kipi, klasörü ve turda değişen dosyalar (+N −M) oturumda tutulur.
-//! - Ajana not (yalnız Claude Code, adadan onay modu, notu okuyabilen köprü): sıradaki not tur
+//! - Ajana not (yalnız AI aracı, adadan onay modu, notu okuyabilen köprü): sıradaki not tur
 //!   biterken ("sonra") ya da bir sonraki araç çağrısında ("şimdi") bir kez teslim edilir.
-//! - Adadan görev (boştaki Claude Code oturumu): tur sonunda arka planda bekleyen köprü (`asyncRewake`)
-//!   oturum başına bir tanedir; görev gelince Claude uyanır. Yeni tur, oturum sonu ya da kopan köprü
+//! - Adadan görev (boştaki AI aracı oturumu): tur sonunda arka planda bekleyen köprü (`asyncRewake`)
+//!   oturum başına bir tanedir; görev gelince AI aracı uyanır. Yeni tur, oturum sonu ya da kopan köprü
 //!   bekleyeni kaldırır.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use zodyvel_hook::{ASK_TOOL, CODEX_ASK_TOOL, Decision, Mode, PLAN_TOOL, Provider};
 
 use super::describe::{self, Kind, Raw};
 
 const MAX_SESSIONS: usize = 24;
+/// Tur sürüyor görünen ama saatlerdir hiç olay gelmeyen oturum (terminal kapanmış, SessionEnd gelmemiş).
 const SESSION_TTL_MS: u64 = 3 * 60 * 60 * 1000;
+/// Biten / hata veren / yanıt bekleyen oturum: bu kadar sessizse ada listesinden kalkar.
+const SESSION_IDLE_TTL_MS: u64 = 45 * 60 * 1000;
 const MAX_STEPS: usize = 30;
 const MAX_TODOS: usize = 30;
 const MAX_CHANGED: usize = 40;
@@ -63,7 +67,14 @@ pub struct Step {
     #[serde(skip)]
     pub tool: String,
     #[serde(skip)]
-    pub raw: Raw,
+    /// Ham içerik (komut çıktısı, fark): `Arc`, anlık görüntü kopyası bunu kopyalamaz (derin analiz 2-A1 4.)
+    pub raw: Arc<Raw>,
+    /// Araç çağrısının kimliği (`tool_use_id`): paralel çağrılarda bitişi doğru adıma eşler.
+    #[serde(skip)]
+    pub use_id: String,
+    /// Adımı atan alt ajan (`agent_id`; ana oturum boş).
+    #[serde(skip)]
+    pub agent: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -71,7 +82,7 @@ pub struct Step {
 pub enum RequestKind {
     Permission,
     Question,
-    /// Claude'un plan modunda sunduğu plan.
+    /// AI aracının plan modunda sunduğu plan.
     Plan,
 }
 
@@ -217,6 +228,33 @@ pub enum Status {
     Error,
 }
 
+/// L1: limite takılmış turun bekleyişi.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitHold {
+    /// Limitin yenileneceği an (ms). Bilinmiyorsa (durum satırı kurulu değil, haftalık limit) yok: kendiliğinden
+    /// devam edilmez, kullanıcı "Devam" der.
+    pub resets_at: Option<u64>,
+    /// Limit yenilendi, kullanıcının kararı bekleniyor (Sor kipi ya da kendiliğinden devam sınırı doldu).
+    pub ready: bool,
+    /// Bu bekleyişte kendiliğinden devam edilmez: son kendiliğinden devamdan kısa süre sonra yine takıldı.
+    #[serde(skip)]
+    no_auto: bool,
+}
+
+/// Kendiliğinden devam sınırları: aynı (oturum, yenilenme anı) için bir kez, oturum başına günde en çok 3;
+/// devamdan sonra bu süre içinde yine takılırsa o bekleyiş sorulur.
+const AUTO_RESUME_PER_DAY: usize = 3;
+const AUTO_RESUME_RELAPSE_MS: u64 = 10 * 60 * 1000;
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// Kendiliğinden yapılmış bir devam (sınır denetimi için; bellekte, 24 saat tutulur).
+struct Resume {
+    session_id: String,
+    resets_at: u64,
+    at: u64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
@@ -224,7 +262,7 @@ pub struct Session {
     pub tool: &'static str,
     /// Görünen ad: sohbetin başlığı ("Naber"); yoksa proje/klasör adı.
     pub project: String,
-    /// Kategori: proje (manifest) ya da klasör adı ("Ödev"); ayrıntıda "Ödev kategorisi" çipi.
+    /// Kategori: proje (manifest) ya da klasör adı ("İlker"); ayrıntıda "İlker kategorisi" çipi.
     pub category: String,
     pub status: Status,
     pub step: String,
@@ -261,7 +299,7 @@ pub struct Session {
     pub subagents: u32,
     /// Sıradaki notlar (eskiden yeniye).
     pub notes: Vec<Note>,
-    /// Ajana not gönderilebilir: Claude Code, adadan onay modu, notu okuyabilen köprü.
+    /// Ajana not gönderilebilir: AI aracı, adadan onay modu, notu okuyabilen köprü.
     pub can_note: bool,
     /// Boştaki oturuma adadan görev gönderilebilir (tur sonunda bekleyen köprü var; anlık görüntüde dolar).
     pub can_task: bool,
@@ -270,9 +308,14 @@ pub struct Session {
     /// Raftan bırakılan dosya bu oturuma gerçekten eklenir: Zodyvel başlattı ve süreci açık (girdisine
     /// yazılır). Değilse yol panoya kopyalanır, pencere öne gelir (K5). Anlık görüntüde dolar.
     pub attach: bool,
+    /// G1: adadaki onay süresi doldu, karar araçta bekliyor. Oturum ilerleyince (yeni adım, tur sonu) kalkar;
+    /// o zamana kadar oturum satırında turuncu nokta.
+    pub missed: bool,
+    /// L1: tur plan limitine takıldı; köprü arka planda "devam" kararını bekliyor.
+    pub limit: Option<LimitHold>,
     #[serde(skip)]
     task_seq: u32,
-    /// Claude masaüstünde Remote Control / proje dizisinden açılmış oturum: yerel istemde kimse
+    /// AI aracı masaüstünde Remote Control / proje dizisinden açılmış oturum: yerel istemde kimse
     /// beklemez, boşta kalınca "yanıt bekliyor" yerine bitmiş sayılır.
     #[serde(skip)]
     remote: bool,
@@ -308,6 +351,8 @@ impl Session {
             can_task: false,
             task_no: None,
             attach: false,
+            missed: false,
+            limit: None,
             task_seq: 0,
             remote: false,
         }
@@ -448,6 +493,33 @@ pub struct Snapshot {
     pub last_events: LastEvents,
 }
 
+/// Özet yayında (`agents://summary`, W4b · derin analiz 4.3) oturum başına en çok bu kadar adım: özet ekranlar
+/// (çentik, mini, Kokpit, ruh hâli) yalnız son adımlara bakar. Tam liste açık oturumun ayrıntısında gelir.
+pub const SUMMARY_STEPS: usize = 12;
+/// Özette son cevabın en çok bu kadar karakteri (kartlar ilk satırları gösterir; tam metin ayrıntıda).
+pub const SUMMARY_REPLY: usize = 600;
+
+impl Session {
+    /// Özet hâli: son `SUMMARY_STEPS` adım ve son cevabın başı; geri kalan alanlar aynı.
+    fn summarize(&mut self) {
+        let extra = self.steps.len().saturating_sub(SUMMARY_STEPS);
+        self.steps.drain(..extra);
+        if let Some(reply) = &mut self.last_reply
+            && let Some((cut, _)) = reply.char_indices().nth(SUMMARY_REPLY)
+        {
+            reply.truncate(cut);
+        }
+    }
+}
+
+impl Snapshot {
+    /// Her olayda bütün pencerelere giden hafif görüntü; ayrıntı `agents://session` ile yalnız açık oturum için.
+    pub fn into_summary(mut self) -> Snapshot {
+        self.agents.iter_mut().for_each(Session::summarize);
+        self
+    }
+}
+
 /// Canlı bir onay isteği için köprü bağlantısının beklediği kanal.
 pub struct Pending {
     pub id: String,
@@ -468,6 +540,8 @@ pub struct State {
     waiters: Vec<Waiter>,
     /// Zodyvel'in kendisinin başlattığı (yeni görev ya da `--resume`) arka plan oturumları.
     launched: Vec<Launched>,
+    /// L1: son 24 saatte kendiliğinden yapılan devamlar.
+    resumes: Vec<Resume>,
 }
 
 /// Zodyvel'in başlattığı oturum: terminali yoktur; görev girdisine doğrudan yazılır (`crate::tasks`).
@@ -485,6 +559,8 @@ struct Waiter {
     session_id: String,
     id: String,
     sender: SyncSender<Option<Decision>>,
+    /// L1: limite takılan turun devam bekleyicisi (görev almaz; yalnız devam kararı).
+    limit: bool,
 }
 
 fn text<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
@@ -503,11 +579,11 @@ impl State {
         for agent in &mut agents {
             let launched = self.launched.iter().find(|l| l.session_id == agent.id);
             let direct = launched.is_some_and(|l| l.live) && !matches!(agent.status, Status::Running | Status::WaitingApproval);
-            agent.can_task = direct || self.waiters.iter().any(|w| w.session_id == agent.id);
+            agent.can_task = direct || self.waiters.iter().any(|w| w.session_id == agent.id && !w.limit);
             agent.task_no = launched.and_then(|l| l.no);
             agent.attach = launched.is_some_and(|l| l.live);
         }
-        // Aynı klasördeki oturumlar ayırt edilsin: başlama sırasına göre "Psrc", "Psrc 2", "Psrc 3".
+        // Aynı klasördeki oturumlar ayırt edilsin: başlama sırasına göre "Demo", "Demo 2", "Demo 3".
         agents.sort_by_key(|s| s.started_at);
         let mut seen: Vec<String> = Vec::new();
         for agent in &mut agents {
@@ -560,7 +636,7 @@ impl State {
         let id = format!("{}:{}", provider.as_str(), source);
 
         if payload.get("zodyvel_await").and_then(Value::as_bool) == Some(true) {
-            return self.await_task(&id, provider, mode, event, now);
+            return self.await_task(&id, provider, mode, event, payload, now);
         }
         if event == "SessionEnd" {
             self.cancel_for(&id);
@@ -592,7 +668,9 @@ impl State {
             session.window = Some(hwnd);
             session.app = Some(app);
         }
-        let subagent = payload.get("agent_id").and_then(Value::as_str).is_some_and(|a| !a.is_empty());
+        let agent_id = payload.get("agent_id").and_then(Value::as_str).unwrap_or("");
+        let subagent = !agent_id.is_empty();
+        let use_id = text(payload, "tool_use_id").unwrap_or("");
         let tool_name = text(payload, "tool_name").unwrap_or("");
         let input = payload.get("tool_input").cloned().unwrap_or(Value::Null);
         // Notu okuyabilen köprü tur sonu ve araç çağrısında bunu işaretler; eski köprü işaretlemez.
@@ -636,6 +714,7 @@ impl State {
             "SessionStart" => {}
             "UserPromptSubmit" => {
                 self.cancel_for(&id);
+                // Araçta yeni istek: limit bekleyişi de (köprüsü dahil) kapanır.
                 // Kullanıcı araçta yazdı: tur sonundaki görev bekleyicisi boş yanıtla kapanır.
                 self.waiters.retain(|w| w.session_id != id);
                 self.push_step(&id, Kind::Prompt, "", "Yeni istek", "", Raw::None, now);
@@ -645,13 +724,15 @@ impl State {
             "PreToolUse" => {
                 // Plan araçta onaylandıysa oturum işe geçer: bekleyen plan kartı kalkar.
                 self.drop_plans(&id);
+                // G1: ana oturum yeni bir araca geçti: araçta cevaplanan (reddedilenler dahil; onlardan
+                // PostToolUse gelmez) bilgi kartları kalkar. Alt ajan paralel çalışabilir, ona bakılmaz.
+                if !subagent {
+                    self.drop_answered(&id);
+                }
                 let (kind, target, raw) = describe::classify(tool_name, &input);
-                self.push_step(&id, kind, &target, "", tool_name, raw, now);
+                self.push_step_as(&id, kind, &target, "", tool_name, raw, now, Some((use_id, agent_id)));
                 if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
                     session.apply_todos(tool_name, &input);
-                    if let Some(step) = session.steps.last_mut().filter(|_| subagent) {
-                        step.sub = true;
-                    }
                 }
                 if tool_name == ASK_TOOL || tool_name == CODEX_ASK_TOOL {
                     let asked = questions(&input);
@@ -678,14 +759,14 @@ impl State {
             "PostToolUse" => {
                 let output = text(payload, "tool_output").map(str::to_owned);
                 let stats = payload.get("diff_stat").map(file_stats).unwrap_or_default();
-                self.finish_step(&id, tool_name, output, StepState::Done, stats);
+                self.finish_step_as(&id, tool_name, use_id, output, StepState::Done, stats);
                 self.resolve_matching(&id, tool_name, &input);
                 if !self.approvals.iter().any(|a| a.view.session_id == id) {
                     update = Some((Status::Running, self.session(&id).map(|s| s.step.clone()).unwrap_or_default()));
                 }
             }
             "PostToolUseFailure" => {
-                self.finish_step(&id, tool_name, None, StepState::Failed, Vec::new());
+                self.finish_step_as(&id, tool_name, use_id, None, StepState::Failed, Vec::new());
                 self.resolve_matching(&id, tool_name, &input);
             }
             // Soru adadan cevaplanmadıysa araç kendi penceresinde sorar; burada beklenecek karar yok.
@@ -738,7 +819,7 @@ impl State {
                 self.push_step(&id, Kind::Approval, &describe::short(&detail, 40), "Onay istedi", "", Raw::None, now);
                 let (tool, key) = (tool_name.to_owned(), input.to_string());
                 self.push_request(&id, provider, RequestKind::Permission, action, detail, Vec::new(), live, now, request_id.clone(), sender);
-                // Kalıcı izin yalnız Claude Code'da (Codex bu alanı henüz desteklemiyor).
+                // Kalıcı izin yalnız AI aracında (Codex bu alanı henüz desteklemiyor).
                 let always_index = (provider == Provider::Claude).then(|| zodyvel_hook::always_choice(payload)).flatten();
                 let always = always_index.and_then(|i| payload.get("permission_suggestions")?.get(i)).and_then(describe::always_label);
                 // Yeni köprü sayıları tam metinden gönderir; eski köprüde kırpılmış metinden hesaplanır
@@ -768,7 +849,7 @@ impl State {
                     }
                     update = Some((Status::WaitingApproval, "Onayını bekliyor".into()));
                 }
-                // Claude Code, tur bittikten ~1 dk sonra istem boşta kaldığında da bunu gönderir: bu bir soru
+                // AI aracı, tur bittikten ~1 dk sonra istem boşta kaldığında da bunu gönderir: bu bir soru
                 // değil. Biten/bekleyen oturumun durumu değişmez; yalnız Stop gelmeden biten tur (Esc) kapanır.
                 Some("idle_prompt") if self.session(&id).is_some_and(|s| s.status == Status::Running) => {
                     self.finish_step(&id, "", None, StepState::Failed, Vec::new());
@@ -792,13 +873,15 @@ impl State {
             }
             "StopFailure" => {
                 self.cancel_for(&id);
-                self.push_step(&id, Kind::Error, "", "Tur hatayla durdu", "", Raw::None, now);
+                let limited = text(payload, "error") == Some("rate_limit");
+                let label = if limited { "Plan limitine takıldı" } else { "Tur hatayla durdu" };
+                self.push_step(&id, Kind::Error, "", label, "", Raw::None, now);
                 self.finish_step(&id, "", None, StepState::Failed, Vec::new());
                 if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
                     session.subagents = 0;
                 }
                 self.end_turn(&id, now);
-                update = Some((Status::Error, "Tur hatayla durdu".into()));
+                update = Some((Status::Error, label.into()));
             }
             "SubagentStart" | "SubagentStop" => {
                 let start = event == "SubagentStart";
@@ -824,6 +907,9 @@ impl State {
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
             session.last_seen = now;
             session.remote = remote;
+            if matches!(event, "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit" | "Stop" | "StopFailure") && !subagent {
+                session.missed = false;
+            }
             if let Some(name) = name {
                 session.project = name;
             }
@@ -844,16 +930,37 @@ impl State {
         pending
     }
 
-    /// Yeni adım: öncekinin işi bitmiştir (araçlar sırayla çalışır).
+    /// Yeni adım (araç dışı): sürmekte olan adımlar bitmiş sayılır.
     #[allow(clippy::too_many_arguments)]
     fn push_step(&mut self, id: &str, kind: Kind, target: &str, label: &str, tool: &str, raw: Raw, now: u64) {
+        self.push_step_as(id, kind, target, label, tool, raw, now, None);
+    }
+
+    /// Yeni adım. `call`: araç çağrısı `(tool_use_id, agent_id)`; o zaman yalnız **aynı ajanın** sürmekte
+    /// olan adımları bitmiş sayılır (paralel alt ajanlar birbirinin adımını kapatmaz). Böyle erken kapanan
+    /// adım, kendi PostToolUse'u gelince kimlikle bulunup düzeltilir (çıktı, başarısızlık).
+    #[allow(clippy::too_many_arguments)]
+    fn push_step_as(&mut self, id: &str, kind: Kind, target: &str, label: &str, tool: &str, raw: Raw, now: u64, call: Option<(&str, &str)>) {
         self.counter += 1;
         let step_id = self.counter;
         let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
-        for step in session.steps.iter_mut().filter(|s| s.state == StepState::Now) {
+        let (use_id, agent) = call.unwrap_or(("", ""));
+        for step in session.steps.iter_mut().filter(|s| s.state == StepState::Now && (call.is_none() || s.agent == agent)) {
             step.state = StepState::Done;
         }
-        session.steps.push(Step { id: step_id, kind, target: target.to_owned(), label: label.to_owned(), at: now, state: StepState::Now, sub: false, tool: tool.to_owned(), raw });
+        session.steps.push(Step {
+            id: step_id,
+            kind,
+            target: target.to_owned(),
+            label: label.to_owned(),
+            at: now,
+            state: StepState::Now,
+            sub: !agent.is_empty(),
+            tool: tool.to_owned(),
+            raw: Arc::new(raw),
+            use_id: use_id.to_owned(),
+            agent: agent.to_owned(),
+        });
         if session.steps.len() > MAX_STEPS {
             session.steps.remove(0);
         }
@@ -862,12 +969,22 @@ impl State {
     /// Sürmekte olan adımı kapatır (aynı araçsa ya da araç belirtilmemişse); komut çıktısını ekler.
     /// Başarıyla biten düzenleme turun değişen dosya sayısına eklenir.
     fn finish_step(&mut self, id: &str, tool: &str, output: Option<String>, state: StepState, stats: Vec<FileStat>) {
+        self.finish_step_as(id, tool, "", output, state, stats);
+    }
+
+    /// `use_id` doluysa önce o kimlikli adım (erken "bitti" sayılmış olsa da); yoksa bugünkü yedek: aynı
+    /// araçlı son sürmekte olan adım.
+    fn finish_step_as(&mut self, id: &str, tool: &str, use_id: &str, output: Option<String>, state: StepState, stats: Vec<FileStat>) {
         let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
-        let Some(step) = session.steps.iter_mut().rev().find(|s| s.state == StepState::Now && (tool.is_empty() || s.tool == tool)) else {
+        let by_id = (!use_id.is_empty()).then(|| session.steps.iter().rposition(|s| s.use_id == use_id)).flatten();
+        let index = by_id.or_else(|| session.steps.iter().rposition(|s| s.state == StepState::Now && (tool.is_empty() || s.tool == tool)));
+        let Some(step) = index.and_then(|i| session.steps.get_mut(i)) else {
             return;
         };
         step.state = state;
-        if let (Raw::Bash { output: slot, .. }, Some(text)) = (&mut step.raw, output) {
+        if let (Some(text), true) = (output, matches!(*step.raw, Raw::Bash { .. }))
+            && let Raw::Bash { output: slot, .. } = Arc::make_mut(&mut step.raw)
+        {
             *slot = Some(text);
         }
         if state == StepState::Done {
@@ -929,7 +1046,7 @@ impl State {
 
     /// Ayrıntı ekranı için bir adımın ham verisi.
     pub fn step_raw(&self, session_id: &str, step_id: u64) -> Option<Raw> {
-        self.session(session_id)?.steps.iter().find(|s| s.id == step_id).map(|s| s.raw.clone())
+        self.session(session_id)?.steps.iter().find(|s| s.id == step_id).map(|s| (*s.raw).clone())
     }
 
     /// Onay isteğinin tam farkı için ham veri (yalnız dosya değiştiren isteklerde).
@@ -975,17 +1092,101 @@ impl State {
         if session.notes.len() == before { Err("Bu not zaten iletildi.".into()) } else { Ok(()) }
     }
 
-    /// Tur sonunda arka planda görev bekleyen köprü (yalnız Claude Code, adadan onay modu). Oturumun
+    /// Tur sonunda arka planda görev bekleyen köprü (yalnız AI aracı, adadan onay modu). Oturumun
     /// önceki bekleyicisi kalkar (göndereni düşer, eski köprü boş yanıtla çıkar).
-    fn await_task(&mut self, id: &str, provider: Provider, mode: Mode, event: &str, now: u64) -> Option<Pending> {
-        if provider != Provider::Claude || mode != Mode::Interactive || event != "Stop" || self.session(id).is_none() {
+    /// Arka planda bekleyen köprü: tur sonunda görev (`Stop`) ya da L1'de limite takılan turda devam kararı
+    /// (`StopFailure` + `zodyvel_limit`; yenilenme anı Zodyvel'in hesap dosyasından `zodyvel_resets_at`).
+    fn await_task(&mut self, id: &str, provider: Provider, mode: Mode, event: &str, payload: &Value, now: u64) -> Option<Pending> {
+        let limit = payload.get("zodyvel_limit").and_then(Value::as_bool) == Some(true);
+        let expected = if limit { "StopFailure" } else { "Stop" };
+        if provider != Provider::Claude || mode != Mode::Interactive || event != expected || self.session(id).is_none() {
             return None;
         }
         let (sender, receiver) = sync_channel(1);
-        let waiter = self.next_id("task", now);
+        let waiter = self.next_id(if limit { "limit" } else { "task" }, now);
         self.waiters.retain(|w| w.session_id != id);
-        self.waiters.push(Waiter { session_id: id.to_owned(), id: waiter.clone(), sender });
-        Some(Pending { id: waiter, receiver, timeout_secs: zodyvel_hook::AWAIT_TIMEOUT_SECS })
+        self.waiters.push(Waiter { session_id: id.to_owned(), id: waiter.clone(), sender, limit });
+        if !limit {
+            return Some(Pending { id: waiter, receiver, timeout_secs: zodyvel_hook::AWAIT_TIMEOUT_SECS });
+        }
+        let resets_at = payload.get("zodyvel_resets_at").and_then(Value::as_u64).filter(|&r| r > now);
+        let no_auto = self.resumes.iter().any(|r| r.session_id == id && now.saturating_sub(r.at) < AUTO_RESUME_RELAPSE_MS);
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
+            session.limit = Some(LimitHold { resets_at, ready: false, no_auto });
+        }
+        Some(Pending { id: waiter, receiver, timeout_secs: zodyvel_hook::LIMIT_TIMEOUT_SECS })
+    }
+
+    /// L1: oturumun limit bekleyişinin yenilenme anı (zamanlayıcı bunu bekler).
+    pub fn limit_reset(&self, session_id: &str) -> Option<u64> {
+        self.session(session_id)?.limit.as_ref()?.resets_at
+    }
+
+    /// L1: yenilenme anı geldi. `auto`: Otomatik kip. Sınırlar içindeyse devam eder, değilse kullanıcıya sorar.
+    /// Bekleyiş değiştiyse (yeni tur, başka yenilenme anı, köprü gitti) bir şey yapmaz. Değişiklik olduysa `true`.
+    pub fn limit_due(&mut self, session_id: &str, resets_at: u64, auto: bool, now: u64) -> bool {
+        let Some(hold) = self.session(session_id).and_then(|s| s.limit.clone()) else { return false };
+        if hold.resets_at != Some(resets_at) || hold.ready {
+            return false;
+        }
+        if !self.waiters.iter().any(|w| w.session_id == session_id && w.limit) {
+            self.clear_limit(session_id);
+            return true;
+        }
+        self.resumes.retain(|r| now.saturating_sub(r.at) < DAY_MS);
+        let used_today = self.resumes.iter().filter(|r| r.session_id == session_id).count();
+        let same = self.resumes.iter().any(|r| r.session_id == session_id && r.resets_at == resets_at);
+        if auto && !hold.no_auto && !same && used_today < AUTO_RESUME_PER_DAY && self.limit_resume(session_id, now).is_ok() {
+            self.resumes.push(Resume { session_id: session_id.to_owned(), resets_at, at: now });
+            return true;
+        }
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
+            if let Some(hold) = session.limit.as_mut() {
+                hold.ready = true;
+            }
+            session.status = Status::WaitingInput;
+            session.status_since = now;
+            session.step = "Limit yenilendi · devam edilsin mi?".into();
+        }
+        true
+    }
+
+    /// L1: limite takılan oturuma "devam" (kullanıcı ya da Otomatik kip). Köprü sabit devam metniyle AI aracını uyandırır.
+    pub fn limit_resume(&mut self, session_id: &str, now: u64) -> Result<(), String> {
+        let index = self
+            .waiters
+            .iter()
+            .position(|w| w.session_id == session_id && w.limit)
+            .ok_or("Bu oturum limit sonrası devam beklemiyor.")?;
+        let waiter = self.waiters.remove(index);
+        self.clear_limit(session_id);
+        if waiter.sender.try_send(Some(Decision::Note("devam".into()))).is_err() {
+            return Err("Devam iletilemedi; oturum kapanmış olabilir.".into());
+        }
+        self.push_step(session_id, Kind::Prompt, "", "Limit yenilendi · devam", "", Raw::None, now);
+        self.start_turn(session_id, now);
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
+            session.status = Status::Running;
+            session.status_since = now;
+            session.step = "Kaldığı yerden devam ediyor".into();
+            session.last_seen = now;
+        }
+        Ok(())
+    }
+
+    /// L1: kullanıcı bekleyişi bıraktı: köprü kararsız çıkar, oturum araçta kendi hâlinde kalır.
+    pub fn limit_dismiss(&mut self, session_id: &str) {
+        for waiter in self.waiters.iter().filter(|w| w.session_id == session_id && w.limit) {
+            let _ = waiter.sender.try_send(None);
+        }
+        self.waiters.retain(|w| !(w.session_id == session_id && w.limit));
+        self.clear_limit(session_id);
+    }
+
+    fn clear_limit(&mut self, session_id: &str) {
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
+            session.limit = None;
+        }
     }
 
     /// Görev metni ve oturumun görev alabilir olduğu denetlenir.
@@ -1047,13 +1248,13 @@ impl State {
         Ok(text)
     }
 
-    /// Boştaki oturuma adadan görev: bekleyen köprü görevi alıp Claude'u uyandırır, yeni tur başlar.
+    /// Boştaki oturuma adadan görev: bekleyen köprü görevi alıp AI aracını uyandırır, yeni tur başlar.
     pub fn send_task(&mut self, session_id: &str, text: &str, now: u64) -> Result<(), String> {
         let text = self.task_text(session_id, text)?;
         let index = self
             .waiters
             .iter()
-            .position(|w| w.session_id == session_id)
+            .position(|w| w.session_id == session_id && !w.limit)
             .ok_or("Bu oturum adadan görev almıyor (Ayarlar → Bağlantılar → Claude → Güncelle).")?;
         let waiter = self.waiters.remove(index);
         if waiter.sender.try_send(Some(Decision::Note(text.clone()))).is_err() {
@@ -1078,6 +1279,7 @@ impl State {
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
             session.turn_started_at = Some(now);
             session.turn_ended_at = None;
+            session.limit = None;
             session.changed.clear();
             session.turn_files = 0;
         }
@@ -1107,6 +1309,11 @@ impl State {
             }
         }
         self.approvals.retain(|a| a.view.session_id != session_id);
+    }
+
+    /// Adadan cevaplanamayan (süresi dolmuş ya da yalnız bilgi) istekler; oturum ilerleyince geçersizdir.
+    fn drop_answered(&mut self, session_id: &str) {
+        self.approvals.retain(|a| a.view.session_id != session_id || a.view.actionable);
     }
 
     /// Oturum yeni bir araç adımına geçti: plan araçta karara bağlandı, plan kartı kalkar.
@@ -1241,6 +1448,9 @@ impl State {
     /// Adadaki süre doldu veya köprü bağlantısı koptu: istek araçtaki normal akışa döner.
     /// Süre dolmadan kopmuşsa (araç beklemeyi bıraktı) kart bunu ayrıca söyler.
     pub fn expire(&mut self, approval_id: &str, now: u64) {
+        if let Some(session_id) = self.waiters.iter().find(|w| w.id == approval_id && w.limit).map(|w| w.session_id.clone()) {
+            self.clear_limit(&session_id);
+        }
         self.waiters.retain(|w| w.id != approval_id);
         if let Some(approval) = self.approvals.iter_mut().find(|a| a.view.id == approval_id) {
             approval.sender = None;
@@ -1249,6 +1459,10 @@ impl State {
             approval.view.closed_early = approval.view.expires_at.is_some_and(|end| now + 3_000 < end);
             approval.view.expires_at = None;
             approval.view.action = format!("{} · araçta bekliyor", approval.view.action);
+            let session_id = approval.view.session_id.clone();
+            if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
+                session.missed = true;
+            }
         }
     }
 
@@ -1334,15 +1548,19 @@ impl State {
         });
     }
 
-    fn prune(&mut self, now: u64) {
-        // Görev bekleyen köprüsü olan oturum açıktır; köprü kopunca bekleyici zaten kalkar.
-        let waiting = |s: &Session| self.waiters.iter().any(|w| w.session_id == s.id);
-        let stale: Vec<String> = self
-            .sessions
-            .iter()
-            .filter(|s| now.saturating_sub(s.last_seen) > SESSION_TTL_MS && !waiting(s))
-            .map(|s| s.id.clone())
-            .collect();
+    /// Oturum bu an listeden düşürülebilir mi? Onay/soru bekleyen ya da köprüsü açık oturum asla düşmez.
+    fn is_stale(&self, s: &Session, now: u64) -> bool {
+        let protected = matches!(s.status, Status::WaitingApproval)
+            || self.waiters.iter().any(|w| w.session_id == s.id)
+            || self.approvals.iter().any(|a| a.view.session_id == s.id);
+        let ttl = if matches!(s.status, Status::Running) { SESSION_TTL_MS } else { SESSION_IDLE_TTL_MS };
+        !protected && now.saturating_sub(s.last_seen) > ttl
+    }
+
+    /// Süresi geçmiş oturumları atar; atılan varsa true. Olay gelmese de periyodik çağrılır.
+    pub fn prune(&mut self, now: u64) -> bool {
+        let before = self.sessions.len();
+        let stale: Vec<String> = self.sessions.iter().filter(|s| self.is_stale(s, now)).map(|s| s.id.clone()).collect();
         for id in &stale {
             self.cancel_for(id);
         }
@@ -1353,6 +1571,7 @@ impl State {
                 self.cancel_for(&dropped.id);
             }
         }
+        self.sessions.len() != before
     }
 }
 
@@ -1370,19 +1589,19 @@ mod tests {
     #[test]
     fn same_folder_sessions_get_numbered_names() {
         let mut s = State::default();
-        let start = |id: &str| json!({ "hook_event_name": "SessionStart", "session_id": id, "cwd": "C:\\work\\Psrc" });
+        let start = |id: &str| json!({ "hook_event_name": "SessionStart", "session_id": id, "cwd": "C:\\work\\Demo" });
         s.ingest(Provider::Claude, Mode::Observe, &start("a"), 1);
         s.ingest(Provider::Claude, Mode::Observe, &start("b"), 2);
         s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "SessionStart", "session_id": "c", "cwd": "C:\\work\\api" }), 3);
-        s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "UserPromptSubmit", "session_id": "a", "cwd": "C:\\work\\Psrc" }), 4);
+        s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "UserPromptSubmit", "session_id": "a", "cwd": "C:\\work\\Demo" }), 4);
         let names = |s: &State| {
             let mut v: Vec<(String, String)> = s.snapshot().agents.into_iter().map(|a| (a.id, a.project)).collect();
             v.sort();
             v
         };
-        assert_eq!(names(&s), [("claude:a".into(), "Psrc".into()), ("claude:b".into(), "Psrc 2".into()), ("claude:c".into(), "api".into())]);
+        assert_eq!(names(&s), [("claude:a".into(), "Demo".into()), ("claude:b".into(), "Demo 2".into()), ("claude:c".into(), "api".into())]);
         s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "SessionEnd", "session_id": "a" }), 5);
-        assert_eq!(names(&s), [("claude:b".into(), "Psrc".into()), ("claude:c".into(), "api".into())]);
+        assert_eq!(names(&s), [("claude:b".into(), "Demo".into()), ("claude:c".into(), "api".into())]);
     }
 
     #[test]
@@ -1443,7 +1662,7 @@ mod tests {
     fn desktop_title_names_the_session() {
         let mut s = State::default();
         let titled = |id: &str, title: Option<&str>| {
-            let mut e = json!({ "hook_event_name": "UserPromptSubmit", "session_id": id, "cwd": "C:\\work\\Psrc" });
+            let mut e = json!({ "hook_event_name": "UserPromptSubmit", "session_id": id, "cwd": "C:\\work\\Demo" });
             if let Some(title) = title {
                 e.as_object_mut().unwrap().insert("zodyvel_name".into(), json!(title));
             }
@@ -1462,22 +1681,22 @@ mod tests {
         assert_eq!(names, ["Dalga A devamı", "Oturum adı ve yanlış durum"]);
         // Ad gelmezse klasör adı.
         s.ingest(Provider::Claude, Mode::Observe, &titled("c", None), 5);
-        assert!(s.snapshot().agents.iter().any(|a| a.id == "claude:c" && a.project == "Psrc"));
+        assert!(s.snapshot().agents.iter().any(|a| a.id == "claude:c" && a.project == "Demo"));
     }
 
     #[test]
     fn category_and_late_title() {
         let mut s = State::default();
-        let mut e = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "a", "cwd": "C:\\work\\Ödev" });
+        let mut e = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "a", "cwd": "C:\\work\\İlker" });
         s.ingest(Provider::Claude, Mode::Observe, &e, 1);
         let a = &s.snapshot().agents[0];
-        assert_eq!((a.project.as_str(), a.category.as_str()), ("Ödev", "Ödev"));
+        assert_eq!((a.project.as_str(), a.category.as_str()), ("İlker", "İlker"));
         // Başlık tur bittikten sonra okunur (Faz 7.1): ad değişir, kategori klasör kalır.
         assert!(s.rename("claude:a", "Naber"));
         assert!(!s.rename("claude:a", "Naber"));
         assert!(!s.rename("claude:yok", "Naber"));
         let a = &s.snapshot().agents[0];
-        assert_eq!((a.project.as_str(), a.category.as_str()), ("Naber", "Ödev"));
+        assert_eq!((a.project.as_str(), a.category.as_str()), ("Naber", "İlker"));
         // Manifest adı varsa kategori odur.
         e.as_object_mut().unwrap().insert("zodyvel_name".into(), json!("Naber"));
         e.as_object_mut().unwrap().insert("zodyvel_category".into(), json!("Zodyvel"));
@@ -1546,6 +1765,25 @@ mod tests {
     }
 
     #[test]
+    fn idle_session_expires_but_waiting_one_stays() {
+        let mut s = State::default();
+        s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "SessionStart", "session_id": "old", "cwd": "C:/a" }), 1_000);
+        s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "Stop", "session_id": "old", "cwd": "C:/a" }), 2_000);
+        s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "SessionStart", "session_id": "run", "cwd": "C:/b" }), 1_000);
+        s.ingest(Provider::Claude, Mode::Observe, &json!({ "hook_event_name": "UserPromptSubmit", "session_id": "run", "cwd": "C:/b" }), 1_500);
+        let soon = 2_000 + SESSION_IDLE_TTL_MS - 1;
+        assert!(!s.prune(soon));
+        assert_eq!(s.sessions.len(), 2);
+        let later = 2_000 + SESSION_IDLE_TTL_MS + 1;
+        assert!(s.prune(later));
+        // Biten düştü; çalışıyor görünen 3 saate kadar kalır.
+        assert!(s.sessions.iter().all(|x| x.id != "claude:old"));
+        assert_eq!(s.sessions.len(), 1);
+        assert!(s.prune(1_500 + SESSION_TTL_MS + 1));
+        assert!(s.sessions.is_empty());
+    }
+
+    #[test]
     fn expired_request_turns_into_info_card_without_approving() {
         let mut s = State::default();
         let req = event("PermissionRequest", json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }));
@@ -1557,6 +1795,21 @@ mod tests {
         assert!(view.expires_at.is_none());
         assert!(s.decide(&pending.id, Decision::Allow).is_err());
         assert!(pending.receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn expired_request_marks_session_until_it_moves_on() {
+        let mut s = State::default();
+        s.ingest(Provider::Claude, Mode::Interactive, &event("UserPromptSubmit", json!({})), 1);
+        let req = event("PermissionRequest", json!({ "tool_name": "Bash", "tool_input": { "command": "rm x" } }));
+        let pending = s.ingest(Provider::Claude, Mode::Interactive, &req, 2).unwrap();
+        s.expire(&pending.id, 200_000);
+        assert!(s.snapshot().agents[0].missed);
+        assert_eq!(s.snapshot().approvals.len(), 1, "bilgi kartı kalır");
+        // Terminalde reddedildi: PostToolUse gelmez, ajan başka araca geçer; kart ve işaret kalkar.
+        s.ingest(Provider::Claude, Mode::Interactive, &event("PreToolUse", json!({ "tool_name": "Read", "tool_input": { "file_path": "a" } })), 3);
+        assert!(s.snapshot().approvals.is_empty());
+        assert!(!s.snapshot().agents[0].missed);
     }
 
     #[test]
@@ -1636,6 +1889,26 @@ mod tests {
         let steps = &s.snapshot().agents[0].steps;
         assert_eq!(steps.len(), MAX_STEPS);
         assert_eq!(steps.iter().filter(|st| st.state == StepState::Now).count(), 1);
+    }
+
+    #[test]
+    fn summary_keeps_latest_steps_and_reply_head() {
+        let mut s = State::default();
+        for i in 0..(MAX_STEPS as u64) {
+            s.ingest(Provider::Claude, Mode::Observe, &event("PreToolUse", json!({ "tool_name": "Grep", "tool_input": {} })), i + 1);
+        }
+        let mut full = s.snapshot();
+        full.agents[0].last_reply = Some("ç".repeat(SUMMARY_REPLY + 50));
+        let last = full.agents[0].steps.last().map(|st| st.id);
+        let summary = full.clone().into_summary();
+        let agent = &summary.agents[0];
+        assert_eq!(agent.steps.len(), SUMMARY_STEPS);
+        assert_eq!(agent.steps.last().map(|st| st.id), last);
+        assert_eq!(agent.last_reply.as_deref().map(|r| r.chars().count()), Some(SUMMARY_REPLY));
+        // Tam görüntü değişmez; kısa cevap olduğu gibi kalır.
+        assert_eq!(full.agents[0].steps.len(), MAX_STEPS);
+        full.agents[0].last_reply = Some("kısa".into());
+        assert_eq!(full.into_summary().agents[0].last_reply.as_deref(), Some("kısa"));
     }
 
     fn ask() -> Value {
@@ -1784,6 +2057,42 @@ mod tests {
         // Codex soruyu kendi penceresinde cevaplatınca kart kalkar.
         s.ingest(Provider::Codex, Mode::Interactive, &event("PostToolUse", json!({ "tool_name": CODEX_ASK_TOOL, "tool_input": {} })), 2);
         assert!(s.snapshot().approvals.is_empty());
+    }
+
+    #[test]
+    fn parallel_tool_calls_match_by_tool_use_id() {
+        let mut s = State::default();
+        let bash = |id: &str, extra: Value| {
+            let mut v = json!({ "tool_name": "Bash", "tool_use_id": id, "tool_input": { "command": format!("echo {id}") } });
+            if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+                o.extend(e.clone());
+            }
+            v
+        };
+        s.ingest(Provider::Claude, Mode::Observe, &event("UserPromptSubmit", json!({})), 1_000);
+        s.ingest(Provider::Claude, Mode::Observe, &event("PreToolUse", bash("t1", json!({}))), 2_000);
+        s.ingest(Provider::Claude, Mode::Observe, &event("PreToolUse", bash("t2", json!({}))), 2_001);
+        s.ingest(Provider::Claude, Mode::Observe, &event("PostToolUse", bash("t1", json!({ "tool_output": "o1" }))), 2_500);
+        s.ingest(Provider::Claude, Mode::Observe, &event("PostToolUseFailure", bash("t2", json!({}))), 2_600);
+        let steps = &s.sessions[0].steps;
+        let find = |id: &str| steps.iter().find(|st| st.use_id == id).unwrap();
+        assert_eq!(find("t1").state, StepState::Done);
+        assert_eq!(*find("t1").raw, Raw::Bash { command: "echo t1".into(), output: Some("o1".into()) });
+        assert_eq!(find("t2").state, StepState::Failed);
+        assert_eq!(*find("t2").raw, Raw::Bash { command: "echo t2".into(), output: None });
+    }
+
+    #[test]
+    fn subagent_step_does_not_close_main_step() {
+        let mut s = State::default();
+        s.ingest(Provider::Claude, Mode::Observe, &event("UserPromptSubmit", json!({})), 1_000);
+        let main = json!({ "tool_name": "Bash", "tool_use_id": "m1", "tool_input": { "command": "cargo test" } });
+        let sub = json!({ "agent_id": "x", "tool_name": "Read", "tool_use_id": "s1", "tool_input": { "file_path": "C:/a.rs" } });
+        s.ingest(Provider::Claude, Mode::Observe, &event("PreToolUse", main), 2_000);
+        s.ingest(Provider::Claude, Mode::Observe, &event("PreToolUse", sub), 2_100);
+        let steps = &s.sessions[0].steps;
+        assert!(steps.iter().filter(|st| st.use_id == "m1" || st.use_id == "s1").all(|st| st.state == StepState::Now));
+        assert!(steps.iter().find(|st| st.use_id == "s1").unwrap().sub);
     }
 
     #[test]
@@ -2095,6 +2404,95 @@ mod tests {
         let snap = s.snapshot();
         assert!(snap.agents.is_empty() && snap.approvals.is_empty());
         assert!(s.decide(&approval.id, Decision::Allow).is_err());
+    }
+
+    fn limit_event(resets_at: Option<u64>) -> Value {
+        let mut e = event("StopFailure", json!({ "error": "rate_limit", "zodyvel_await": true, "zodyvel_limit": true }));
+        if let Some(at) = resets_at {
+            e["zodyvel_resets_at"] = json!(at);
+        }
+        e
+    }
+
+    /// Limite takılmış tur: oturum + bekleyen köprü.
+    fn limited(s: &mut State, now: u64, resets_at: Option<u64>) -> Pending {
+        s.ingest(Provider::Claude, Mode::Interactive, &event("UserPromptSubmit", json!({})), now);
+        s.ingest(Provider::Claude, Mode::Interactive, &event("StopFailure", json!({ "error": "rate_limit" })), now + 1);
+        s.ingest(Provider::Claude, Mode::Interactive, &limit_event(resets_at), now + 2).unwrap()
+    }
+
+    #[test]
+    fn limit_hold_asks_then_resumes_on_user_choice() {
+        let mut s = State::default();
+        // Gözlem kipinde ya da Stop olayında limit bekleyicisi kurulmaz.
+        s.ingest(Provider::Claude, Mode::Interactive, &event("UserPromptSubmit", json!({})), 1);
+        assert!(s.ingest(Provider::Claude, Mode::Observe, &limit_event(Some(9_000)), 2).is_none());
+        let pending = limited(&mut s, 10, Some(5_000));
+        assert_eq!(pending.timeout_secs, zodyvel_hook::LIMIT_TIMEOUT_SECS);
+        let agent = s.snapshot().agents[0].clone();
+        assert_eq!((agent.step.as_str(), agent.can_task), ("Plan limitine takıldı", false), "limit bekleyicisi görev almaz");
+        assert_eq!(agent.limit, Some(LimitHold { resets_at: Some(5_000), ready: false, no_auto: false }));
+        assert!(s.send_task("claude:s1", "başka iş", 20).is_err());
+        // Yanlış an ya da erken: bir şey olmaz. Sor kipinde zamanı gelince kullanıcıya sorulur.
+        assert!(!s.limit_due("claude:s1", 4_000, false, 5_100));
+        assert!(s.limit_due("claude:s1", 5_000, false, 5_100));
+        let agent = s.snapshot().agents[0].clone();
+        assert_eq!((agent.status, agent.limit.as_ref().map(|l| l.ready)), (Status::WaitingInput, Some(true)));
+        assert!(pending.receiver.try_recv().is_err(), "karar henüz verilmedi");
+        s.limit_resume("claude:s1", 6_000).unwrap();
+        assert!(matches!(pending.receiver.try_recv(), Ok(Some(Decision::Note(_)))));
+        let agent = s.snapshot().agents[0].clone();
+        assert_eq!((agent.status, agent.limit.is_none(), agent.turn_started_at), (Status::Running, true, Some(6_000)));
+        assert!(s.limit_resume("claude:s1", 6_001).is_err(), "bekleyici bir kez kullanılır");
+    }
+
+    #[test]
+    fn auto_resume_is_guarded() {
+        const MIN: u64 = 60_000;
+        let mut s = State::default();
+        // 1. kez: kendiliğinden devam.
+        let p = limited(&mut s, 0, Some(60 * MIN));
+        assert!(s.limit_due("claude:s1", 60 * MIN, true, 62 * MIN));
+        assert!(matches!(p.receiver.try_recv(), Ok(Some(Decision::Note(_)))));
+        // Devamdan 10 dk içinde yine takıldı: bu bekleyiş sorulur.
+        let p = limited(&mut s, 65 * MIN, Some(300 * MIN));
+        assert!(s.limit_due("claude:s1", 300 * MIN, true, 302 * MIN));
+        assert!(p.receiver.try_recv().is_err());
+        assert_eq!(s.snapshot().agents[0].limit.as_ref().map(|l| l.ready), Some(true));
+        s.limit_dismiss("claude:s1");
+        assert!(matches!(p.receiver.try_recv(), Ok(None)), "bırakılınca köprü kararsız çıkar");
+        assert!(s.snapshot().agents[0].limit.is_none());
+        // Aynı yenilenme anı ikinci kez kendiliğinden kullanılmaz.
+        let p = limited(&mut s, 400 * MIN, Some(60 * MIN + 1));
+        let _ = p;
+        s.sessions[0].limit = Some(LimitHold { resets_at: Some(60 * MIN), ready: false, no_auto: false });
+        assert!(s.limit_due("claude:s1", 60 * MIN, true, 401 * MIN));
+        assert_eq!(s.snapshot().agents[0].limit.as_ref().map(|l| l.ready), Some(true));
+        // Günde en çok 3 kez.
+        for i in 0..3u64 {
+            let at = 500 * MIN + i * 100 * MIN;
+            let p = limited(&mut s, at - 50 * MIN, Some(at));
+            let resumed = s.limit_due("claude:s1", at, true, at + 2 * MIN);
+            assert!(resumed);
+            let got = matches!(p.receiver.try_recv(), Ok(Some(Decision::Note(_))));
+            assert_eq!(got, i < 2, "gün içinde 3. kendiliğinden devam ({i})");
+        }
+    }
+
+    #[test]
+    fn limit_hold_clears_on_new_prompt_and_bridge_loss() {
+        let mut s = State::default();
+        let p = limited(&mut s, 0, None);
+        assert_eq!(s.snapshot().agents[0].limit.as_ref().map(|l| l.resets_at), Some(None));
+        // Araçta yeni istek: bekleyiş kapanır, köprü kararsız çıkar.
+        s.ingest(Provider::Claude, Mode::Interactive, &event("UserPromptSubmit", json!({})), 10);
+        assert!(s.snapshot().agents[0].limit.is_none());
+        assert!(p.receiver.try_recv().is_err_and(|e| e == std::sync::mpsc::TryRecvError::Disconnected));
+        // Köprü koptu (süre doldu / araç kapandı).
+        let p = limited(&mut s, 20, Some(1_000));
+        s.expire(&p.id, 30);
+        assert!(s.snapshot().agents[0].limit.is_none());
+        assert!(!s.limit_due("claude:s1", 1_000, true, 2_000));
     }
 
     fn await_event() -> Value {

@@ -1,15 +1,24 @@
 <script lang="ts">
-  // Görünüm: tema (vurgu rengi), ada zemini, düzen (Zody / Saat), hareketleri azalt, sekme çubuğundaki
-  // uygulama kısayolları. Seçim hemen adaya da uygulanır.
+  // Görünüm (K1, design/tema-kokpit.html): üstte üç tema kartı (tema = düzen: Zody, Saat, Kokpit), seçili temanın
+  // altında renk tonu (vurgu + ada rengi), sonra animasyon ve sekme çubuğundaki uygulama kısayolları. Seçim hemen
+  // adaya da uygulanır. Veri alanları aynı: appearance.layout, appearance.theme, appearance.surface.
   import { data } from '../../lib/store.svelte';
   import { addApp, appHue, appIcon, appLetter, isWebApp, moveApp, pickApp, removeApp } from '../../lib/apps.svelte';
   import { MAX_APPS } from '../../lib/types';
-  import { SURFACES, THEMES, surfaceById } from '../../lib/theme';
+  import { LAYOUTS, SURFACES, THEMES, layoutById, surfaceById, themeById, themeOf } from '../../lib/theme';
   import Icon from '../Icon.svelte';
   import { update } from '../state.svelte';
+  import { motionLevel, osReducedMotion, setMotion } from '../../lib/motion';
+  import type { MotionLevel } from '../../lib/types';
+
+  const MOTIONS: [MotionLevel, string][] = [['full', 'Tam'], ['less', 'Az'], ['off', 'Kapalı']];
+  const osReduce = osReducedMotion();
+  const motion = $derived(motionLevel(data.settings.island));
 
   const current = $derived(data.settings.appearance);
   const island = $derived(surfaceById(current.surface).island);
+  const accent = $derived(themeById(current.theme));
+  const layout = $derived(layoutById(current.layout));
   const apps = $derived(data.settings.apps ?? []);
 
   // Site ya da elle yol ekleme. Uygulama seçici adadaki "+" ile aynı.
@@ -30,59 +39,94 @@
 
 <header class="page-head">
   <h1>Görünüm</h1>
-  <p>Tema adayı, Zody'nin rengini ve bu pencereyi birlikte boyar. Durum renkleri (onay turuncu, bitti yeşil, hata kırmızı) her temada aynı kalır.</p>
+  <p>Tema adanın düzenini (ana ekran, sayfalar), renk tonu rengini değiştirir. Durum renkleri (onay turuncu, bitti yeşil, hata kırmızı) her renkte aynı kalır.</p>
 </header>
 
 <section class="group">
   <h3>Tema</h3>
-  <div class="themes" role="radiogroup" aria-label="Tema">
-    {#each THEMES as t (t.id)}
-      <button
-        class="theme"
-        class:on={current.theme === t.id}
-        role="radio"
-        aria-checked={current.theme === t.id}
-        style:--a={t.accent}
-        style:--a2={t.accent2}
-        style:--isl={island}
-        onclick={() => update(s => (s.appearance.theme = t.id))}
-      >
-        <span class="mini" aria-hidden="true">
-          <span class="shape">
-            <span class="icons"><i class="sel"></i><i></i><i></i><i></i></span>
-            <span class="card"><b class="dot"></b><em></em><u></u><s></s></span>
+  <div class="layouts" role="radiogroup" aria-label="Tema" style:--a={accent.accent} style:--a2={accent.accent2} style:--isl={island}>
+    {#each LAYOUTS as l (l.id)}
+      <button class="layout" class:on={layout.id === l.id} role="radio" aria-checked={layout.id === l.id} onclick={() => update(n => (n.appearance.layout = l.id))}>
+        <span class="pv {l.id}" aria-hidden="true">
+          <span class="isl">
+            {#if l.id === 'zody'}
+              <i class="eye"></i><i class="card"></i>
+            {:else if l.id === 'clock'}
+              <i class="big"></i><i class="c1"></i><i class="c2"></i>
+            {:else if l.id === 'tabs'}
+              <i class="t0"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="t4"></i><i class="t5"></i><i class="pa"></i><i class="pb"></i>
+            {:else}
+              <i class="tabs"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="det"></i>
+            {/if}
           </span>
         </span>
-        <span class="name"><b>{t.name}</b><small>{t.note}</small></span>
+        <span class="name"><b>{l.name}{#if l.fresh}<em class="new">YENİ</em>{/if}</b><small>{l.note}</small></span>
       </button>
     {/each}
+  </div>
+  {#if current.layout === 'cockpit'}
+    <div class="row">
+      <span class="tx"><b>Adın</b><small>Kokpit selamında: "İyi akşamlar, {current.name.trim() || 'adın'}". Boş bırakabilirsin.</small></span>
+      <input class="name-in" type="text" maxlength="24" placeholder="Ad" aria-label="Selamdaki adın" value={current.name} onchange={e => update(n => (n.appearance.name = e.currentTarget.value.trim()))} />
+    </div>
+    <label class="row">
+      <span class="tx"><b>Dünden kalanı hatırla</b><small>Boş Kokpit'te en son biten iş görünür. Yalnız oturumun adı, klasörü, son sözün başı ve zamanı bu bilgisayarda saklanır (7 gün, en çok 20 kayıt); komut ve dosya içeriği hiç. Kapatınca kayıt silinir.</small></span>
+      <input class="switch" type="checkbox" role="switch" checked={data.settings.features.recall} onchange={e => update(n => (n.features.recall = e.currentTarget.checked))} />
+    </label>
+  {/if}
+  {#if current.layout === 'tabs'}
+    <!-- Sekmeler'e özel: ilk sekmenin açılış ekranı. Diğer temaların kendi ana ekranı var (Zody'de karşılama zaten
+         mini sahne, Saat'te saat, Kokpit'te Kokpit); orada bu seçenek yok. -->
+    <div class="row">
+      <span class="tx"><b>Açılış ekranı</b><small>İlk sekmede ne açılsın · AI Yöneticisi: oturumlar ve ayrıntı · Karşılama Ekranı: müzik, takvim, hava, su gibi seçtiğin parçalar</small></span>
+      <span class="seg">
+        <button class:on={current.tabsHome !== 'welcome'} onclick={() => update(n => (n.appearance.tabsHome = 'ai'))}>AI Yöneticisi</button>
+        <button class:on={current.tabsHome === 'welcome'} onclick={() => update(n => (n.appearance.tabsHome = 'welcome'))}>Karşılama Ekranı</button>
+      </span>
+    </div>
+  {/if}
+  <div class="tone">
+    <div class="tone-h">{layout.name} için renk tonu</div>
+    <div class="row">
+      <span class="tx"><b>Vurgu</b><small>Anahtarlar, seçili sayfa, Zody'nin çerçevesi</small></span>
+      <span class="sws" role="radiogroup" aria-label="Vurgu rengi">
+        {#each THEMES as t (t.id)}
+          <button class:on={current.theme === t.id} role="radio" aria-checked={current.theme === t.id} aria-label={t.name} title="{t.name} · {t.note}" style:--c={t.accent} onclick={() => update(n => (n.appearance.theme = t.id))}></button>
+        {/each}
+      </span>
+      <span class="sw-name">{accent.name}</span>
+    </div>
+    <div class="row">
+      <span class="tx"><b>Ada rengi</b><small>Çentiğin ve kartların zemini</small></span>
+      <span class="seg">
+        {#each SURFACES as sf (sf.id)}
+          <button class:on={current.surface === sf.id} onclick={() => update(n => (n.appearance.surface = sf.id))}>{sf.name}</button>
+        {/each}
+      </span>
+    </div>
+    {#if themeOf(current.layout).glass}
+      <div class="row">
+        <span class="tx"><b>Ada zemini</b><small>Cam: açık panelin arkası buzlu görünür, arkada bir uygulama varken ton ona uyar · Düz: tek renk</small></span>
+        <span class="seg">
+          <button class:on={current.glass !== false} onclick={() => update(n => (n.appearance.glass = true))}>Cam</button>
+          <button class:on={current.glass === false} onclick={() => update(n => (n.appearance.glass = false))}>Düz</button>
+        </span>
+      </div>
+    {/if}
   </div>
 </section>
 
 <section class="group">
-  <h3>Ada</h3>
+  <h3>Hareket</h3>
   <div class="row">
-    <span class="ic"><Icon name="island" /></span>
-    <span class="tx"><b>Ada rengi</b><small>Çentiğin ve kartların zemini</small></span>
+    <span class="ic"><Icon name="motion" /></span>
+    <span class="tx"><b>Animasyon</b><small>Tam: yaylı açılış, kademeli belirme · Az: kısa geçişler · Kapalı: hareket yok, plak durur{osReduce && motion === 'full' ? ' · Windows animasyonları kapalı: Az uygulanıyor' : ''}</small></span>
     <span class="seg">
-      {#each SURFACES as s (s.id)}
-        <button class:on={current.surface === s.id} onclick={() => update(n => (n.appearance.surface = s.id))}>{s.name}</button>
+      {#each MOTIONS as [id, label] (id)}
+        <button class:on={motion === id} onclick={() => update(s => setMotion(s.island, id))}>{label}</button>
       {/each}
     </span>
   </div>
-  <div class="row">
-    <span class="ic"><Icon name="clock" /></span>
-    <span class="tx"><b>Düzen</b><small>Zody: üzerine gelince mini AI. Saat: büyük saat ve kartlar; sekmeler ikisinde aynı</small></span>
-    <span class="seg">
-      <button class:on={current.layout !== 'clock'} onclick={() => update(n => (n.appearance.layout = 'zody'))}>Zody</button>
-      <button class:on={current.layout === 'clock'} onclick={() => update(n => (n.appearance.layout = 'clock'))}>Saat</button>
-    </span>
-  </div>
-  <label class="row">
-    <span class="ic"><Icon name="motion" /></span>
-    <span class="tx"><b>Hareketleri azalt</b><small>Geçiş animasyonlarını ve dönen plağı kapatır</small></span>
-    <input class="switch" type="checkbox" role="switch" checked={data.settings.island.reduceMotion} onchange={e => update(s => (s.island.reduceMotion = e.currentTarget.checked))} />
-  </label>
 </section>
 
 <section class="group">
@@ -159,106 +203,15 @@
   .add input.short {
     flex: 0 0 150px;
   }
-  /* Mini ada önizlemesi: tüm kutucuklarda aynı kalıp (şerit altından sarkan ada). Her kutucuk kendi
-     renklerini (--a vurgu, --isl ada zemini) gösterir. */
-  .mini {
-    height: 84px;
-    border-radius: 9px;
-    /* Masaüstü zemini: tema renginden hafif tonlu, ada ondan ayrışsın. */
-    background: color-mix(in srgb, var(--a) 9%, #20232e);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
-    display: flex;
-    justify-content: center;
-    overflow: hidden;
-  }
-  .shape {
-    width: 74%;
-    align-self: flex-start;
-    border-radius: 0 0 13px 13px;
-    background: var(--isl);
-    padding: 7px 8px 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    box-shadow: 0 6px 14px rgb(0 0 0 / 0.35);
-  }
-  .icons {
-    display: flex;
-    justify-content: center;
-    gap: 3px;
-  }
-  .icons i {
-    width: 15px;
-    height: 11px;
-    border-radius: 4px;
-    background: rgb(255 255 255 / 0.1);
-  }
-  .icons i.sel {
-    background: color-mix(in srgb, var(--a) 28%, rgb(255 255 255 / 0.1));
-  }
-  .card {
-    position: relative;
-    border-radius: 7px;
-    background: #14161d;
-    padding: 8px 26px 8px 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .card em {
-    width: 62%;
-    height: 5px;
-    border-radius: 3px;
-    background: #eceef3;
-  }
-  .card u {
-    width: 86%;
-    height: 4px;
-    border-radius: 2px;
-    background: #6e7383;
-  }
-  .card s {
-    position: absolute;
-    right: 7px;
-    top: 50%;
-    width: 13px;
-    height: 13px;
-    margin-top: -6.5px;
-    border-radius: 50%;
-    background: var(--a);
-  }
-  /* Tema kutucuğunda Zody (vurgu + halka) kartın başında, çizgiler tema renginde. */
-  .theme .card {
-    padding-left: 30px;
-  }
-  .theme .card em {
-    background: var(--a);
-    width: 70%;
-  }
-  .theme .card .dot {
-    position: absolute;
-    left: 7px;
-    top: 50%;
-    width: 16px;
-    height: 16px;
-    margin-top: -8px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--a) 40%, #fff), var(--a) 65%);
-    box-shadow:
-      0 0 8px color-mix(in srgb, var(--a) 55%, transparent),
-      0 0 0 1.5px #14161d,
-      0 0 0 2.5px var(--a2);
-  }
-  .theme .card s {
-    background: var(--a2);
-  }
-  .themes {
+  /* Tema kartı: düzenin küçük resmi (masaüstünün üstünden sarkan ada). Renkler seçili renk tonundan (--a vurgu,
+     --isl ada zemini); durum renkleri sabit. Yalnız seçimde transform/renk geçişi, boşta hareket yok. */
+  .layouts {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 10px;
-    padding: 12px 16px 16px;
+    padding: 12px 16px 14px;
   }
-  .theme {
+  .layout {
     border-radius: 12px;
     border: 1px solid var(--line);
     background: var(--surface-2);
@@ -271,19 +224,205 @@
       border-color 140ms,
       transform 140ms var(--spring);
   }
-  .theme:hover {
+  .layout:hover {
     border-color: var(--line-strong);
     transform: translateY(-1px);
   }
-  .theme.on {
+  .layout.on {
     border-color: var(--a);
     box-shadow: inset 0 0 0 1px var(--a);
+  }
+  .pv {
+    height: 78px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--a) 9%, #1c1e27);
+    box-shadow: inset 0 0 0 1px var(--wa-5);
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .isl {
+    position: relative;
+    width: 82%;
+    height: 66px;
+    border-radius: 0 0 13px 13px;
+    background: var(--isl);
+    box-shadow: 0 6px 14px var(--ka-35);
+  }
+  .isl i {
+    position: absolute;
+    display: block;
+    border-radius: 4px;
+    background: var(--wa-10);
+  }
+  /* Zody: küçük hap ve altında mini AI kartı. */
+  .zody .eye {
+    left: 42%;
+    top: 5px;
+    width: 16%;
+    height: 9px;
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 1.5px var(--a);
+    background: transparent;
+  }
+  .zody .card {
+    left: 10%;
+    top: 20px;
+    width: 80%;
+    height: 36px;
+    border-radius: 7px;
+    background: #14161d;
+    border-left: 3px solid var(--a);
+  }
+  /* Sekmeler (T2): üstte tek sıra küçük kare simgeler (ilki vurgulu), altında iki panel. */
+  .pv.tabs .t0,
+  .pv.tabs .t1,
+  .pv.tabs .t2,
+  .pv.tabs .t3,
+  .pv.tabs .t4,
+  .pv.tabs .t5 {
+    top: 5px;
+    width: 7%;
+    height: 8px;
+    border-radius: 2.5px;
+  }
+  .pv.tabs .t0 {
+    left: 26%;
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--a);
+  }
+  .pv.tabs .t1 { left: 34.5%; }
+  .pv.tabs .t2 { left: 43%; }
+  .pv.tabs .t3 { left: 51.5%; }
+  .pv.tabs .t4 { left: 60%; }
+  .pv.tabs .t5 { left: 68.5%; }
+  .pv.tabs .pa,
+  .pv.tabs .pb {
+    top: 20px;
+    height: 36px;
+    border-radius: 6px;
+    background: #14161d;
+  }
+  .pv.tabs .pa {
+    left: 8%;
+    width: 48%;
+  }
+  .pv.tabs .pb {
+    left: 60%;
+    width: 32%;
+  }
+  /* Saat: solda büyük saat, sağda iki kart. */
+  .clock .big {
+    left: 8%;
+    top: 10px;
+    width: 38%;
+    height: 46px;
+    background: color-mix(in srgb, var(--a) 22%, #24262f);
+  }
+  .clock .c1,
+  .clock .c2 {
+    left: 52%;
+    width: 40%;
+    height: 20px;
+  }
+  .clock .c1 {
+    top: 10px;
+  }
+  .clock .c2 {
+    top: 36px;
+  }
+  /* Kokpit: üstte sayfa satırı, solda oturumlar (durum renkleriyle), sağda seçili oturum. */
+  .cockpit .tabs {
+    left: 6%;
+    top: 5px;
+    width: 88%;
+    height: 6px;
+    background: var(--wa-14);
+  }
+  .cockpit .s1,
+  .cockpit .s2,
+  .cockpit .s3 {
+    left: 6%;
+    width: 30%;
+    height: 10px;
+  }
+  .cockpit .s1 {
+    top: 17px;
+    background: color-mix(in srgb, var(--st-approval) 70%, transparent);
+  }
+  .cockpit .s2 {
+    top: 31px;
+    background: color-mix(in srgb, var(--a) 70%, transparent);
+  }
+  .cockpit .s3 {
+    top: 45px;
+  }
+  .cockpit .det {
+    left: 40%;
+    top: 17px;
+    width: 54%;
+    height: 38px;
+    background: #14161d;
   }
   .name b {
     display: block;
     font-size: var(--fs-12-5);
   }
   .name small {
+    color: var(--text-3);
+    font-size: var(--fs-11);
+  }
+  .new {
+    font-style: normal;
+    font-size: 9.5px;
+    font-weight: 650;
+    color: var(--on-accent);
+    background: var(--accent);
+    padding: 2px 5px;
+    border-radius: 5px;
+    margin-left: 6px;
+    vertical-align: 1px;
+  }
+  /* Renk tonu: seçili temanın altında; vurgu yuvarlakları ve ada rengi. */
+  .name-in {
+    width: 180px;
+    flex: none;
+  }
+  .tone {
+    margin: 0 16px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  .tone-h {
+    padding: 10px 16px 2px;
+    color: var(--text-3);
+    font-size: var(--fs-11);
+  }
+  .sws {
+    display: inline-flex;
+    gap: 8px;
+    flex: none;
+  }
+  .sws button {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: inset 0 0 0 1px var(--wa-15);
+    transition: transform 140ms var(--spring);
+  }
+  .sws button:hover {
+    transform: scale(1.08);
+  }
+  .sws button.on {
+    box-shadow:
+      0 0 0 2px var(--surface-2),
+      0 0 0 3.5px var(--text);
+  }
+  .sw-name {
+    width: 70px;
+    flex: none;
     color: var(--text-3);
     font-size: var(--fs-11);
   }

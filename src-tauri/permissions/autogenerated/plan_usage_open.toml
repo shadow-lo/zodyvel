@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-usage-open"
+description = "Enables the plan_usage_open command without any pre-configured scope."
+commands.allow = ["plan_usage_open"]
+
+[[permission]]
+identifier = "deny-plan-usage-open"
+description = "Denies the plan_usage_open command without any pre-configured scope."
+commands.deny = ["plan_usage_open"]

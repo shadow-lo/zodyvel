@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-launcher-release"
+description = "Enables the launcher_release command without any pre-configured scope."
+commands.allow = ["launcher_release"]
+
+[[permission]]
+identifier = "deny-launcher-release"
+description = "Denies the launcher_release command without any pre-configured scope."
+commands.deny = ["launcher_release"]

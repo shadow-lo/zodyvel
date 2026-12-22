@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-water-days"
+description = "Enables the water_days command without any pre-configured scope."
+commands.allow = ["water_days"]
+
+[[permission]]
+identifier = "deny-water-days"
+description = "Denies the water_days command without any pre-configured scope."
+commands.deny = ["water_days"]

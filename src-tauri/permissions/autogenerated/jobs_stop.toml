@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jobs-stop"
+description = "Enables the jobs_stop command without any pre-configured scope."
+commands.allow = ["jobs_stop"]
+
+[[permission]]
+identifier = "deny-jobs-stop"
+description = "Denies the jobs_stop command without any pre-configured scope."
+commands.deny = ["jobs_stop"]

@@ -29,8 +29,8 @@ export function reportText(info: ReportInfo, settings: Settings, webview: string
   ]);
   const config = section('Ayarlar', [
     `Görünüm: ${appearance.look === 'new' ? 'Yeni' : 'Klasik'} · tema ${appearance.theme} · zemin ${appearance.surface}`,
-    `Modüller: ${Object.entries(modules).map(([k, v]) => `${k} ${onOff(v)}`).join(', ')}`,
-    `Ada: açılış ${island.reveal}, üzerine gelince ${island.hover}, selam ${onOff(island.peek)}, hareketi azalt ${onOff(island.reduceMotion)}, ses ${onOff(island.sound)}, bildirim ${onOff(island.flash)}, ekran ${island.screen}, boyut %${island.size}`,
+    `Modüller: ${Object.entries(modules).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => `${k} ${onOff(v as boolean)}`).join(', ')}`,
+    `Ada: açılış ${island.reveal}, üzerine gelince ${island.hover}, selam ${onOff(island.peek)}, animasyon ${island.motion ?? (island.reduceMotion ? "off" : "full")}, ses ${onOff(island.sound)}, bildirim ${onOff(island.flash)}, ekran ${island.screen}, boyut %${island.size}`,
     `Özellikler: ${Object.entries(features).map(([k, v]) => `${k} ${typeof v === 'boolean' ? onOff(v) : v}`).join(', ')}`,
   ]);
   // Ayıklanan kayıt satır sonuyla biter (redact.rs); sondaki boş satır sayılmasın.

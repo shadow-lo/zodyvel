@@ -73,7 +73,7 @@
     background: var(--glass);
     box-shadow:
       inset 0 0 0 1px var(--line),
-      inset 0 1px 0 rgb(255 255 255 / 0.07);
+      inset 0 1px 0 var(--wa-7);
     padding: 4px 10px;
     border-radius: 9px;
     font-size: var(--fs-12);
@@ -86,8 +86,8 @@
     font-style: normal;
     font-size: var(--fs-9);
     font-weight: 800;
-    color: #04182e;
-    background: linear-gradient(180deg, #9cc4ff, var(--blue));
+    color: #000;
+    background: var(--text-2);
     border-radius: 3px;
     padding: 1px 3px;
   }
@@ -149,7 +149,7 @@
   .term {
     margin: 8px 10px 10px;
     border-radius: 10px;
-    background: rgb(0 0 0 / 0.5);
+    background: var(--ka-50);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .term div {

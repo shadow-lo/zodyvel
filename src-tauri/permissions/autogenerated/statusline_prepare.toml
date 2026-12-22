@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-statusline-prepare"
+description = "Enables the statusline_prepare command without any pre-configured scope."
+commands.allow = ["statusline_prepare"]
+
+[[permission]]
+identifier = "deny-statusline-prepare"
+description = "Denies the statusline_prepare command without any pre-configured scope."
+commands.deny = ["statusline_prepare"]

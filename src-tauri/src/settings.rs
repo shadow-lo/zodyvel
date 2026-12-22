@@ -29,11 +29,29 @@ pub struct Modules {
     pub phone: bool,
     /// Zody asistanı (Faz 12, Deneysel): varsayılan KAPALI; kapalıyken süreç ve bellek yok.
     pub brain: bool,
+    /// T1 "AI kullanmıyorum": açıkken AI modülleri (ajanlar, asistan, Zody sohbeti, kullanım) kapalı tutulur.
+    pub no_ai: bool,
+    /// T1: "AI kullanmıyorum" açılmadan önce açık olan AI modülleri (src/lib/modules.ts kimlikleri).
+    pub ai_restore: Vec<String>,
+    /// T1: Modüller sayfasındaki sıra (modül kimlikleri); Sekmeler teması sekme sırasını buradan alır.
+    pub order: Vec<String>,
 }
 
 impl Default for Modules {
     fn default() -> Self {
-        Self { agents: true, music: true, system: true, today: true, modes: true, agenda: true, phone: false, brain: false }
+        Self {
+            agents: true,
+            music: true,
+            system: true,
+            today: true,
+            modes: true,
+            agenda: true,
+            phone: false,
+            brain: false,
+            no_ai: false,
+            ai_restore: Vec::new(),
+            order: Vec::new(),
+        }
     }
 }
 
@@ -47,11 +65,51 @@ pub struct BrainPrefs {
     /// Dosya kopyalama/taşıma eylemlerinin çalışabildiği klasörler (Faz 13b). Boşsa dosya eylemleri hata verir.
     /// Yalnız Ayarlar sayfası yazar (`update_settings` Zody'ye kapalı).
     pub allowed_folders: Vec<String>,
+    /// Uzaktan Kontrol "Deneysel" anahtarı (Faz 14): kapalıyken modül hiç yüklenmez. Yalnız `remote::deneysel_ayarla` değiştirir; `update_settings` korur.
+    pub remote_experimental: bool,
+    /// "Uygulama açarken onay iste" kapalıysa (`true`) `app.open` onay kartı çıkarmadan çalışır. Varsayılan `false`: her açış kartlı.
+    /// Engelli uygulamalar (kabuk, terminal, kayıt defteri…) iki durumda da açılmaz.
+    pub app_open_no_confirm: bool,
+    /// J3: Zody işleri GitHub verisi okuyabilir (varsayılan kapalı). Yalnız `zody_github_enable` değiştirir; `update_settings` korur.
+    pub github_jobs: bool,
+    /// Otomasyon N1: Zody'nin nöbeti (açılışta GitHub'a AI'sız bakış; varsayılan kapalı). Yalnız `zody_watch_enable`
+    /// değiştirir; `update_settings` korur.
+    pub auto_watch: bool,
+    /// N2: nöbet yeni fork bulunca sormadan incelesin (varsayılan kapalı = "Sor"). Yalnız `zody_watch_auto_review`.
+    pub auto_watch_review: bool,
+    /// N3/N4: nöbetin neye baktığı (hepsi açık; nöbetin kendisi kapalıyken hiçbiri çalışmaz). Yalnız `zody_watch_checks`.
+    pub watch_checks: WatchChecks,
 }
 
 impl Default for BrainPrefs {
     fn default() -> Self {
-        Self { model: "auto".into(), access: "closed".into(), allowed_folders: Vec::new() }
+        Self {
+            model: "auto".into(),
+            access: "closed".into(),
+            allowed_folders: Vec::new(),
+            remote_experimental: false,
+            app_open_no_confirm: false,
+            github_jobs: false,
+            auto_watch: false,
+            auto_watch_review: false,
+            watch_checks: WatchChecks::default(),
+        }
+    }
+}
+
+/// Nöbetin bakışları: yeni forklar, kırık CI, bekleyen istekler, push edilmemiş yerel iş.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WatchChecks {
+    pub forks: bool,
+    pub ci: bool,
+    pub requests: bool,
+    pub local: bool,
+}
+
+impl Default for WatchChecks {
+    fn default() -> Self {
+        Self { forks: true, ci: true, requests: true, local: true }
     }
 }
 
@@ -60,6 +118,9 @@ impl Default for BrainPrefs {
 pub struct IslandPrefs {
     pub hover_delay_ms: u64,
     pub reduce_motion: bool,
+    /// Animasyon düzeyi (G12): "full", "less" ya da "off". "off" ile `reduce_motion` hep aynı tutulur
+    /// (eski dosyada `reduce_motion: true` varsa "off" olur).
+    pub motion: String,
     /// Tüm seslerin ana anahtarı (sustur kısayolu ve tepsi bunu değiştirir); ayrıntı `Sounds`'ta.
     pub sound: bool,
     /// Bir ajanın turu bitince/hata verince 5 sn'lik çentik bildirimi.
@@ -86,8 +147,31 @@ pub struct IslandPrefs {
     pub size: u32,
     /// Ses tuşlarında Zody göstergesi (Faz 10, osd.rs): açıkken Windows'un ses penceresi çıkmaz.
     pub volume_osd: bool,
+    /// Müzik çalarken ses çubukları hareket eder; duraklatılınca düz durur (Ayarlar › Ada). Hareket "Kapalı" ise hep düz.
+    pub eq_anim: bool,
     /// En son açılışta görülen sürüm ("0.7.1"); güncelleme sonrası bir kereliğe "güncellendi" notu için. Boş: ilk açılış.
     pub last_seen_version: String,
+    /// Kokpit'in her gün selam ekranının en son gösterildiği gün ("2026-12-05", yerel saat; K5). Boş: hiç
+    /// gösterilmedi. Biçim tutmazsa boşalır (selam bir kez daha görünür, başka zarar yok).
+    pub greet_day: String,
+    /// Kokpit kurulum listesinin biten satırları: "name", "agents", "practice", "reveal".
+    pub setup: Vec<String>,
+    /// Kurulum listesi açıldı ve henüz bitmedi: hapta mor nokta. Eski kurulumlarda yok (false): nokta çıkmaz.
+    pub setup_pending: bool,
+}
+
+/// Kurulum listesinin satırları (src/lib/peek.ts SETUP_ROWS ile aynı).
+pub const SETUP_ROWS: [&str; 4] = ["name", "agents", "practice", "reveal"];
+
+/// "YYYY-MM-DD" biçimi (yalnız ASCII rakam ve tire, ay 01–12, gün 01–31); tutmazsa boş.
+fn clean_day(day: &str) -> String {
+    let d = day.trim();
+    let b = d.as_bytes();
+    let ok = b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
+        && matches!(d[5..7].parse::<u8>(), Ok(1..=12))
+        && matches!(d[8..10].parse::<u8>(), Ok(1..=31));
+    if ok { d.to_string() } else { String::new() }
 }
 
 impl Default for IslandPrefs {
@@ -95,6 +179,7 @@ impl Default for IslandPrefs {
         Self {
             hover_delay_ms: 140,
             reduce_motion: false,
+            motion: "full".into(),
             sound: true,
             flash: true,
             hover: "auto".into(),
@@ -107,7 +192,11 @@ impl Default for IslandPrefs {
             screen_id: String::new(),
             size: 100,
             volume_osd: false,
+            eq_anim: true,
             last_seen_version: String::new(),
+            greet_day: String::new(),
+            setup: Vec::new(),
+            setup_pending: false,
         }
     }
 }
@@ -160,6 +249,10 @@ impl Sounds {
 
 const PACKS: [&str; 2] = ["zody", "windows"];
 
+/// Masaüstü widget kimlikleri (W7); src/widgets/model.ts `WidgetId` ile aynı.
+pub const WIDGET_IDS: [&str; 12] =
+    ["ai", "limit", "clock", "todos", "music", "timer", "note", "system", "github", "weather", "calendar", "water"];
+
 /// Küçük, tek tek açılıp kapanan özellikler (modüllerin içindeki eklemeler). Kural: kapalı özellik veri
 /// okumaz, olay dinlemez, arayüzde yer kaplamaz. Bildirim yoran şeyler varsayılan kapalı.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -170,23 +263,34 @@ pub struct Features {
     pub wait_alert_min: u32,
     /// "Bitti" bildiriminde tur süresi ve değişen dosya sayısı.
     pub done_summary: bool,
+    /// Z8: bildirimler Zody'nin sıcak, kısa cümleleriyle ("Bitti! 🎉"); kapalıysa sade başlıklar.
+    pub warm_notices: bool,
+    /// Z8: Zody'den küçük motive edici dürtmeler (bugünkü işler). En çok `nudge_every_min`'de bir; 23–09 arası
+    /// ve tam ekran/sunum/rahatsız etme açıkken hiç.
+    pub nudges: bool,
+    pub nudge_every_min: u32,
     /// Bilgisayar ekranında pil (yalnız pili olan bilgisayarda görünür).
     pub battery: bool,
     /// Şarja takılınca/çıkınca ve pil azalınca çentik bildirimi.
     pub battery_alerts: bool,
+    /// Şarj anı: kablo takılınca/çıkınca ve dolunca çentik kısa bir an yıldırım, yüzde ve saat olur (dizüstü).
+    pub charge_moment: bool,
     /// Yeni görünümde müzik kartı kapağın baskın rengini alır (kapak değişince bir kez hesaplanır).
     pub cover_tint: bool,
     /// Zamanlayıcıda odak döngüsü: 25 dk odak, 5 dk mola; dördüncü odaktan sonra 15 dk uzun mola.
     pub focus: bool,
-    /// Claude plan modunda planını sunduğunda planı adada okuyup onaylama kartı.
+    /// AI aracı plan modunda planını sunduğunda planı adada okuyup onaylama kartı.
     pub plan_review: bool,
-    /// Claude kullanım ve tahmini maliyet özeti (yerel kayıtlardan; yalnız panel açıkken okunur).
+    /// L1: plan limitine takılan AI aracı oturumu limit yenilenince: "off" (bir şey yapılmaz), "ask" (adada
+    /// "Devam" sorulur), "auto" (kendiliğinden devam; sınırlı).
+    pub limit_resume: String,
+    /// AI aracı kullanım ve tahmini maliyet özeti (yerel kayıtlardan; yalnız panel açıkken okunur).
     pub usage: bool,
     /// Pazartesi geçen haftanın özetini çentikte bir kez gösterir.
     pub weekly_recap: bool,
     /// Adaya bırakılan dosyalar rafta durur, oradan başka uygulamaya sürüklenir (yalnız yolları tutulur).
     pub shelf: bool,
-    /// AI ayrıntısından çalışan Claude oturumuna not: tur biterken ya da bir sonraki araç çağrısında iletilir.
+    /// AI ayrıntısından çalışan AI aracı oturumuna not: tur biterken ya da bir sonraki araç çağrısında iletilir.
     pub agent_notes: bool,
     /// AI ayrıntısında oturumun modeli ve tahmini bağlam doluluğu (oturumun kendi kaydından, yalnız ayrıntı açıkken).
     pub agent_context: bool,
@@ -194,15 +298,18 @@ pub struct Features {
     pub loop_alert: bool,
     /// Mini adada yazma sahnesi (✎ ve kısayol): açık oturuma not/görev; bugünkü "Ajana not" buraya taşınır.
     pub write_scene: bool,
-    /// Yazma sahnesinden yeni Claude Code görevi başlatma ve kapanmış oturuma devam (`--resume`).
+    /// Yazma sahnesinden yeni AI aracı görevi başlatma ve kapanmış oturuma devam (`--resume`).
     pub new_task: bool,
     /// Onay/soru kartında "Sonra ⌄": kart cevaplanmadan katlanır, simge çubuğunda hap kalır.
     pub fold_card: bool,
-    /// AI ayrıntısında Claude plan limiti hapı (5 saatlik ve haftalık; Claude Code durum satırı köprüsünden).
+    /// AI ayrıntısında AI aracı plan limiti hapı (5 saatlik ve haftalık; AI aracı durum satırı köprüsünden).
     pub plan_limit: bool,
     /// "Onaya git" ve "Terminale git" kısayolları (Kısayollar'dan değişir). Yalnız Yeni görünümde kaydedilir.
     pub jump_keys: bool,
-    /// Rafta dosyaya "Claude'a sor": yazma sahnesi o dosya ekli açılır (yazma sahnesi açıkken).
+    /// F6 arama çubuğu (kısayol Kısayollar'dan): hesap, Başlat menüsü uygulamaları, Zodyvel ayarları, web araması;
+    /// Tab ile Zody. Kapalıyken kısayol kaydedilmez, dizin taranmaz.
+    pub quick_search: bool,
+    /// Rafta dosyaya "AI aracına sor": yazma sahnesi o dosya ekli açılır (yazma sahnesi açıkken).
     pub shelf_ask: bool,
     /// Kaynaklar (ana anahtar): AI sekmesi Yeni görünümde "Kaynaklar" olur; Mail ve GitHub gibi AI dışı
     /// kaynaklar adada. Kapalıyken hiçbir kaynak ağa çıkmaz.
@@ -219,6 +326,79 @@ pub struct Features {
     pub recent_tab: bool,
     /// Üst çubukta Zody sekmesi: Zody'ye yazarak komut (kural tabanlı, eylem kaydından; model yok). Yalnız Yeni görünümde.
     pub zody_chat: bool,
+    /// Faz 5 F4: Gün sekmesinde sabah notu (06:00–11:00 arası, şablondan; yapay zekâ yok).
+    pub morning_note: bool,
+    /// Faz 5 F2: dosya değiştiren tur bitince sonuç çentikte Uygula/Vazgeç'e kadar bekler (yalnız işaret).
+    pub result_hold: bool,
+    /// Faz 5 F3: site izleme (Ayarlar › Özellikler; adresler Settings::sites). Kapalıyken iş parçacığı yok.
+    pub site_watch: bool,
+    /// Faz 5 F5: rafa sürüklenen dosya bir oturumun adına bırakılınca yalnız yolu yazma sahnesine eklenir (Enter yok).
+    pub file_drop: bool,
+    /// G5: ada açıkken başka bir oturum bitince/hata verince 2 sn o oturumun adı ve rengi görünür.
+    pub other_glance: bool,
+    /// Kokpit "Dünden kalan" (agents/recall.rs): biten son turların adı, klasörü, son sözün başı, durumu ve zamanı
+    /// `%LOCALAPPDATA%\Zodyvel\recall.json`'a yazılır. Kapatılınca dosya silinir.
+    pub recall: bool,
+    /// Karşılamada mini menü (Zody teması): üzerine gelince ilk ekran küçük Kaynaklar menüsü. Yalnız arayüz;
+    /// arka planda hiçbir şey çalıştırmaz. Varsayılan kapalı.
+    pub mini_menu: bool,
+    /// L1: Müzik ayrıntısında senkron şarkı sözleri (lyrics.rs, LRCLIB). Varsayılan KAPALI: açıkken ağa yalnız
+    /// şarkı adı, sanatçı ve süre gider; sözler bellekte kalır, diske yazılmaz.
+    pub lyrics: bool,
+    /// "Zody'ye sor" mini çubuğu (ask.rs): kısayolla ada açılmadan tek satır; hesap yerel, gerisi Zody sohbet yolu.
+    /// Kapalıyken kısayol kaydedilmez, pencere kurulmaz (açıksa kapanır), adadaki köprü kodu yüklenmez.
+    pub ask_bar: bool,
+    /// Su ve mola modülü: hedef su saatlerine yayılır; geride kalınca Zody en çok `water_every_min`'de bir hatırlatır
+    /// (tam ekran/sunum ve rahatsız etme açıkken hiç); çentikte "İçtim" ile bardak sayılır (water.rs, DPAPI). Kapalıyken zamanlama
+    /// yok, dosyaya dokunulmaz.
+    pub water: bool,
+    pub water_every_min: u32,
+    /// Günlük hedef (bardak).
+    pub water_goal: u32,
+    /// Su saatleri (5–14 ve 18–24): hedef bu aralığa yayılır, dışında hatırlatma gelmez.
+    pub water_from: u32,
+    pub water_to: u32,
+    /// Masaüstü widget'ları (widgets.rs, W1): tek şeffaf pencere masaüstü katmanında. Varsayılan KAPALI;
+    /// kapalıyken pencere hiç kurulmaz (RAM yok), kapanınca yok edilir.
+    pub widgets: bool,
+    /// Widget çentiği (widgets/notch.rs): ekran kenarında hep görünen çıkıntı, üzerine gidince çekmece açılır. Kapalıyken
+    /// çentik penceresi ve iş parçacığı yok; çekmece yalnız kısayolla açılır.
+    pub widgets_edge: bool,
+    /// Çentik ve çekmecenin kenarı: "right" ya da "left".
+    pub notch_side: String,
+    /// Çentiğin biçimi: "slim" (ince siyah çıkıntı) ya da "shortcuts" (simge ve sayılar).
+    pub notch_style: String,
+    /// Çentiğin ortasının yüksekliği, ekranın yüzdesi (0 üst). Çentik sürüklenince de yazılır.
+    pub notch_y: f64,
+    /// Hava durumu widget'ı (weather.rs, W6): Open-Meteo'ya giden tek bilinçli dış istek. Varsayılan KAPALI; açık
+    /// olsa bile şehir elle yazılmadıkça istek yok. Konum API'si kullanılmaz; yalnız yuvarlanmış koordinat gider.
+    pub widget_weather: bool,
+    /// Seçilen yer ("Ankara, Türkiye"), `weather_set_city` yazar. Boşsa widget "şehir seç" der.
+    pub weather_city: String,
+    /// Yuvarlanmış (2 basamak) koordinat; arayüz doğrudan yazmaz.
+    pub weather_lat: f64,
+    pub weather_lon: f64,
+    /// Hangi widget'lar, hangi sırayla (W7). Bilinmeyen kimlik atılır, tekrar tek olur; varsayılan hepsi.
+    pub widget_list: Vec<String>,
+    /// Masaüstündeki yerler ve boyutlar (19.12.2026). Yeri olmayan widget boş bir yere kendiliğinden konur; eski
+    /// ayar dosyasında alan yoktur, o widget'lar böylece sağ üstten dizilir.
+    pub widget_places: Vec<crate::widgets::Place>,
+    /// Widget görünümü: "island" (sade, varsayılan), "black" (siyah) ya da "color" (her widget kendi renginde). Dock karoları da uyar.
+    pub widget_look: String,
+    /// Widget'ların yeri tektir: `true` masaüstünde sabit, `false` kenardaki çentikten açılan çekmecede. Masaüstü
+    /// penceresi yalnız `true` iken kurulur.
+    pub widgets_desktop: bool,
+    /// Hep `widgets_desktop`'ın tersi (`sanitized` kurar; doğrudan yazmak bir şey değiştirmez). Kapalıyken kısayol,
+    /// çentik ve çekmece penceresi yok.
+    pub widgets_drawer: bool,
+    /// Kenar çentiği nerede görünür: "everywhere" (bütün uygulamaların üstünde) ya da "desktop" (yalnız ekranda açık
+    /// uygulama penceresi yokken). Tam ekranda ikisinde de gizli.
+    pub drawer_scope: String,
+    /// Çekmecenin kendi widget listesi; masaüstününkinden bağımsızdır. Eski ayar dosyasında yoktur: ilk okumada
+    /// masaüstü listesinden kopyalanır, sonra ikisi ayrı yaşar.
+    pub drawer_list: Option<Vec<String>>,
+    /// Çekmecedeki yer ve boyutlar (`screen` hep "drawer"; src/widgets/drawer-layout.ts).
+    pub drawer_places: Vec<crate::widgets::Place>,
 }
 
 impl Default for Features {
@@ -227,11 +407,16 @@ impl Default for Features {
             wait_alert: false,
             wait_alert_min: 10,
             done_summary: true,
+            warm_notices: true,
+            nudges: true,
+            nudge_every_min: 60,
             battery: true,
             battery_alerts: true,
+            charge_moment: true,
             cover_tint: true,
             focus: true,
             plan_review: true,
+            limit_resume: "ask".into(),
             usage: true,
             weekly_recap: false,
             shelf: true,
@@ -243,6 +428,7 @@ impl Default for Features {
             fold_card: true,
             plan_limit: false,
             jump_keys: true,
+            quick_search: false,
             shelf_ask: true,
             sources: false,
             source_mail: false,
@@ -250,11 +436,46 @@ impl Default for Features {
             local_git: false,
             recent_tab: false,
             zody_chat: true,
+            morning_note: true,
+            result_hold: false,
+            site_watch: false,
+            file_drop: false,
+            other_glance: true,
+            recall: true,
+            mini_menu: false,
+            lyrics: false,
+            ask_bar: true,
+            water: true,
+            water_every_min: 60,
+            water_goal: 8,
+            water_from: 9,
+            water_to: 21,
+            widgets: false,
+            widgets_edge: true,
+            notch_side: "right".into(),
+            notch_style: "slim".into(),
+            notch_y: 46.0,
+            widget_weather: false,
+            weather_city: String::new(),
+            weather_lat: 0.0,
+            weather_lon: 0.0,
+            widget_list: WIDGET_IDS.iter().map(|s| s.to_string()).collect(),
+            widget_places: Vec::new(),
+            widget_look: "island".into(),
+            widgets_desktop: true,
+            widgets_drawer: false,
+            drawer_scope: "everywhere".into(),
+            drawer_list: None,
+            drawer_places: Vec::new(),
         }
     }
 }
 
 const WAIT_ALERT_MIN: [u32; 3] = [5, 10, 20];
+/// Z8: dürtme aralığı (dk); en sık saatte bir.
+const NUDGE_EVERY_MIN: [u32; 3] = [60, 120, 240];
+/// Su ve mola hatırlatma aralığı (dk); dürtmeler gibi en sık saatte bir.
+const WATER_EVERY_MIN: [u32; 3] = [60, 90, 120];
 
 /// Yerel Git'in bakacağı klasörler (Ayarlar › Kaynaklar › GitHub). Klasör depo ise kendisi, değilse 2 kat
 /// altındaki depolar. Yalnız yol tutulur.
@@ -277,13 +498,72 @@ pub struct Appearance {
     pub look: String,
     /// Eski görünüm sorusu kalktı; her zaman true.
     pub look_asked: bool,
-    /// Düzen (Faz 2b): "zody" (üzerine gelince mini AI) ya da "clock" (Saat ana ekranı). Sekmeler aynı.
+    /// Tema = düzen (Faz 2b, K1): "zody" (üzerine gelince mini AI), "clock" (Saat ana ekranı), "cockpit" (AI oturumları
+    /// önde; sayfa sırası src/lib/groups.ts) ya da "tabs" (Sekmeler, varsayılan). Bilinmeyen değer "tabs" olur.
     pub layout: String,
+    /// Kokpit selamındaki ad (K2); boş: yalnız selam. Kırpılır, en çok MAX_NAME karakter.
+    pub name: String,
+    /// Ada zemini (Görünüm › Ada zemini): `true` buzlu cam, `false` düz. Şimdilik yalnız camı olan temada
+    /// (Sekmeler) etkili; eski dosyalarda yok, varsayılan cam.
+    pub glass: bool,
+    /// Sekmeler geçişi yapıldı mı (17.12.2026): güncellemeden sonraki ilk açılışta herkes bir kez Sekmeler'e
+    /// alınır (`Settings::migrate_tabs`), sonraki seçim korunur. Eski dosyada yok: `false` (alan düzeyi varsayılan);
+    /// yeni kurulumda `true` (zaten Sekmeler).
+    #[serde(default)]
+    pub tabs_migrated: bool,
+    /// Sekmeler teması › Açılış ekranı (Görünüm): "ai" AI Yöneticisi (varsayılan, eski davranış) ya da "welcome"
+    /// Karşılama Ekranı. Yalnız Sekmeler'de etkili; bilinmeyen değer "ai" olur.
+    pub tabs_home: String,
+    /// Karşılama Ekranı'nın parçaları (src/lib/home.ts): seçili diziliş ve iki dizilişin parçaları, sırayla.
+    #[serde(default)]
+    pub home: HomePrefs,
 }
+
+/// Karşılama Ekranı'nda seçilebilen parçalar; kimlikler src/lib/home.ts ile aynı.
+const HOME_PIECES: [&str; 6] = ["music", "day", "weather", "water", "ai", "limit"];
+/// Bir dizilişte en çok bu kadar parça.
+const HOME_MAX: usize = 4;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HomePrefs {
+    /// "daily" (Günlük) ya da "work" (İş).
+    pub preset: String,
+    pub daily: Vec<String>,
+    pub work: Vec<String>,
+}
+
+impl Default for HomePrefs {
+    fn default() -> Self {
+        let list = |ids: [&str; 4]| ids.map(String::from).to_vec();
+        Self { preset: "daily".into(), daily: list(["music", "day", "weather", "water"]), work: list(["ai", "day", "limit", "music"]) }
+    }
+}
+
+impl HomePrefs {
+    /// Bilinmeyen ve yinelenen parçalar atılır, en çok `HOME_MAX` kalır. Boş liste geçerlidir (kullanıcı boşalttı).
+    fn sanitize(&mut self) {
+        if !matches!(self.preset.as_str(), "daily" | "work") {
+            self.preset = "daily".into();
+        }
+        for list in [&mut self.daily, &mut self.work] {
+            let mut seen = Vec::with_capacity(HOME_MAX);
+            for id in list.drain(..) {
+                if seen.len() < HOME_MAX && HOME_PIECES.contains(&id.as_str()) && !seen.contains(&id) {
+                    seen.push(id);
+                }
+            }
+            *list = seen;
+        }
+    }
+}
+
+/// Selamdaki adın en uzun hâli (karakter).
+pub const MAX_NAME: usize = 24;
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "zody".into() }
+        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "tabs".into(), name: String::new(), glass: true, tabs_migrated: true, tabs_home: "ai".into(), home: HomePrefs::default() }
     }
 }
 
@@ -340,11 +620,13 @@ pub struct NotchPrefs {
     pub mini_ai: bool,
     pub mini_music: bool,
     pub mini_timer: bool,
+    /// Minimal mod (4.12.2026): çentik yalnız Zody; gözler durumu, yanlarda müzik ve sayaç çentiği.
+    pub minimal: bool,
 }
 
 impl Default for NotchPrefs {
     fn default() -> Self {
-        Self { live: true, hover: "peek".into(), timer: true, mode: true, ai: true, music: true, mini_ai: true, mini_music: true, mini_timer: true }
+        Self { live: true, hover: "peek".into(), timer: true, mode: true, ai: true, music: true, mini_ai: true, mini_music: true, mini_timer: true, minimal: false }
     }
 }
 
@@ -376,6 +658,14 @@ pub struct Shortcuts {
     pub terminal: String,
     /// Acil durdurma (her zaman kayıtlı): bekleyen kartları siler, beyin isteğini iptal eder, seviyeyi bu oturum için Kapalı yapar.
     pub stop: String,
+    /// Arama çubuğunu aç (Özellikler → Arama çubuğu kapalıyken kaydedilmez). Alt+Space/Win+Space önerilmez.
+    pub search: String,
+    /// Z5: üst barda sıradaki sekme (Shift ile önceki). Yalnız ada açıkken kaydedilir.
+    pub tabs: String,
+    /// "Zody'ye sor" çubuğu (Özellikler kapalıyken kaydedilmez).
+    pub ask: String,
+    /// Masaüstü widget çekmecesi (modül kapalıyken kaydedilmez).
+    pub widgets: String,
 }
 
 impl Default for Shortcuts {
@@ -389,6 +679,10 @@ impl Default for Shortcuts {
             approval: "Ctrl+Alt+O".into(),
             terminal: "Ctrl+Alt+T".into(),
             stop: "Ctrl+Alt+X".into(),
+            search: "Ctrl+Shift+Space".into(),
+            tabs: "Ctrl+Tab".into(),
+            ask: "Ctrl+Alt+A".into(),
+            widgets: "Ctrl+Alt+W".into(),
         }
     }
 }
@@ -410,8 +704,49 @@ pub struct Settings {
     pub clock: ClockPrefs,
     /// Canlı çentik: kalıcılık, fare davranışı, hangi etkinlikler (Faz 4).
     pub notch: NotchPrefs,
+    /// Windows bildirimleri Ada'da: varsayılan kapalı, uygulamalar tek tek seçilir (win_notes.rs).
+    pub win_notes: crate::win_notes::WinNotePrefs,
     /// Zody asistanı ayarları (Faz 12).
     pub brain: BrainPrefs,
+    /// Telefon ↔ bilgisayar dosya aktarımı (G8a).
+    pub phone_files: PhoneFiles,
+    /// İzlenen siteler (Faz 5 F3, en çok 5 adres; yalnız `features.site_watch` açıkken yoklanır).
+    pub sites: SitesPrefs,
+    /// Z7: iki hesabın limit kartları (adlar, 2. hesabın klasörü).
+    pub limits: LimitPrefs,
+}
+
+/// Z7: iki AI aracı hesabının limit kartları. 1. kart varsayılan AI aracı klasörü; 2. kart `second_dir`
+/// (`*_CONFIG_DIR` ile ayrı klasörde giriş yapılan hesap), boşsa en son görülen diğer hesap. Ad ve yol
+/// dışında bir şey tutulmaz (e-posta, token yok).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LimitPrefs {
+    /// Kart adları ("İş", "Kişisel"); boşsa "1. hesap", "2. hesap".
+    pub first: String,
+    pub second: String,
+    pub second_dir: String,
+}
+
+/// Site izleme adresleri (sites.rs). Yalnız adres tutulur.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SitesPrefs {
+    pub urls: Vec<String>,
+}
+
+/// Telefon dosya aktarımı (G8a). Modül kapalıyken hiçbir şey çalışmaz; bu yalnız boyut sınırıdır.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PhoneFiles {
+    /// Tek dosyanın en büyük boyutu (MB). Varsayılan 200 (karar); 1–4096 arası uygulanır.
+    pub max_mb: u32,
+}
+
+impl Default for PhoneFiles {
+    fn default() -> Self {
+        Self { max_mb: 200 }
+    }
 }
 
 impl Default for Settings {
@@ -428,7 +763,11 @@ impl Default for Settings {
             apps: Vec::new(),
             clock: ClockPrefs::default(),
             notch: NotchPrefs::default(),
+            win_notes: crate::win_notes::WinNotePrefs::default(),
             brain: BrainPrefs::default(),
+            phone_files: PhoneFiles::default(),
+            sites: SitesPrefs::default(),
+            limits: LimitPrefs::default(),
         }
     }
 }
@@ -439,9 +778,20 @@ impl Settings {
         Self::default()
     }
 
-    /// Pil okunacak mı: Bilgisayar ekranındaki pil (modül açıksa) ya da pil bildirimleri.
+    /// Bir kerelik Sekmeler geçişi (17.12.2026): eski dosyada `tabs_migrated` yoksa tema ne olursa olsun
+    /// Sekmeler olur ve bayrak kalkar. `true` dönerse çağıran dosyayı hemen yazar (bir daha geçilmesin).
+    fn migrate_tabs(&mut self) -> bool {
+        if self.appearance.tabs_migrated {
+            return false;
+        }
+        self.appearance.layout = "tabs".into();
+        self.appearance.tabs_migrated = true;
+        true
+    }
+
+    /// Pil okunacak mı: Bilgisayar ekranındaki pil (modül açıksa), pil bildirimleri ya da şarj anı.
     pub fn power_wanted(&self) -> bool {
-        (self.modules.system && self.features.battery) || self.features.battery_alerts
+        (self.modules.system && self.features.battery) || self.features.battery_alerts || self.features.charge_moment
     }
 
     /// Kaydedilecek kısayollar: kapalı özelliğin kısayolu (yazma sahnesi, onaya/terminale git) tuş çalmaz.
@@ -454,11 +804,21 @@ impl Settings {
             keys.approval.clear();
             keys.terminal.clear();
         }
+        if !self.features.quick_search {
+            keys.search.clear();
+        }
+        if !self.features.ask_bar {
+            keys.ask.clear();
+        }
+        if !(self.features.widgets && self.features.widgets_drawer) {
+            keys.widgets.clear();
+        }
         keys
     }
 
     fn sanitized(mut self) -> Self {
         self.version = 1;
+        self.modules.phone &= crate::phone::AVAILABLE;
         self.island.hover_delay_ms = self.island.hover_delay_ms.clamp(60, 800);
         if !matches!(self.island.hover.as_str(), "auto" | "ai" | "last") {
             self.island.hover = "auto".into();
@@ -466,12 +826,30 @@ impl Settings {
         if !matches!(self.island.reveal.as_str(), "hover" | "click") {
             self.island.reveal = "hover".into();
         }
+        if !matches!(self.island.motion.as_str(), "full" | "less" | "off") {
+            self.island.motion = "full".into();
+        }
+        if self.island.reduce_motion && self.island.motion == "full" {
+            self.island.motion = "off".into();
+        }
+        self.island.reduce_motion = self.island.motion == "off";
         if !crate::display::Mode::NAMES.contains(&self.island.screen.as_str()) {
             self.island.screen = "primary".into();
         }
         self.island.screen_id = self.island.screen_id.trim().chars().take(64).collect();
         self.island.last_seen_version = self.island.last_seen_version.trim().chars().take(32).collect();
         self.island.size = crate::display::clamp_size(self.island.size);
+        self.island.greet_day = clean_day(&self.island.greet_day);
+        let mut rows: Vec<String> = Vec::new();
+        for row in std::mem::take(&mut self.island.setup) {
+            if SETUP_ROWS.contains(&row.as_str()) && !rows.contains(&row) {
+                rows.push(row);
+            }
+        }
+        self.island.setup = rows;
+        if self.island.setup.len() == SETUP_ROWS.len() {
+            self.island.setup_pending = false;
+        }
         if !PACKS.contains(&self.sounds.pack.as_str()) {
             self.sounds.pack = Sounds::default().pack;
         }
@@ -489,12 +867,23 @@ impl Settings {
         // Eski "Klasik" görünüm kalktı (K2): kim ne seçmiş olursa olsun tek görünüm.
         self.appearance.look = defaults.look;
         self.appearance.look_asked = true;
-        if !matches!(self.appearance.layout.as_str(), "zody" | "clock") {
+        if !matches!(self.appearance.tabs_home.as_str(), "ai" | "welcome") {
+            self.appearance.tabs_home = "ai".into();
+        }
+        self.appearance.home.sanitize();
+        if !matches!(self.appearance.layout.as_str(), "zody" | "clock" | "cockpit" | "tabs") {
             self.appearance.layout = defaults.layout;
         }
+        let name: String = self.appearance.name.chars().filter(|c| !c.is_control()).collect();
+        self.appearance.name = name.trim().chars().take(MAX_NAME).collect::<String>().trim_end().to_string();
         self.apps = crate::apps::sanitize(std::mem::take(&mut self.apps));
         self.clock.sanitize();
         self.notch.sanitize();
+        self.win_notes.sanitize();
+        self.sites.urls = crate::sites::clean(std::mem::take(&mut self.sites.urls));
+        self.limits.first = self.limits.first.trim().chars().take(24).collect();
+        self.limits.second = self.limits.second.trim().chars().take(24).collect();
+        self.limits.second_dir = self.limits.second_dir.trim().chars().filter(|c| !c.is_control()).take(400).collect();
         if !matches!(self.brain.model.as_str(), "auto" | "fast" | "long") {
             self.brain.model = "auto".into();
         }
@@ -502,6 +891,73 @@ impl Settings {
             self.brain.access = "closed".into();
         }
         self.brain.allowed_folders = crate::actions::ops::izinli_klasorleri_ayikla(std::mem::take(&mut self.brain.allowed_folders));
+        if !NUDGE_EVERY_MIN.contains(&self.features.nudge_every_min) {
+            self.features.nudge_every_min = Features::default().nudge_every_min;
+        }
+        if !WATER_EVERY_MIN.contains(&self.features.water_every_min) {
+            self.features.water_every_min = Features::default().water_every_min;
+        }
+        self.features.water_goal = self.features.water_goal.clamp(4, 16);
+        self.features.water_from = self.features.water_from.clamp(5, 14);
+        self.features.water_to = self.features.water_to.clamp(18, 24);
+        // W6: yer adı temizlenir, koordinat aralığa çekilip yuvarlanır; yer yoksa koordinat da sıfırlanır.
+        self.features.weather_city = crate::weather::clean_city(&self.features.weather_city);
+        let finite = self.features.weather_lat.is_finite() && self.features.weather_lon.is_finite();
+        if self.features.weather_city.is_empty() || !finite {
+            self.features.weather_city.clear();
+            self.features.weather_lat = 0.0;
+            self.features.weather_lon = 0.0;
+        } else {
+            self.features.weather_lat = (self.features.weather_lat.clamp(-90.0, 90.0) * 100.0).round() / 100.0;
+            self.features.weather_lon = (self.features.weather_lon.clamp(-180.0, 180.0) * 100.0).round() / 100.0;
+        }
+        // W7: widget listesi yalnız bilinen kimlikler, her biri en çok bir kez (kullanıcı sırası korunur).
+        let known = |list: Vec<String>| {
+            let mut seen: Vec<String> = Vec::new();
+            for id in list {
+                if WIDGET_IDS.contains(&id.as_str()) && !seen.contains(&id) {
+                    seen.push(id);
+                }
+            }
+            seen
+        };
+        self.features.widget_list = known(std::mem::take(&mut self.features.widget_list));
+        let drawer = self.features.drawer_list.take().unwrap_or_else(|| self.features.widget_list.clone());
+        self.features.drawer_list = Some(known(drawer));
+        self.features.widget_places = crate::widgets::clean_places(std::mem::take(&mut self.features.widget_places));
+        self.features.drawer_places = crate::widgets::clean_places(std::mem::take(&mut self.features.drawer_places));
+        // Yer tektir. Eski ayarda ikisi de açık olabilir: masaüstü kalır.
+        self.features.widgets_drawer = !self.features.widgets_desktop;
+        if !matches!(self.features.widget_look.as_str(), "island" | "black" | "color") {
+            self.features.widget_look = Features::default().widget_look;
+        }
+        if !matches!(self.features.drawer_scope.as_str(), "everywhere" | "desktop") {
+            self.features.drawer_scope = Features::default().drawer_scope;
+        }
+        if !matches!(self.features.notch_side.as_str(), "right" | "left") {
+            self.features.notch_side = Features::default().notch_side;
+        }
+        if !matches!(self.features.notch_style.as_str(), "slim" | "shortcuts") {
+            self.features.notch_style = Features::default().notch_style;
+        }
+        let y = self.features.notch_y;
+        self.features.notch_y = if y.is_finite() { y.clamp(0.0, 100.0) } else { Features::default().notch_y };
+        if !matches!(self.features.limit_resume.as_str(), "off" | "ask" | "auto") {
+            self.features.limit_resume = Features::default().limit_resume;
+        }
+        // T1: kimlikler kısa düz metin; aynı kimlik bir kez, en çok 32 tane.
+        for list in [&mut self.modules.ai_restore, &mut self.modules.order] {
+            let mut seen = std::collections::HashSet::new();
+            list.retain(|id| id.len() <= 24 && id.chars().all(|c| c.is_ascii_alphanumeric()) && seen.insert(id.clone()));
+            list.truncate(32);
+        }
+        // "AI kullanmıyorum" açıkken AI modülleri elle ya da eski bir yazımla açılamaz.
+        if self.modules.no_ai {
+            self.modules.agents = false;
+            self.modules.brain = false;
+            self.features.zody_chat = false;
+            self.features.usage = false;
+        }
         if !WAIT_ALERT_MIN.contains(&self.features.wait_alert_min) {
             self.features.wait_alert_min = Features::default().wait_alert_min;
         }
@@ -542,7 +998,38 @@ impl Settings {
         {
             keys.terminal.clear();
         }
-if !keys.stop.is_empty()            && [&keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal].contains(&&keys.stop)        {            keys.stop.clear();        }
+        if !keys.stop.is_empty()
+            && [&keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal].contains(&&keys.stop)
+        {
+            keys.stop.clear();
+        }
+        keys.search = shortcuts::normalize(&keys.search);
+        if !keys.search.is_empty()
+            && [&keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal, &keys.stop].contains(&&keys.search)
+        {
+            keys.search.clear();
+        }
+        keys.tabs = shortcuts::normalize(&keys.tabs);
+        if !keys.tabs.is_empty()
+            && [&keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal, &keys.stop, &keys.search]
+                .contains(&&keys.tabs)
+        {
+            keys.tabs.clear();
+        }
+        keys.ask = shortcuts::normalize(&keys.ask);
+        if !keys.ask.is_empty()
+            && [&keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal, &keys.stop, &keys.search, &keys.tabs]
+                .contains(&&keys.ask)
+        {
+            keys.ask.clear();
+        }
+        keys.widgets = shortcuts::normalize(&keys.widgets);
+        if !keys.widgets.is_empty()
+            && [&keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal, &keys.stop, &keys.search, &keys.tabs, &keys.ask]
+                .contains(&&keys.widgets)
+        {
+            keys.widgets.clear();
+        }
         self
     }
 }
@@ -550,17 +1037,23 @@ if !keys.stop.is_empty()            && [&keys.toggle, &keys.approve, &keys.deny,
 pub struct Store {
     path: PathBuf,
     current: Mutex<Settings>,
+    /// Oku-değiştir-yaz tek sırada: arayüz yaması, tepsi, sustur kısayolu, erişim seviyesi aynı anda
+    /// yazsa da biri diğerini ezmez (derin analiz 1-H1-01). `current` yalnız kısa okuma için.
+    write: Mutex<()>,
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<Settings> {
     let path = app.path().app_config_dir()?.join("settings.json");
     // Dosya yoksa yeni kurulum; varsa ama okunamıyorsa eski kullanıcının görünümü değişmesin diye Klasik.
-    let current = match fs::read(&path) {
+    let mut current = match fs::read(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::fresh(),
         read => read.ok().and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok()).unwrap_or_default(),
     }
     .sanitized();
-    app.manage(Store { path, current: Mutex::new(current.clone()) });
+    if current.migrate_tabs() && let Err(e) = save(&path, &current) {
+        crate::debuglog::line(format!("Sekmeler geçişi kaydedilemedi: {e}"));
+    }
+    app.manage(Store { path, current: Mutex::new(current.clone()), write: Mutex::new(()) });
     Ok(current)
 }
 
@@ -586,9 +1079,12 @@ pub fn data_dir(app: &AppHandle) -> Option<PathBuf> {
 
 /// Geçerli ayarları değiştirip kaydeder ve her yere yayar (arayüz dışından: sustur kısayolu, tepsi, ses yükleme).
 pub fn modify(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
-    let mut next = current(app);
+    let store = app.try_state::<Store>().ok_or("Ayarlar hazır değil.")?;
+    let _turn = store.write.lock().unwrap_or_else(|p| p.into_inner());
+    let prev = current(app);
+    let mut next = prev.clone();
     change(&mut next);
-    apply(app, next)
+    apply(app, &store, &prev, next)
 }
 
 /// Sustur: tüm seslerin ana anahtarını çevirir; yeni durumu döndürür.
@@ -601,48 +1097,184 @@ pub fn get_settings(store: State<'_, Store>) -> Settings {
     store.current.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
+/// Arayüzden ayar yazımı: **yalnız değişen alanlar** (JSON yaması, `merge_patch`). Tam nesne gönderilmez;
+/// ada ve ayarlar penceresi aynı anda (ya da bayat kopyayla) yazsa da birbirinin alanını ezmez.
+/// Async: disk yazma ve modül yeniden ayarı ana iş parçacığını tutmaz (derin analiz 1-P1-03).
 #[tauri::command]
-pub fn update_settings(app: AppHandle, mut next: Settings) -> Result<Settings, String> {
-    // Erişim seviyesini yalnız `access_set` değiştirir: arayüzün genel ayar yazımı (ya da bayat bir kopya) onu ezemez.
-    next.brain.access = current(&app).brain.access;
-    apply(&app, next)
+pub async fn update_settings(app: AppHandle, patch: serde_json::Value) -> Result<Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || apply_patch(&app, &patch)).await.map_err(|e| e.to_string())?
 }
 
-fn apply(app: &AppHandle, next: Settings) -> Result<Settings, String> {
+fn apply_patch(app: &AppHandle, patch: &serde_json::Value) -> Result<Settings, String> {
+    if !patch.is_object() {
+        return Err("Geçersiz ayar yaması.".into());
+    }
     let store = app.try_state::<Store>().ok_or("Ayarlar hazır değil.")?;
+    let _turn = store.write.lock().unwrap_or_else(|p| p.into_inner());
+    let prev = current(app);
+    let next = patched(&prev, patch)?;
+    apply(app, &store, &prev, next)
+}
+
+/// Yamayı geçerli ayarlara uygular. Erişim seviyesini yalnız `access_set`, Uzaktan Kontrol "Deneysel"
+/// anahtarını yalnız kendi komutu değiştirir: yamada gelseler de yok sayılır.
+fn patched(prev: &Settings, patch: &serde_json::Value) -> Result<Settings, String> {
+    let mut value = serde_json::to_value(prev).map_err(|e| e.to_string())?;
+    merge_patch(&mut value, patch);
+    let mut next: Settings = serde_json::from_value(value).map_err(|_| "Ayar yaması okunamadı.".to_owned())?;
+    next.brain.access = prev.brain.access.clone();
+    next.brain.remote_experimental = prev.brain.remote_experimental;
+    next.brain.github_jobs = prev.brain.github_jobs;
+    next.brain.auto_watch = prev.brain.auto_watch;
+    next.brain.auto_watch_review = prev.brain.auto_watch_review;
+    next.brain.watch_checks = prev.brain.watch_checks;
+    Ok(next)
+}
+
+/// Nesneler alan alan birleşir; dizi, sayı, metin ve `null` olduğu gibi yerini alır (alan silinmez:
+/// silinen alan varsayılana dönerdi). Derinlik sınırlı (ayar ağacı 4 düzeyi geçmez).
+fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
+    fn merge(target: &mut serde_json::Value, patch: &serde_json::Value, depth: u8) {
+        match (target, patch) {
+            (serde_json::Value::Object(t), serde_json::Value::Object(p)) if depth < 8 => {
+                for (key, value) in p {
+                    match t.get_mut(key) {
+                        Some(slot) => merge(slot, value, depth + 1),
+                        None => {
+                            t.insert(key.clone(), value.clone());
+                        }
+                    }
+                }
+            }
+            (target, patch) => *target = patch.clone(),
+        }
+    }
+    merge(target, patch, 0);
+}
+
+/// Kaydeder ve yalnız **değişen bölümün** modüllerini yeniden ayarlar. Çağıran `Store::write`'ı tutar.
+fn apply(app: &AppHandle, store: &Store, prev: &Settings, next: Settings) -> Result<Settings, String> {
     let next = next.sanitized();
+    if next == *prev {
+        return Ok(next);
+    }
     // Yüklenen ses kaldırıldıysa dosyası da silinir.
-    let dropped: Vec<Cue> = {
-        let current = store.current.lock().unwrap_or_else(|p| p.into_inner());
-        sound::CUES.into_iter().filter(|c| current.sounds.custom.contains_key(c.name()) && !next.sounds.custom.contains_key(c.name())).collect()
-    };
+    let dropped: Vec<Cue> =
+        sound::CUES.into_iter().filter(|c| prev.sounds.custom.contains_key(c.name()) && !next.sounds.custom.contains_key(c.name())).collect();
     save(&store.path, &next).map_err(|e| format!("Ayarlar kaydedilemedi: {e}"))?;
     *store.current.lock().unwrap_or_else(|p| p.into_inner()) = next.clone();
     for cue in dropped {
         sound::remove_custom(app, cue);
     }
-    tray::sync_sound(app, next.island.sound);
-    // Modül kapalıyken köprü olayları hiç işlenmez; araçlar kendi akışında devam eder.
-    if let Some(hub) = app.try_state::<std::sync::Arc<crate::agents::AgentHub>>() {
-        hub.set_enabled(next.modules.agents);
-    }
-    if let Some(hub) = app.try_state::<std::sync::Arc<crate::media::MediaHub>>() {
-        crate::media::set_enabled(&hub, next.modules.music);
-    }
-    shortcuts::configure(app, &next.active_shortcuts());
-    crate::island::configure(app, &next.island);
-    crate::osd::configure(app, next.island.volume_osd);
-    crate::power::set_enabled(app, next.power_wanted());
-    crate::today::set_enabled(app, next.modules.today);
-    crate::phone::set_enabled(app, next.modules.phone);
-    crate::brain::set_enabled(app, next.modules.brain);
-    crate::today::set_modes_enabled(app, next.modules.modes);
-    if !next.features.usage {
-        crate::usage::forget(app);
-    }
-    crate::sources::configure(app, &next);
+    reconfigure(app, prev, &next);
     let _ = app.emit("settings://changed", &next);
     Ok(next)
+}
+
+/// Değişen ayarın modülü: tek anahtar değişince ~15 modülün hepsi baştan kurulmaz.
+fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
+    let (m, pm) = (&next.modules, &prev.modules);
+    let (f, pf) = (&next.features, &prev.features);
+    if f.recall != pf.recall && !f.recall {
+        crate::agents::recall::forget();
+    }
+    if next.island.sound != prev.island.sound {
+        tray::sync_sound(app, next.island.sound);
+    }
+    // Modül kapalıyken köprü olayları hiç işlenmez; araçlar kendi akışında devam eder.
+    if m.agents != pm.agents
+        && let Some(hub) = app.try_state::<std::sync::Arc<crate::agents::AgentHub>>()
+    {
+        hub.set_enabled(m.agents);
+    }
+    if m.music != pm.music
+        && let Some(hub) = app.try_state::<std::sync::Arc<crate::media::MediaHub>>()
+    {
+        crate::media::set_enabled(&hub, m.music);
+    }
+    if next.active_shortcuts() != prev.active_shortcuts() {
+        shortcuts::configure(app, &next.active_shortcuts());
+    }
+    if next.island != prev.island {
+        crate::island::configure(app, &next.island);
+    }
+    if next.island.volume_osd != prev.island.volume_osd {
+        crate::osd::configure(app, next.island.volume_osd);
+    }
+    if next.win_notes != prev.win_notes {
+        crate::win_notes::configure(app);
+    }
+    if next.power_wanted() != prev.power_wanted() {
+        crate::power::set_enabled(app, next.power_wanted());
+    }
+    if m.today != pm.today {
+        crate::today::set_enabled(app, m.today);
+    }
+    if m.phone != pm.phone {
+        crate::phone::set_enabled(app, m.phone);
+    }
+    if m.brain != pm.brain {
+        crate::brain::set_enabled(app, m.brain);
+    }
+    if m.modes != pm.modes {
+        crate::today::set_modes_enabled(app, m.modes);
+    }
+    if m.system != pm.system && !m.system {
+        crate::system::stop(app);
+    }
+    if m.agenda != pm.agenda {
+        crate::today::wake(app);
+    }
+    if f.usage != pf.usage && !f.usage {
+        crate::usage::forget(app);
+    }
+    // Raf kapalıyken shelf.json okunmaz, bellekteki raf boşalır.
+    if f.shelf != pf.shelf {
+        crate::shelf::set_enabled(app, f.shelf);
+    }
+    // Denetim O1: Zody'nin işleri Zody sohbetiyle açılıp kapanır (çalışan iş durur, zamanlayıcı çıkar).
+    // Zody'ye sor kapanınca çubuk penceresi hemen kapanır (kısayol yukarıda bırakıldı).
+    if pf.ask_bar && !f.ask_bar {
+        crate::ask::close(app);
+    }
+    // Masaüstü widget'ları: kapanınca pencere yok edilir.
+    if f.widgets != pf.widgets || (f.widgets && f.widgets_desktop != pf.widgets_desktop) {
+        crate::widgets::apply(app, f.widgets);
+    } else if f.widgets && (f.widgets_edge != pf.widgets_edge || f.widgets_drawer != pf.widgets_drawer) {
+        crate::widgets::edge(app);
+    } else if f.widgets && crate::widgets::notch_differs(prev, next) {
+        crate::widgets::notch_config();
+    }
+    if f.zody_chat != pf.zody_chat {
+        crate::jobs::set_enabled(app, f.zody_chat);
+    }
+    // Denetim D10: kapanan özelliğin bellekteki verisi atılır.
+    if (pf.sources && pf.source_github && pf.local_git) && !(f.sources && f.source_github && f.local_git) {
+        crate::localgit::forget();
+    }
+    if prev.brain.github_jobs && !next.brain.github_jobs {
+        crate::sources::github::zody::forget();
+    }
+    // Denetim 18.12: sözler kapanınca (ya da Müzik modülü) bellekteki söz önbelleği atılır.
+    if (pf.lyrics && !f.lyrics) || (prev.modules.music && !next.modules.music) {
+        crate::lyrics::forget();
+    }
+    // N1: nöbet açılınca zamanlayıcı uyanır; kapanınca uyanan iş parçacığı yapacak şey yoksa biter.
+    if (prev.brain.github_jobs, prev.brain.auto_watch) != (next.brain.github_jobs, next.brain.auto_watch) {
+        if !next.brain.auto_watch {
+            crate::jobs::nobet::forget();
+        }
+        crate::jobs::sched::kick(app);
+    }
+    if (f.sources, f.source_mail, f.source_github) != (pf.sources, pf.source_mail, pf.source_github) {
+        crate::sources::configure(app, next);
+    }
+    if (f.plan_limit, &next.limits) != (pf.plan_limit, &prev.limits) {
+        crate::agents::statusline::configure(app);
+    }
+    if (f.site_watch, &next.sites) != (pf.site_watch, &prev.sites) {
+        crate::sites::configure(app, next);
+    }
 }
 
 /// Hakkında → "Klasörü aç": ayarlar ve Bugün verisinin durduğu klasör.
@@ -657,7 +1289,14 @@ pub fn open_data_folder(app: AppHandle) -> Result<(), String> {
 /// WebView2'yi kilitler, uygulama donup kapanır (Tauri'nin belgelediği durum). Tepsi ve tek örnek
 /// yolları olay döngüsünden çağırdığı için onlarda sorun yok.
 #[tauri::command]
-pub async fn open_settings(app: AppHandle) {
+pub async fn open_settings(app: AppHandle, page: Option<String>) {
+    // Arama çubuğundan bir ayar sayfası (F6): pencere açıksa sayfaya geçer; yeni açılıyorsa sayfayı ada önceden
+    // ortak localStorage'a yazmıştır. Kimlik yalnız küçük ASCII harf (sayfa listesini Settings doğrular).
+    if let Some(page) = page.filter(|p| !p.is_empty() && p.len() <= 16 && p.bytes().all(|b| b.is_ascii_lowercase()))
+        && app.get_webview_window(WINDOW_LABEL).is_some()
+    {
+        let _ = app.emit_to(WINDOW_LABEL, "settings://goto", page);
+    }
     open_window(&app);
 }
 
@@ -683,6 +1322,7 @@ pub fn open_window(app: &AppHandle) {
         .build();
     match built {
         Ok(window) => {
+            crate::dock::winwatch::show_own(&window);
             // Kısayol kaydı sırasında pencere kapanırsa kısayollar bırakılmış kalmasın.
             let app = app.clone();
             window.on_window_event(move |event| {
@@ -698,6 +1338,150 @@ pub fn open_window(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widget_list_keeps_order_drops_unknown_and_duplicates() {
+        let mut s = Settings::default();
+        assert_eq!(s.features.widget_list.len(), 12, "varsayılan hepsi");
+        s.features.widget_list = vec!["system".into(), "x".into(), "ai".into(), "system".into(), "".into()];
+        let mut s = s.sanitized();
+        assert_eq!(s.features.widget_list, vec!["system".to_string(), "ai".to_string()]);
+        s.features.widget_list.clear();
+        let s = s.sanitized();
+        assert_eq!(s.features.drawer_list.as_ref().map(Vec::len), Some(2), "çekmece listesi ayrı: masaüstü boşalınca değişmez");
+        assert!(s.features.widget_list.is_empty(), "boş liste boş kalır (widget yok)");
+    }
+
+    #[test]
+    fn drawer_starts_as_a_copy_then_lives_alone() {
+        // Eski ayar dosyası: çekmece alanları yok, masaüstü listesi kısaltılmış.
+        let s: Settings = serde_json::from_str(r#"{"features":{"widgets":true,"widgetList":["clock","music"]}}"#).unwrap();
+        let mut s = s.sanitized();
+        assert_eq!(s.features.drawer_list, Some(vec!["clock".to_string(), "music".to_string()]));
+        assert_eq!((s.features.widget_look.as_str(), s.features.drawer_scope.as_str()), ("island", "everywhere"));
+        s.features.drawer_list = Some(vec!["water".into(), "x".into(), "water".into()]);
+        s.features.widget_look = "black".into();
+        let mut s = s.sanitized();
+        assert_eq!(s.features.widget_look, "black");
+        s.features.widget_look = "?".into();
+        s.features.drawer_scope = "desktop".into();
+        let s = s.sanitized();
+        assert_eq!(s.features.drawer_list, Some(vec!["water".to_string()]));
+        assert_eq!(s.features.widget_list, vec!["clock".to_string(), "music".to_string()]);
+        assert_eq!((s.features.widget_look.as_str(), s.features.drawer_scope.as_str()), ("island", "desktop"));
+    }
+
+    #[test]
+    fn widgets_live_in_one_place() {
+        let read = |json: &str| serde_json::from_str::<Settings>(json).unwrap().sanitized();
+        let place = |s: &Settings| (s.features.widgets_desktop, s.features.widgets_drawer);
+        // Eski dosyalar: alan yok, ikisi açık, yalnız çekmece, ikisi kapalı.
+        assert_eq!(place(&read(r#"{"features":{"widgets":true}}"#)), (true, false));
+        let both = read(r#"{"features":{"widgets":true,"widgetsDesktop":true,"widgetsDrawer":true}}"#);
+        assert_eq!(place(&both), (true, false));
+        assert_eq!(both.active_shortcuts().widgets, "", "masaüstündeyken çekmecenin kısayolu kaydedilmez");
+        assert_eq!(place(&read(r#"{"features":{"widgetsDesktop":false,"widgetsDrawer":true}}"#)), (false, true));
+        assert_eq!(place(&read(r#"{"features":{"widgetsDesktop":false,"widgetsDrawer":false}}"#)), (false, true));
+        // Ayarlar'daki seçim iki yöne de geçer, listeler ve yerler değişmez.
+        let notch = patched(&both, &serde_json::json!({"features":{"widgetsDesktop":false}})).unwrap().sanitized();
+        assert_eq!(place(&notch), (false, true));
+        assert_eq!(notch.active_shortcuts().widgets, "Ctrl+Alt+W");
+        assert_eq!((&notch.features.widget_list, &notch.features.drawer_list), (&both.features.widget_list, &both.features.drawer_list));
+        let back = patched(&notch, &serde_json::json!({"features":{"widgetsDesktop":true}})).unwrap().sanitized();
+        assert_eq!(back, both);
+    }
+
+    #[test]
+    fn notch_defaults_and_bad_values() {
+        // Eski ayar dosyası: çentik alanları yok.
+        let s: Settings = serde_json::from_str(r#"{"features":{"widgets":true}}"#).unwrap();
+        let mut s = s.sanitized();
+        assert_eq!((s.features.notch_side.as_str(), s.features.notch_style.as_str(), s.features.notch_y), ("right", "slim", 46.0));
+        (s.features.notch_side, s.features.notch_style, s.features.notch_y) = ("left".into(), "shortcuts".into(), 140.0);
+        let mut s = s.sanitized();
+        assert_eq!((s.features.notch_side.as_str(), s.features.notch_style.as_str(), s.features.notch_y), ("left", "shortcuts", 100.0));
+        (s.features.notch_side, s.features.notch_style, s.features.notch_y) = ("top".into(), "?".into(), f64::NAN);
+        let s = s.sanitized();
+        assert_eq!((s.features.notch_side.as_str(), s.features.notch_style.as_str(), s.features.notch_y), ("right", "slim", 46.0));
+    }
+
+    #[test]
+    fn widgets_key_follows_module_and_default_is_ctrl_alt_w() {
+        let mut s = Settings::default();
+        assert!(!s.features.widgets);
+        assert_eq!(s.active_shortcuts().widgets, "", "modül kapalıyken kısayol kaydedilmez");
+        s.features.widgets = true;
+        s.features.widgets_desktop = false;
+        let s = s.sanitized();
+        assert_eq!(s.active_shortcuts().widgets, "Ctrl+Alt+W");
+        assert!(s.features.widgets_edge);
+    }
+
+    #[test]
+    fn phone_stays_off_while_unavailable() {
+        let old: Settings = serde_json::from_str(r#"{"modules":{"phone":true}}"#).unwrap();
+        assert_eq!(old.sanitized().modules.phone, crate::phone::AVAILABLE);
+    }
+
+    #[test]
+    fn weather_is_off_by_default_and_place_is_sanitized() {
+        let mut s = Settings::default();
+        assert!(!s.features.widget_weather && s.features.weather_city.is_empty(), "varsayılan kapalı, yer yok");
+        s.features.weather_city = " Ankara\n, Türkiye ".into();
+        s.features.weather_lat = 39.91987;
+        s.features.weather_lon = 999.0;
+        let s = s.sanitized();
+        assert_eq!(s.features.weather_city, "Ankara, Türkiye");
+        assert_eq!((s.features.weather_lat, s.features.weather_lon), (39.92, 180.0));
+        let mut gone = Settings::default();
+        gone.features.weather_lat = 10.0;
+        let gone = gone.sanitized();
+        assert_eq!((gone.features.weather_lat, gone.features.weather_lon), (0.0, 0.0), "yer adı yoksa koordinat da atılır");
+    }
+
+    #[test]
+    fn ask_bar_default_on_and_key_follows_switch() {
+        let mut s = Settings::default();
+        assert!(s.features.ask_bar);
+        assert_eq!(s.active_shortcuts().ask, "Ctrl+Alt+A");
+        s.features.ask_bar = false;
+        assert_eq!(s.active_shortcuts().ask, "", "kapalıyken kısayol kaydedilmez");
+        let old: Settings = serde_json::from_str(r#"{"version":1,"shortcuts":{"ask":"ctrl+alt+z"}}"#).unwrap();
+        assert_eq!(old.sanitized().shortcuts.ask, "", "adayı aç ile aynı birleşim kapanır");
+    }
+
+    #[test]
+    fn patch_changes_only_given_fields_and_keeps_guarded_ones() {
+        let mut prev = Settings::default();
+        prev.island.size = 120;
+        prev.brain.access = "mid".into();
+        prev.brain.remote_experimental = true;
+        // Ayarlar penceresi yalnız sesi, ada yalnız `welcomed`'ı değiştirir: ikisi de kalır.
+        let a = patched(&prev, &serde_json::json!({ "island": { "sound": !prev.island.sound } })).unwrap();
+        let b = patched(&a, &serde_json::json!({ "island": { "welcomed": true }, "brain": { "access": "low", "remoteExperimental": false, "githubJobs": true, "autoWatch": true, "autoWatchReview": true } })).unwrap();
+        assert!(!b.brain.auto_watch_review);
+        assert_eq!((b.island.sound, b.island.welcomed, b.island.size), (!prev.island.sound, true, 120));
+        assert_eq!((b.brain.access.as_str(), b.brain.remote_experimental, b.brain.github_jobs, b.brain.auto_watch), ("mid", true, false, false));
+        // Dizi bütün olarak yerini alır; bozuk tür hata verir, hiçbir şey değişmez.
+        let c = patched(&b, &serde_json::json!({ "sites": { "urls": ["https://a.example"] } })).unwrap();
+        assert_eq!(c.sites.urls, vec!["https://a.example".to_owned()]);
+        assert!(patched(&c, &serde_json::json!({ "island": { "size": "büyük" } })).is_err());
+    }
+
+    #[test]
+    fn no_ai_keeps_ai_modules_off_and_lists_are_clean() {
+        let old: Settings = serde_json::from_str(r#"{"version":1,"modules":{"agents":true}}"#).unwrap();
+        assert!(!old.modules.no_ai && old.modules.order.is_empty(), "eski dosyada T1 alanları boş");
+        let mut s = Settings::default();
+        s.modules.no_ai = true;
+        s.modules.brain = true;
+        s.modules.order = vec!["music".into(), "music".into(), "kötü id".into(), "agenda".into()];
+        let s = s.sanitized();
+        assert!(!s.modules.agents && !s.modules.brain && !s.features.zody_chat && !s.features.usage);
+        assert_eq!(s.modules.order, vec!["music".to_string(), "agenda".to_string()]);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(back.modules.no_ai, "noAi diske yazılıp geri okunur");
+    }
 
     #[test]
     fn old_settings_file_gets_default_shortcuts() {
@@ -719,6 +1503,10 @@ mod tests {
             approval: "ctrl+alt+o".into(),
             terminal: "Alt+Ctrl+O".into(),
             stop: "Ctrl+alt+Z".into(),
+            search: "ctrl+alt+o".into(),
+            tabs: "ctrl+TAB".into(),
+            ask: "ctrl+alt+O".into(),
+            widgets: "ctrl+alt+o".into(),
         };
         let s = Settings { shortcuts, ..Settings::default() }.sanitized();
         assert_eq!(
@@ -732,15 +1520,42 @@ mod tests {
                 approval: "Ctrl+Alt+O".into(),
                 terminal: String::new(),
                 stop: String::new(),
+                search: String::new(),
+                tabs: "Ctrl+Tab".into(),
+                ask: String::new(),
+                widgets: String::new(),
             }
         );
     }
 
+    #[test]
+    fn eski_ses_alani_sessizce_yok_sayilir() {
+        // Ses bu sürümde yok (ses-beklemede dalı): eski dosyadaki `voice` ve `shortcuts.voice` hata vermez, kaydedilmez.
+        let old: Settings = serde_json::from_str(
+            r#"{"version":1,"voice":{"mode":"shortcut","press":"hold","model":"small"},"shortcuts":{"voice":"Ctrl+Alt+V"}}"#,
+        )
+        .unwrap();
+        assert_eq!(old.shortcuts, Shortcuts::default());
+        let saved = serde_json::to_string(&old.sanitized()).unwrap();
+        assert!(!saved.contains("voice"), "ses alanı geri yazılmaz");
+    }
+
+    #[test]
+    fn search_shortcut_only_when_feature_on() {
+        let mut s = Settings::default();
+        assert!(!s.features.quick_search, "arama çubuğu varsayılan kapalı");
+        assert_eq!(s.shortcuts.search, "Ctrl+Shift+Space");
+        assert_eq!(s.active_shortcuts().search, "", "kapalıyken kısayol kaydedilmez");
+        s.features.quick_search = true;
+        assert_eq!(s.active_shortcuts().search, "Ctrl+Shift+Space");
+    }
 
     #[test]
     fn access_defaults_closed_and_bad_values_fall_back() {
         let old: Settings = serde_json::from_str(r#"{"version":1,"brain":{"model":"fast"}}"#).unwrap();
         assert_eq!(old.brain.access, "closed");
+        assert!(!old.brain.app_open_no_confirm, "eski ayar dosyasında uygulama açma kartlı kalır");
+        assert_eq!(old.phone_files.max_mb, 200, "eski ayar dosyasında telefon dosya sınırı 200 MB");
         let mut s = Settings::default();
         s.brain.access = "root".into();
         assert_eq!(s.sanitized().brain.access, "closed");
@@ -800,6 +1615,48 @@ mod tests {
         .sanitized();
         assert_eq!((odd.appearance.theme.as_str(), odd.appearance.surface.as_str(), odd.island.hover.as_str()), ("gece", "lacivert", "auto"));
         assert_eq!(odd.island.reveal, "hover");
+        // G12: eski "hareketleri azalt" Kapalı'ya döner; bilinmeyen değer Tam olur.
+        let reduced = Settings { island: IslandPrefs { reduce_motion: true, ..IslandPrefs::default() }, ..Settings::default() }.sanitized();
+        assert_eq!((reduced.island.motion.as_str(), reduced.island.reduce_motion), ("off", true));
+        let less = Settings { island: IslandPrefs { motion: "less".into(), ..IslandPrefs::default() }, ..Settings::default() }.sanitized();
+        assert_eq!((less.island.motion.as_str(), less.island.reduce_motion), ("less", false));
+        let bad = Settings { island: IslandPrefs { motion: "turbo".into(), ..IslandPrefs::default() }, ..Settings::default() }.sanitized();
+        assert_eq!(bad.island.motion, "full");
+    }
+
+    #[test]
+    fn sekmeler_gecisi_bir_kez() {
+        // Güncellemeden önceki dosya, Kokpit seçili: ilk açılışta bir kez Sekmeler'e geçer.
+        let old: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"layout":"cockpit","glass":false}}"#).unwrap();
+        let mut old = old.sanitized();
+        assert!(old.migrate_tabs(), "eski dosya geçirilir");
+        assert_eq!(old.appearance.layout, "tabs");
+        assert!(!old.appearance.glass, "diğer görünüm ayarlarına dokunulmaz");
+        // Kaydedilen dosya bayrağı taşır; kullanıcı sonra Zody seçerse bir daha geçilmez.
+        let saved = serde_json::to_string(&old).unwrap();
+        let mut again: Settings = serde_json::from_str(&saved).unwrap();
+        again.appearance.layout = "zody".into();
+        let mut again = again.sanitized();
+        assert!(!again.migrate_tabs(), "ikinci açılışta geçiş yok");
+        assert_eq!(again.appearance.layout, "zody", "sonraki seçim korunur");
+        // Yeni kurulum zaten Sekmeler, geçiş gerekmez.
+        let mut fresh = Settings::fresh().sanitized();
+        assert_eq!(fresh.appearance.layout, "tabs");
+        assert!(!fresh.migrate_tabs());
+        // `appearance` bölümü hiç olmayan eski dosya da Sekmeler'le açılır.
+        let mut bare: Settings = serde_json::from_str(r#"{"version":1}"#).unwrap();
+        bare.migrate_tabs();
+        assert_eq!(bare.appearance.layout, "tabs");
+    }
+
+    #[test]
+    fn charge_moment_alone_keeps_power_listener() {
+        let mut s = Settings::default();
+        s.features.battery = false;
+        s.features.battery_alerts = false;
+        assert!(s.power_wanted(), "şarj anı açıkken güç olayı dinlenir");
+        s.features.charge_moment = false;
+        assert!(!s.power_wanted(), "üçü de kapalıysa Windows kaydı bırakılır");
     }
 
     #[test]
@@ -811,22 +1668,72 @@ mod tests {
         assert_eq!(old.appearance.theme, "gul");
         assert_eq!(old.features, Features::default());
         assert!(!old.features.wait_alert, "bildirim yoran uyarı varsayılan kapalı");
-        assert!(old.features.done_summary && old.features.battery && old.features.battery_alerts);
+        assert!(old.features.done_summary && old.features.battery && old.features.battery_alerts && old.features.charge_moment);
         assert!(old.features.cover_tint && old.features.focus && old.features.shelf, "Dalga C özellikleri eski dosyada açık gelir");
         let odd = Settings {
             appearance: Appearance { look: "classic".into(), look_asked: false, ..Appearance::default() },
-            features: Features { wait_alert_min: 7, ..Features::default() },
+            features: Features { wait_alert_min: 7, limit_resume: "always".into(), nudge_every_min: 5, ..Features::default() },
             ..Settings::default()
         }
         .sanitized();
         assert_eq!((odd.appearance.look.as_str(), odd.appearance.look_asked), ("new", true), "eski Klasik seçimi tek görünüme taşınır");
         assert_eq!(odd.features.wait_alert_min, 10);
+        assert_eq!(odd.features.limit_resume, "ask", "L1: bilinmeyen kip Sor'a döner");
+        assert_eq!(odd.features.nudge_every_min, 60, "Z8: saatte birden sık dürtme yok");
         let fresh = Settings::fresh().sanitized();
         assert_eq!((fresh.appearance.look.as_str(), fresh.appearance.look_asked), ("new", true), "yeni kurulum Yeni görünümle, sorusuz");
-        assert_eq!(old.appearance.layout, "zody", "eski dosya Zody düzeninde açılır");
+        assert_eq!(old.appearance.layout, "tabs", "temasız eski dosya Sekmeler'le açılır");
+        assert!(!old.appearance.tabs_migrated, "eski dosyada geçiş bayrağı yok");
         assert!(old.apps.is_empty());
         let odd = Settings { appearance: Appearance { layout: "grid".into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
-        assert_eq!(odd.appearance.layout, "zody");
+        assert_eq!(odd.appearance.layout, "tabs", "bilinmeyen tema Sekmeler olur");
+        let cockpit = Settings { appearance: Appearance { layout: "cockpit".into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
+        assert_eq!(cockpit.appearance.layout, "cockpit", "Kokpit teması korunur");
+        let tabs = Settings { appearance: Appearance { layout: "tabs".into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
+        assert_eq!(tabs.appearance.layout, "tabs", "Sekmeler teması (T2) korunur");
+        assert_eq!(tabs.appearance.tabs_home, "ai", "açılış ekranı varsayılanı AI Yöneticisi");
+        let home: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"tabsHome":"welcome"}}"#).unwrap();
+        assert_eq!(home.sanitized().appearance.tabs_home, "welcome", "Karşılama Ekranı korunur");
+        let odd_home: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"tabsHome":"saat"}}"#).unwrap();
+        assert_eq!(odd_home.sanitized().appearance.tabs_home, "ai", "bilinmeyen açılış ekranı AI olur");
+        assert_eq!(tabs.appearance.home, HomePrefs::default(), "eski dosyada karşılama parçaları varsayılan");
+        let pieces: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"home":{"preset":"x","daily":["ai","ai","foo","music"],"work":[]}}}"#).unwrap();
+        let pieces = pieces.sanitized().appearance.home;
+        assert_eq!((pieces.preset.as_str(), pieces.daily, pieces.work), ("daily", vec!["ai".to_string(), "music".to_string()], vec![]), "bilinmeyen ve yinelenen parça atılır, boş liste kalır");
+        let named = Settings { appearance: Appearance { name: "  Deniz
+ ".into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
+        assert_eq!(named.appearance.name, "Deniz", "ad kırpılır, satır sonu atılır");
+        let long = Settings { appearance: Appearance { name: "ş".repeat(40), ..Appearance::default() }, ..Settings::default() }.sanitized();
+        assert_eq!(long.appearance.name.chars().count(), MAX_NAME);
+    }
+
+    #[test]
+    fn greet_day_defaults_empty_and_sanitizes() {
+        // K5: Kokpit'in günlük selam günü. Eski dosyada yok: boş gelir, selam bir kez görünür.
+        let old: Settings = serde_json::from_str(r#"{"version":1,"island":{"welcomed":true}}"#).unwrap();
+        assert_eq!(old.island.greet_day, "");
+        let day = |d: &str| Settings { island: IslandPrefs { greet_day: d.into(), ..IslandPrefs::default() }, ..Settings::default() }.sanitized().island.greet_day;
+        assert_eq!(day(" 2026-12-05 "), "2026-12-05");
+        for bad in ["2026-13-01", "2026-12-00", "2026/12/05", "26-12-05", "2026-1a-05", "dün", "2026-12-055", "２026-12-05", ""] {
+            assert_eq!(day(bad), "", "{bad} boşalmalı");
+        }
+    }
+
+    #[test]
+    fn setup_rows_sanitize_and_old_files_show_no_dot() {
+        // Kurulum listesi: eski dosyada alan yok, nokta çıkmaz; "dünden kalan" varsayılan açık.
+        let old: Settings = serde_json::from_str(r#"{"version":1,"island":{"welcomed":true}}"#).unwrap();
+        assert!(old.island.setup.is_empty() && !old.island.setup_pending);
+        assert!(old.features.recall);
+        let rows = |r: &[&str], pending: bool| {
+            let island = IslandPrefs { setup: r.iter().map(|s| s.to_string()).collect(), setup_pending: pending, ..IslandPrefs::default() };
+            Settings { island, ..Settings::default() }.sanitized().island
+        };
+        let s = rows(&["agents", "bilinmez", "agents", "name"], true);
+        assert_eq!(s.setup, ["agents", "name"]);
+        assert!(s.setup_pending, "yarım kurulum noktası kalır");
+        let all = rows(&["reveal", "practice", "agents", "name"], true);
+        assert!(!all.setup_pending, "dört satır bitince nokta kalkar");
     }
 
     #[test]

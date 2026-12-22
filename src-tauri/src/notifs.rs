@@ -1,0 +1,199 @@
+//! Windows bildirimleri (deneme, Dock saat paneli için): `Windows.UI.Notifications.Management.UserNotificationListener`.
+//!
+//! Erişim kullanıcı onayına bağlı (`RequestAccessAsync`); onay verildiyse işlem merkezindeki tost bildirimleri
+//! okunur: uygulama adı, başlık (ilk metin), metin (kalanlar), oluşturulma zamanı.
+//! Arka planda iş yok, `NotificationChanged` aboneliği yok: yalnız çağrıldığında okunur.
+//!
+//! Paket kimliği konusu: sonuç `real_listener` (ignore) testinde gerçekten denendi; ayrıntı rapor/devir notunda.
+//! Tauri komutları `widgets.rs`'te (Dock takvim paneli). Bildirim metni log'a yazılmaz (sert kural 6).
+
+use serde::Serialize;
+use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
+use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Access {
+    Allowed,
+    Denied,
+    /// Kullanıcı henüz karar vermedi.
+    Unspecified,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notif {
+    pub id: u32,
+    pub app: String,
+    /// Kaynak uygulamanın AppUserModelId'si (simge ve açma için; boş olabilir).
+    pub aumid: String,
+    pub title: String,
+    pub body: String,
+    /// Unix ms.
+    pub at: i64,
+}
+
+/// 1601-01-01 ile 1970-01-01 arası, 100 ns biriminde.
+const EPOCH_DIFF_TICKS: i64 = 116_444_736_000_000_000;
+
+/// WinRT `DateTime.UniversalTime` (1601'den beri 100 ns) → Unix ms.
+pub fn ticks_to_unix_ms(ticks: i64) -> i64 {
+    (ticks - EPOCH_DIFF_TICKS) / 10_000
+}
+
+/// Tostun metin öğeleri: ilki başlık, kalanlar satır satır metin. Boşlar atlanır.
+pub fn split_texts(texts: Vec<String>) -> (String, String) {
+    let mut it = texts.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let title = it.next().unwrap_or_default();
+    let body = it.collect::<Vec<_>>().join("\n");
+    (title, body)
+}
+
+fn map_access(s: UserNotificationListenerAccessStatus) -> Access {
+    match s {
+        UserNotificationListenerAccessStatus::Allowed => Access::Allowed,
+        UserNotificationListenerAccessStatus::Denied => Access::Denied,
+        _ => Access::Unspecified,
+    }
+}
+
+/// Hata metni: HRESULT onaltılık ve Windows'un iletisi (log/rapor için; içerik yok).
+pub fn describe_error(e: &windows::core::Error) -> String {
+    format!("0x{:08X} {}", e.code().0 as u32, e.message())
+}
+
+fn listener() -> Result<UserNotificationListener, String> {
+    UserNotificationListener::Current().map_err(|e| describe_error(&e))
+}
+
+/// Şu anki izin durumu (soru sormaz).
+pub fn access_status() -> Result<Access, String> {
+    listener()?.GetAccessStatus().map(map_access).map_err(|e| describe_error(&e))
+}
+
+/// İzin ister (Windows'un onay penceresi/ayarı) ve kararı bekler. Uygulama `request_access_split` kullanır.
+#[cfg(test)]
+pub fn request_access() -> Result<Access, String> {
+    request_access_split()?()
+}
+
+/// İzin ister (Windows'un onay penceresi/ayarı). Belgeye göre arayüz iş parçacığından çağrılmalı. İki adımda: bu fonksiyon isteği başlatır (arayüz iş parçacığında çağrılmalı), dönen bekleyici
+/// sonucu başka bir iş parçacığında bekler; arayüz iş parçacığı kullanıcının kararını beklerken donmaz.
+pub fn request_access_split() -> Result<impl FnOnce() -> Result<Access, String> + Send, String> {
+    let op = listener()?.RequestAccessAsync().map_err(|e| describe_error(&e))?;
+    Ok(move || op.join().map(map_access).map_err(|e| describe_error(&e)))
+}
+
+fn read_one(n: &UserNotification) -> windows::core::Result<Notif> {
+    let id = n.Id()?;
+    let info = n.AppInfo().ok();
+    let app = info.as_ref().and_then(|a| a.DisplayInfo().ok()).and_then(|d| d.DisplayName().ok()).map(|s| s.to_string()).unwrap_or_default();
+    let aumid = info.as_ref().and_then(|a| a.AppUserModelId().ok()).map(|s| s.to_string()).unwrap_or_default();
+    let at = n.CreationTime().map(|t| ticks_to_unix_ms(t.UniversalTime)).unwrap_or(0);
+    let texts = n
+        .Notification()
+        .and_then(|x| x.Visual())
+        .and_then(|v| v.GetBinding(&KnownNotificationBindings::ToastGeneric()?))
+        .and_then(|b| b.GetTextElements())
+        .map(|list| list.into_iter().filter_map(|t| t.Text().ok()).map(|t| t.to_string()).collect())
+        .unwrap_or_default();
+    let (title, body) = split_texts(texts);
+    Ok(Notif { id, app, aumid, title, body, at })
+}
+
+fn allowed_listener() -> Result<UserNotificationListener, String> {
+    let l = listener()?;
+    if l.GetAccessStatus().map(map_access).map_err(|e| describe_error(&e))? != Access::Allowed {
+        return Err("Bildirimlere erişim izni yok.".into());
+    }
+    Ok(l)
+}
+
+/// Tek bildirimi işlem merkezinden kaldırır.
+pub fn remove(id: u32) -> Result<(), String> {
+    allowed_listener()?.RemoveNotification(id).map_err(|e| describe_error(&e))
+}
+
+/// Bütün bildirimleri kaldırır.
+pub fn clear() -> Result<(), String> {
+    allowed_listener()?.ClearNotifications().map_err(|e| describe_error(&e))
+}
+
+/// İşlem merkezindeki tost bildirimleri, yeniden eskiye. İzin yoksa hata.
+pub fn list() -> Result<Vec<Notif>, String> {
+    let l = allowed_listener()?;
+    let items = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|op| op.join()).map_err(|e| describe_error(&e))?;
+    let mut out: Vec<Notif> = items.into_iter().filter_map(|n| read_one(&n).ok()).collect();
+    out.sort_by_key(|n| std::cmp::Reverse(n.at));
+    Ok(out)
+}
+
+/// `NotificationChanged` aboneliği (Dock rozetleri, yalnız dock açıkken). Bırakılınca abonelik kaldırılır.
+/// Paketsiz exe'de Windows aboneliği reddedebilir; o zaman `start` hata döner, çağıran seyrek yoklamaya geçer.
+pub struct Watch {
+    listener: UserNotificationListener,
+    token: i64,
+}
+
+impl Watch {
+    /// İzin varsa abone olur; `changed` her bildirim eklenip kaldırılınca (Windows iş parçacığında) çağrılır.
+    pub fn start(changed: impl Fn() + Send + Sync + 'static) -> Result<Watch, String> {
+        use windows::Foundation::TypedEventHandler;
+        let listener = allowed_listener()?;
+        let handler = TypedEventHandler::new(move |_, _| {
+            changed();
+            Ok(())
+        });
+        let token = listener.NotificationChanged(&handler).map_err(|e| describe_error(&e))?;
+        Ok(Watch { listener, token })
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.listener.RemoveNotificationChanged(self.token);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ticks_convert_to_unix_ms() {
+        assert_eq!(ticks_to_unix_ms(EPOCH_DIFF_TICKS), 0);
+        // 2026-12-16T00:00:00Z = 1_797_379_200_000 ms
+        assert_eq!(ticks_to_unix_ms(EPOCH_DIFF_TICKS + 1_797_379_200_000 * 10_000), 1_797_379_200_000);
+    }
+
+    #[test]
+    fn texts_split_into_title_and_body() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(split_texts(v(&["Ali", "Merhaba", " nasılsın "])), ("Ali".into(), "Merhaba\nnasılsın".into()));
+        assert_eq!(split_texts(v(&["", "Başlık"])), ("Başlık".into(), String::new()));
+        assert_eq!(split_texts(Vec::new()), (String::new(), String::new()));
+    }
+
+    /// Kurulu olmayan (unpackaged) exe'de dinleyici çalışıyor mu: `cargo test --lib notifs -- --ignored --nocapture`.
+    /// Her adımın sonucunu yazar; çökmeden hata kodunu görmek için `expect` kullanılmaz.
+    #[test]
+    #[ignore]
+    fn real_listener() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        println!("Current: {:?}", listener().map(|_| "tamam"));
+        println!("GetAccessStatus: {:?}", access_status());
+        println!("RequestAccessAsync: {:?}", request_access());
+        match list() {
+            Ok(items) => {
+                println!("GetNotificationsAsync: {} bildirim", items.len());
+                for n in items.iter().take(5) {
+                    // Yalnız yerel denemede ekrana; log'a yazılmaz.
+                    println!("  {} | {} | {} | {}", n.at, n.app, n.title, n.body.chars().take(40).collect::<String>());
+                }
+            }
+            Err(e) => println!("GetNotificationsAsync: hata {e}"),
+        }
+    }
+}

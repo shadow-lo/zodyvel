@@ -91,7 +91,7 @@ fn open_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("update.html".into()))
         .title("Zodyvel · Güncelleme")
-        .inner_size(460.0, 380.0)
+        .inner_size(520.0, 560.0)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
@@ -100,8 +100,9 @@ fn open_window(app: &AppHandle) {
         .center()
         .focused(true)
         .build();
-    if let Err(error) = built {
-        eprintln!("Güncelleme penceresi açılamadı: {error}");
+    match built {
+        Ok(window) => crate::dock::winwatch::show_own(&window),
+        Err(error) => eprintln!("Güncelleme penceresi açılamadı: {error}"),
     }
 }
 
@@ -153,12 +154,18 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
         update
     };
     let mut done: u64 = 0;
+    let mut last: Option<std::time::Instant> = None;
     let emitter = app.clone();
     let result = update
         .download(
             move |chunk, total| {
                 done += chunk as u64;
-                let _ = emitter.emit("update-progress", Progress { done, total });
+                // Her parça değil, en çok 100 ms'de bir ve yalnız güncelleme penceresine (1-P1-09); son parça hep gider.
+                let finished = total.is_some_and(|t| done >= t);
+                if finished || last.is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(100)) {
+                    last = Some(std::time::Instant::now());
+                    let _ = emitter.emit_to(LABEL, "update-progress", Progress { done, total });
+                }
             },
             || {},
         )
@@ -187,7 +194,11 @@ pub fn update_install(app: AppHandle) -> Result<(), String> {
             _ => return Err("Önce güncellemeyi indirmelisin.".into()),
         }
     };
-    update.install(bytes).map_err(|e| e.to_string())?;
+    crate::dock::before_update(&app);
+    if let Err(error) = update.install(bytes) {
+        crate::dock::update_failed(&app);
+        return Err(error.to_string());
+    }
     app.exit(0);
     Ok(())
 }

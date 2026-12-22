@@ -16,7 +16,7 @@
 }
 
 .group {
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.02), transparent), var(--surface);
+  background: linear-gradient(180deg, var(--wa-2), transparent), var(--surface);
   border: 1px solid var(--line);
   border-radius: 14px;
   margin-bottom: 20px;
@@ -70,6 +70,55 @@ label.row {
 .row .tx small {
   color: var(--text-3);
   font-size: var(--fs-12);
+  /* Denetim Merkezi: uzun açıklama iki satırda kesilir; tamamı ipucunda (Settings.svelte). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* "Gelişmiş" katlaması: nadir ayarlar kapalı gelir. Ok yalnız transform ile döner. */
+details.adv {
+  border-top: 1px solid var(--line);
+}
+details.adv > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: var(--fs-12-5);
+  font-weight: 600;
+}
+details.adv > summary::-webkit-details-marker {
+  display: none;
+}
+details.adv > summary span {
+  color: var(--text-3);
+  font-weight: 400;
+}
+details.adv > summary::after {
+  content: '';
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--t-fast) var(--ease);
+}
+details.adv[open] > summary::after {
+  transform: rotate(-135deg);
+}
+details.adv > summary:hover {
+  color: var(--text);
+}
+details.adv > summary + .row,
+details.adv + .row {
+  border-top: 1px solid var(--line);
 }
 .row .tx .warn,
 .warn {
@@ -103,7 +152,7 @@ input.switch::after {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   transition: transform var(--t-base) var(--spring);
 }
 input.switch:checked {
@@ -199,7 +248,7 @@ button:focus-visible {
 .seg button.on {
   background: var(--surface-3);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 1px 0 var(--wa-6);
 }
 
 .mono {
@@ -232,4 +281,24 @@ button:focus-visible {
   100% {
     opacity: 0;
   }
+}
+
+/* Açılır seçimler: temaya uyan zemin (Windows'un gri kutusu yerine). */
+select.pick {
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+select.pick option {
+  background: var(--island);
+  color: var(--text);
+}
+select.pick:disabled {
+  opacity: 0.5;
 }

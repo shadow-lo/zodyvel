@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
   // Modlar (Faz 5a, K4; eskiz design/eskiz-paket2.html §4–5): solda mod listesi, sağda seçili modun süresi ve
   // başlarken yapacakları; mod açıkken sağda büyük halka, açık eylemler ve odak döngüsünün yeri. Eylemler yalnız
   // Windows'ta gerçekten yapabildiklerimiz: bildirim süzgeci, müzik, uygulama kapat/aç, Zody'nin sesi, 25/5 odak.
   // Anahtarlar tanımı hemen kaydeder (bir dahaki sefere de öyle başlar). Dalgalı ışık yok (yalnız onay, raf ve
-  // AI ayrıntısında; karar 9 Kasım). Saniyelik sayaç yalnız mod çalışırken ve bu ekran açıkken ilerler.
+  // AI ayrıntısında; 9 Kasım). Saniyelik sayaç yalnız mod çalışırken ve bu ekran açıkken ilerler.
   import { clockText } from '../../lib/clock-cards';
   import { call, inTauri } from '../../lib/ipc';
   import { data, startTyping, todayApply, type IslandContext } from '../../lib/store.svelte';
@@ -34,12 +35,10 @@
   const sel = $derived(modes.find(m => m.id === selId) ?? null);
   const showRun = $derived(run !== null && run.id === selId);
 
-  let now = $state(Date.now());
+  const now = $derived(seconds.now);
   $effect(() => {
     if (!run || run.paused) return;
-    now = Date.now();
-    const id = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(id);
+    return tickSeconds();
   });
 
   let error = $state<string | null>(null);
@@ -204,6 +203,7 @@
                 <div class="muted">Bu mod yalnız süre tutuyor.</div>
               {/each}
               {#if run.closed.length}<div class="muted">Kapatıldı: {run.closed.map(a => a.name).join(', ')}</div>{/if}
+              {#if run.leftOpen?.length}<div class="muted">Kapanmadı, kaydedilmemiş iş olabilir: {run.leftOpen.join(', ')}</div>{/if}
             </div>
             {#if run.focus}
               <div>
@@ -284,7 +284,7 @@
 
 <style>
   .body {
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     padding: 0 10px 10px;
     display: flex;
   }
@@ -299,7 +299,6 @@
   .card {
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: 16px;
     min-height: 0;
   }
@@ -329,8 +328,8 @@
     background: var(--glass);
   }
   .row.sel {
-    background: linear-gradient(90deg, color-mix(in srgb, var(--k) 20%, transparent), rgb(255 255 255 / 0.03));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 35%, transparent);
+    background: var(--wa-6);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .nm {
     min-width: 0;
@@ -358,7 +357,7 @@
     gap: 5px;
     font-size: var(--fs-11);
     font-weight: 600;
-    color: var(--k);
+    color: var(--text);
     font-variant-numeric: tabular-nums;
   }
   .live i,
@@ -367,7 +366,6 @@
     height: 6px;
     border-radius: 50%;
     background: var(--k);
-    box-shadow: 0 0 8px var(--k);
   }
   .row.add {
     margin-top: auto;
@@ -441,15 +439,15 @@
   }
   .pl.on {
     color: var(--text);
-    background: color-mix(in srgb, var(--k) 24%, var(--surface-3));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 60%, transparent);
+    background: var(--wa-14);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   input {
     font: inherit;
     font-size: var(--fs-12);
     color: var(--text);
     background: var(--surface-3);
-    border: 1px solid var(--k);
+    border: 1px solid var(--line-strong);
     border-radius: 99px;
     padding: 3px 10px;
     outline: none;
@@ -480,8 +478,8 @@
     min-width: 0;
     padding: 5px 8px;
     border-radius: 10px;
-    border: 1px solid rgb(255 255 255 / 0.05);
-    background: rgb(255 255 255 / 0.03);
+    border: 1px solid var(--wa-5);
+    background: var(--wa-3);
     font-size: var(--fs-12);
     color: var(--text-2);
     text-align: left;
@@ -508,7 +506,7 @@
     padding: 0 2px;
   }
   .act .x:hover {
-    color: var(--red);
+    color: var(--text);
   }
   .sw2 {
     position: relative;
@@ -531,12 +529,12 @@
     transition: transform var(--t-fast) var(--ease);
   }
   .sw2.on {
-    background: color-mix(in srgb, var(--k) 70%, #000);
+    background: var(--text-2);
     box-shadow: none;
   }
   .sw2.on::after {
     transform: translateX(11px);
-    background: #fff;
+    background: var(--knob);
   }
   .go2 {
     margin-top: auto;
@@ -550,17 +548,15 @@
     padding: 8px 18px;
     font-size: var(--fs-13-5);
     font-weight: 650;
-    color: #fff;
+    color: var(--primary-ink);
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--k) 65%, #fff), var(--k));
-    box-shadow:
-      0 0 20px color-mix(in srgb, var(--k) 45%, transparent),
-      inset 0 1px 0 rgb(255 255 255 / 0.35);
+    background: var(--primary-bg);
+    box-shadow: inset 0 0 0 1px var(--primary-line);
   }
   .start svg {
-    fill: #fff;
+    fill: currentColor;
     stroke: none;
   }
   .start:disabled {
@@ -589,7 +585,7 @@
     color: var(--text);
   }
   .btn.danger:hover {
-    color: var(--red);
+    color: var(--text);
   }
   .ib {
     width: 28px;
@@ -614,7 +610,7 @@
   }
   .glyph.on {
     opacity: 1;
-    box-shadow: inset 0 0 0 1.5px var(--k);
+    box-shadow: inset 0 0 0 1.5px var(--wa-50);
   }
   .sw {
     width: 20px;
@@ -638,8 +634,8 @@
     border-radius: 99px;
     font-size: var(--fs-12);
     font-weight: 600;
-    color: var(--k);
-    background: color-mix(in srgb, var(--k) 16%, transparent);
+    color: var(--text-2);
+    background: var(--wa-7);
   }
   .runr {
     flex: 1;
@@ -668,10 +664,7 @@
     font-weight: 300;
     letter-spacing: -0.02em;
     line-height: 1;
-    background: linear-gradient(180deg, #fff 40%, var(--k));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--text);
   }
   .big .n small {
     font-size: var(--fs-11);
@@ -701,7 +694,7 @@
     height: 14px;
     flex: none;
     fill: none;
-    stroke: var(--k);
+    stroke: var(--text-2);
     stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -727,11 +720,10 @@
     width: 8px;
   }
   .cycle i.done {
-    background: var(--k);
+    background: var(--text-2);
   }
   .cycle i.now {
-    background: linear-gradient(90deg, var(--k) 50%, var(--surface-3) 50%);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--k) 60%, transparent);
+    background: linear-gradient(90deg, var(--text-2) 50%, var(--surface-3) 50%);
   }
   .cycle span {
     margin-left: 6px;
@@ -741,6 +733,6 @@
     right: 14px;
     top: 8px;
     font-size: var(--fs-11);
-    color: var(--red);
+    color: var(--text-2);
   }
 </style>

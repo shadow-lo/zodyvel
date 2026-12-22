@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-system"
+description = "Enables the widgets_system command without any pre-configured scope."
+commands.allow = ["widgets_system"]
+
+[[permission]]
+identifier = "deny-widgets-system"
+description = "Denies the widgets_system command without any pre-configured scope."
+commands.deny = ["widgets_system"]

@@ -41,7 +41,7 @@
     wanted === 'new' && newAtStart ? 'new' : (firstTarget(data.agents, wanted === 'new' ? null : (wanted ?? data.selected), newAtStart) ?? ''),
   );
   data.writeTarget = null;
-  // Raftan "Claude'a sor": sahne açılırken eklenen dosyalar (× ile çıkarılır). Gönderilince metne yol olarak eklenir.
+  // Raftan "AI aracına sor": sahne açılırken eklenen dosyalar (× ile çıkarılır). Gönderilince metne yol olarak eklenir.
   let attached = $state<Attachment[]>(data.writeAttach);
   data.writeAttach = [];
 
@@ -366,8 +366,8 @@
   }
   .pill.on {
     color: var(--text);
-    border-color: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    border-color: var(--line-strong);
+    background: var(--wa-10);
   }
   .pill.off {
     opacity: 0.45;
@@ -391,18 +391,18 @@
     padding: 0 10px;
   }
   .pill.add {
-    color: var(--accent-soft);
+    color: var(--text-2);
   }
   .wait {
     flex: none;
     padding: 3px 10px;
     border-radius: 999px;
     font-size: var(--fs-11);
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 14%, transparent);
+    color: var(--text);
+    background: var(--wa-10);
   }
   .wait:hover {
-    background: color-mix(in srgb, var(--amber) 24%, transparent);
+    background: var(--wa-16);
   }
   .main {
     flex: 1;
@@ -414,8 +414,6 @@
     border-radius: 16px;
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
-    background-image: var(--card-sheen);
   }
   .z {
     flex: none;
@@ -423,7 +421,7 @@
     border-radius: 50%;
   }
   .halo {
-    background: radial-gradient(circle, color-mix(in srgb, var(--tone) 26%, transparent) 0, transparent 68%);
+    background: none;
   }
   .col {
     flex: 1;
@@ -485,8 +483,8 @@
     gap: 2px;
     padding: 0 2px 0 8px;
     border-radius: 7px;
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    color: var(--accent-soft);
+    background: var(--wa-8);
+    color: var(--text-2);
     font-size: var(--fs-11);
     font-weight: 600;
   }
@@ -509,8 +507,8 @@
     background: var(--surface-2);
   }
   .box:focus-within {
-    border-color: var(--accent-soft);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+    border-color: var(--line-strong);
+    box-shadow: none;
   }
   textarea {
     flex: 1;
@@ -527,7 +525,7 @@
     font-size: var(--fs-12-5);
     line-height: 1.3;
     /* İmleç yanıp sönmez: boşta animasyon yok. */
-    caret-color: var(--accent-soft);
+    caret-color: var(--text);
   }
   textarea::placeholder {
     color: var(--text-3);
@@ -539,8 +537,8 @@
     border-radius: 8px;
     font-size: var(--fs-12);
     font-weight: 600;
-    color: var(--on-accent);
-    background: var(--accent);
+    color: var(--primary-ink);
+    background: var(--primary-bg);
   }
   .send:disabled {
     opacity: 0.45;
@@ -557,13 +555,13 @@
     overflow: hidden;
   }
   .hint.ok {
-    color: var(--green);
+    color: var(--text);
   }
   .err {
-    color: var(--red);
+    color: var(--text);
   }
   .inl {
-    color: var(--accent-soft);
+    color: var(--text-2);
     text-decoration: underline;
     text-underline-offset: 2px;
   }
@@ -638,7 +636,7 @@
   }
   .list button:hover {
     color: var(--text);
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    background: var(--wa-8);
   }
   .list b {
     font-weight: 600;

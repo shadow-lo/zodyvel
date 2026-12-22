@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-mark"
+description = "Enables the report_mark command without any pre-configured scope."
+commands.allow = ["report_mark"]
+
+[[permission]]
+identifier = "deny-report-mark"
+description = "Denies the report_mark command without any pre-configured scope."
+commands.deny = ["report_mark"]

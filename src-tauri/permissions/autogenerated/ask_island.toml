@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ask-island"
+description = "Enables the ask_island command without any pre-configured scope."
+commands.allow = ["ask_island"]
+
+[[permission]]
+identifier = "deny-ask-island"
+description = "Denies the ask_island command without any pre-configured scope."
+commands.deny = ["ask_island"]

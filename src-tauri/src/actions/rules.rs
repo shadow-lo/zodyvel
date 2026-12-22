@@ -41,6 +41,8 @@ pub struct Tur {
     pub dis_icerik: bool,
     /// Kullanıcının isteğinin kısa özeti (denetim kaydı için; sınırlanır ve ayıklanır).
     pub istek: String,
+    /// İstek sesle geldi (SES_PLANI §6): denetim kaydında kaynak "voice". `dis_icerik` de baştan açıktır.
+    pub ses: bool,
 }
 
 #[allow(dead_code)]

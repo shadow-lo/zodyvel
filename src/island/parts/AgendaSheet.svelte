@@ -24,7 +24,7 @@
   let f = $state<PlanForm>(untrack(() => ({ ...initial })));
   let lastTime = untrack(() => initial.time) ?? '09:00';
   const allDay = $derived(f.time === null);
-  const k = $derived(f.color || 'var(--accent)');
+  const k = $derived(f.color || 'var(--text-3)');
   const REPEATS: [Repeat, string][] = [['none', 'Hiç'], ['daily', 'Her gün'], ['weekdays', 'Hafta içi'], ['days', 'Günler']];
   const DAYS = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
   const LEADS = [0, LEAD_MINUTES, 15, 30];
@@ -186,11 +186,11 @@
     z-index: 5;
     padding: 14px 16px 12px;
     border-radius: 18px;
-    background: linear-gradient(180deg, rgb(40 42 54 / 0.97), rgb(22 23 31 / 0.97));
+    background: linear-gradient(180deg, var(--sheet-hi), var(--sheet-lo));
     border: 1px solid var(--line-strong);
     box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.08),
-      0 18px 40px rgb(0 0 0 / 0.6);
+      inset 0 1px 0 var(--wa-8),
+      0 18px 40px var(--ka-60);
     display: flex;
     flex-direction: column;
     gap: 9px;
@@ -272,7 +272,7 @@
     padding: 0 10px;
     border-radius: 10px;
     background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 55%, transparent);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .dot {
     flex: none;
@@ -323,8 +323,8 @@
   }
   .pl.on {
     color: var(--text);
-    background: color-mix(in srgb, var(--k) 26%, var(--surface-3));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 60%, transparent);
+    background: var(--wa-14);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .sw-c {
     width: 18px;
@@ -389,17 +389,17 @@
     transition: transform var(--t-fast) var(--ease);
   }
   .sw.on {
-    background: color-mix(in srgb, var(--k) 70%, #000);
+    background: var(--text-2);
     box-shadow: none;
   }
   .sw.on::after {
     transform: translateX(13px);
-    background: #fff;
+    background: var(--knob);
   }
   .err {
     margin: 0;
     font-size: var(--fs-11-5);
-    color: var(--amber);
+    color: var(--text-2);
   }
   .foot {
     display: flex;
@@ -432,12 +432,12 @@
     background: none;
   }
   .btn.danger:hover {
-    color: var(--red);
+    color: var(--text);
   }
   .btn.acc {
-    background: var(--accent);
-    border-color: transparent;
-    color: var(--on-accent);
+    background: var(--primary-bg);
+    border-color: var(--primary-line);
+    color: var(--primary-ink);
     font-weight: 650;
   }
   .btn.acc:disabled {

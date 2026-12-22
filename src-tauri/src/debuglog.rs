@@ -10,6 +10,10 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ON: OnceLock<AtomicBool> = OnceLock::new();
+/// Kayıt bu boyutu geçince `debug.log.1`'e döner (öncekinin üstüne); en çok ~2 MB disk.
+const MAX_BYTES: u64 = 1024 * 1024;
+/// Sorun bildir'den açılan kalıcı kayıt bu kadar gün sonra kendiliğinden kapanır.
+const MARKER_DAYS: u64 = 7;
 
 /// `%LOCALAPPDATA%\Zodyvel`; kayıt başlarken yoksa oluşturulur.
 pub fn dir() -> PathBuf {
@@ -24,8 +28,18 @@ fn marker() -> PathBuf {
     dir().join("debug.on")
 }
 
+/// İşaret dosyası var ve 7 günden eski değil; eskiyse silinir (açık unutulan kayıt büyümesin).
+fn marker_active() -> bool {
+    let Ok(meta) = fs::metadata(marker()) else { return false };
+    let old = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > MARKER_DAYS * 86_400);
+    if old {
+        let _ = fs::remove_file(marker());
+    }
+    !old
+}
+
 fn state() -> &'static AtomicBool {
-    ON.get_or_init(|| AtomicBool::new(std::env::var("ZODYVEL_DEBUG").as_deref() == Ok("1") || marker().exists()))
+    ON.get_or_init(|| AtomicBool::new(std::env::var("ZODYVEL_DEBUG").as_deref() == Ok("1") || marker_active()))
 }
 
 pub fn enabled() -> bool {
@@ -54,7 +68,17 @@ pub fn line(text: impl AsRef<str>) {
     write_row(text.as_ref());
 }
 
+/// Dosya sınırı geçtiyse `debug.log.1`'e taşır.
+fn rotate() {
+    if fs::metadata(path()).is_ok_and(|m| m.len() > MAX_BYTES) {
+        let old = dir().join("debug.log.1");
+        let _ = fs::remove_file(&old);
+        let _ = fs::rename(path(), old);
+    }
+}
+
 fn write_row(text: &str) {
+    rotate();
     let row = format!("{} {}\n", crate::agents::now_ms(), text);
     let open = || OpenOptions::new().create(true).append(true).open(path());
     let mut file = match open() {

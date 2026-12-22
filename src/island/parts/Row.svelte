@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fadeText } from '../../lib/fade-text';
   // Kaynak satırı şablonu (Mail, GitHub ortak): nokta · başlık · (hesap) · zaman · özet · etiket. Okunmamış
   // dolu, okunmuş soluk. Satıra dokunmak `onselect`; satır altı düğmeler `actions` ile verilir. Durağan.
   import type { Snippet } from 'svelte';
@@ -20,10 +21,10 @@
 <div class="row" class:unread={item.unread} class:alert={item.tag === 'ci_failed'}>
   <svelte:element this={onselect ? 'button' : 'div'} class="main" role={onselect ? undefined : 'group'} onclick={onselect} title={`${item.title} · ${item.summary}${item.account && via ? ` · ${item.account}` : ''}`}>
     {#if item.tag}<span class="tag {item.tag}">{TAG_LABELS[item.tag]}</span>{:else}<span class="dot" aria-label={item.unread ? 'okunmamış' : 'okunmuş'}></span>{/if}
-    <b class="ti">{item.title}</b>
+    <b class="ti" use:fadeText={item.title}>{item.title}</b>
     {#if via}<span class="via">{via}</span>{/if}
     <small class="tm">{ago(item.timeMs, now)}</small>
-    <span class="su">{item.summary}</span>
+    <span class="su" use:fadeText={item.summary}>{item.summary}</span>
   </svelte:element>
   {#if actions}<span class="acts">{@render actions()}</span>{/if}
 </div>
@@ -60,7 +61,7 @@
     box-shadow: inset 0 0 0 1.2px var(--text-3);
   }
   .unread .dot {
-    background: var(--amber);
+    background: var(--text);
     box-shadow: none;
   }
   .ti {
@@ -105,12 +106,12 @@
     background: var(--surface-3);
   }
   .tag.ci_failed {
-    color: var(--red);
-    background: color-mix(in srgb, var(--red) 16%, transparent);
+    color: var(--text);
+    background: var(--wa-16);
   }
   .tag.review {
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 16%, transparent);
+    color: var(--text);
+    background: var(--wa-10);
   }
   .acts {
     display: flex;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-connections-apply"
+description = "Enables the connections_apply command without any pre-configured scope."
+commands.allow = ["connections_apply"]
+
+[[permission]]
+identifier = "deny-connections-apply"
+description = "Denies the connections_apply command without any pre-configured scope."
+commands.deny = ["connections_apply"]

@@ -367,6 +367,18 @@
           "markdownDescription": "Denies the multicast command without any pre-configured scope."
         },
         {
+          "description": "Enables the pick_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-files",
+          "markdownDescription": "Enables the pick_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-files",
+          "markdownDescription": "Denies the pick_files command without any pre-configured scope."
+        },
+        {
           "description": "Enables the post_notice command without any pre-configured scope.",
           "type": "string",
           "const": "allow-post-notice",
@@ -389,6 +401,18 @@
           "type": "string",
           "const": "deny-reminders-sync",
           "markdownDescription": "Denies the reminders_sync command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-file",
+          "markdownDescription": "Enables the save_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-file",
+          "markdownDescription": "Denies the save_file command without any pre-configured scope."
         },
         {
           "description": "Enables the service_start command without any pre-configured scope.",

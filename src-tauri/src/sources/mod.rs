@@ -218,6 +218,11 @@ fn set_locked(locked: bool) {
     hub.reconcile();
 }
 
+/// Windows oturumu şu an kilitli mi (kilit bildirimi `watch_session_lock`'tan gelir).
+pub fn session_locked() -> bool {
+    hub().is_some_and(|h| h.lock().locked)
+}
+
 pub fn init(app: &AppHandle) {
     let hub = Arc::new(SourcesHub { app: app.clone(), sources: registry(), inner: Mutex::new(Inner::default()) });
     if HUB.set(hub.clone()).is_err() {
@@ -270,7 +275,7 @@ pub fn sources_snapshot() -> SourcesSnapshot {
     hub().map(|h| h.snapshot()).unwrap_or(SourcesSnapshot { paused: false, locked: false, sources: Vec::new() })
 }
 
-/// Satır eylemi ("open", "mark_read", "rerun", "fix_with_claude"). Ağ beklemesi arka planda.
+/// Satır eylemi ("open", "mark_read", "rerun", "fix_with_ai"). Ağ beklemesi arka planda.
 #[tauri::command]
 pub async fn source_action(id: String, item_id: String, action: String) -> Result<(), String> {
     if !model::ITEM_ACTIONS.contains(&action.as_str()) || action == "preview" {
@@ -309,8 +314,20 @@ pub async fn source_connect(id: String, fields: BTreeMap<String, String>, slot: 
         if was_running {
             source.stop();
         }
-        for (key, value) in &values {
-            secrets::write(key, value)?;
+        // Yarım yazım kalmasın: biri yazılamazsa önceki değerler geri konur; kaynak her durumda
+        // yeniden ayarlanır (durdurulmuş kalmaz).
+        let old: Vec<Option<String>> = values.iter().map(|(key, _)| secrets::read(key)).collect();
+        let written = values.iter().try_for_each(|(key, value)| secrets::write(key, value));
+        if let Err(e) = written {
+            for ((key, _), before) in values.iter().zip(&old) {
+                let _ = match before {
+                    Some(v) => secrets::write(key, v),
+                    None => secrets::delete(key),
+                };
+            }
+            debuglog::line(format!("kaynak: {} bilgisi kaydedilemedi, eskisi geri kondu", source.id()));
+            hub.reconcile();
+            return Err(e);
         }
         debuglog::line(format!("kaynak: {} bilgisi kaydedildi", source.id()));
         hub.reconcile();
@@ -360,11 +377,14 @@ pub async fn source_disconnect(id: String, slot: Option<usize>) -> Result<(), St
         if hub.lock().running.remove(source.id()) {
             source.stop();
         }
-        for key in keys {
-            secrets::delete(key)?;
+        // Biri silinemese de kalanlar denenir ve kaynak yeniden ayarlanır (durdurulmuş kalmaz).
+        let failed = keys.into_iter().map(secrets::delete).collect::<Vec<_>>().into_iter().find_map(Result::err);
+        hub.reconcile();
+        if let Some(e) = failed {
+            debuglog::line(format!("kaynak: {} bağlantısı tam kaldırılamadı", source.id()));
+            return Err(e);
         }
         debuglog::line(format!("kaynak: {} bağlantısı kaldırıldı", source.id()));
-        hub.reconcile();
         Ok(())
     })
     .await

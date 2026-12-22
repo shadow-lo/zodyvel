@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jobs-pick-folder"
+description = "Enables the jobs_pick_folder command without any pre-configured scope."
+commands.allow = ["jobs_pick_folder"]
+
+[[permission]]
+identifier = "deny-jobs-pick-folder"
+description = "Denies the jobs_pick_folder command without any pre-configured scope."
+commands.deny = ["jobs_pick_folder"]

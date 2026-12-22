@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-typing"
+description = "Enables the island_typing command without any pre-configured scope."
+commands.allow = ["island_typing"]
+
+[[permission]]
+identifier = "deny-island-typing"
+description = "Denies the island_typing command without any pre-configured scope."
+commands.deny = ["island_typing"]

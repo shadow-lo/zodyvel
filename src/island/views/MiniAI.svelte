@@ -1,59 +1,152 @@
 <script lang="ts">
-  // Mini AI Yöneticisi: solda seçili oturum (büyük kart), sağda diğerleri (küçük kartlar),
-  // en sağda kırmızı müzik alanı. Bekleyen onay soldaki kartın yerini alır.
-  // Sağdaki oturumlar tam boy bir liste, müzik alanı kapaklı ve yazısı iki satır.
-  // Kaynaklar düzeni (Özellikler → Kaynaklar): sağda ızgara (Mail/GitHub ve her oturum ayrı),
-  // solda o an en çok ilgilendiren (sources.ts featured()); onay/soru yine her şeyin önünde. Müzik ve Bugün
-  // ızgarada yok, kendi sekmeleri var.
+  import { fadeText } from '../../lib/fade-text';
+  // Mini ada, tek sahne (sade tasarım B, Faz 2; design/sade-B-v2.html "Mini ada"). Bir anda tek sahne:
+  // onay › uzaktan › çalışan › bitti › müzik › saat (lib/scene.ts). Renk alanı adanın kendisinde (ColorField),
+  // sahnenin sol yarısını doldurur; burada kutu, kenar ya da renkli rozet yok. Diğer her şey altta renksiz
+  // tek satırda. Süreler dakika çözünürlüğünde (data.minute): saniyelik sayaç ve boşta animasyon yok.
   import Zody from '../../mascot/Zody.svelte';
   import { since, toolName, windowLabel } from '../../lib/format';
-  import { agentMood, pickLead } from '../../lib/mood';
+  import { agentMood } from '../../lib/mood';
   import { stepVerb } from '../../lib/steps';
-  import { answerApproval, data, focusSession, foldApproval, openSettings, passToTool, type IslandContext } from '../../lib/store.svelte';
+  import { answerApproval, data, focusSession, foldApproval, musicControl, openSettings, passToTool, type IslandContext } from '../../lib/store.svelte';
+  import { hubOn, sourceState } from '../../lib/sources.svelte';
   import { parseMarkdown } from '../../lib/markdown';
-  import { categoryOf, modeBadge, rowStatus, statusTone, todoProgress } from '../../lib/agent-view';
+  import { recentEdits, todoProgress } from '../../lib/agent-view';
+  import { remote, remoteStop } from '../../lib/remote.svelte';
+  import { remoteView } from '../../lib/remote';
+  import type { DockItem, Scene } from '../../lib/scene';
+  import type { SourceId } from '../../lib/sources';
   import ApprovalCard from '../parts/ApprovalCard.svelte';
-  import StatusBadge from '../parts/StatusBadge.svelte';
-  import StepIcon from '../parts/StepIcon.svelte';
-  import Vinyl from '../parts/Vinyl.svelte';
-  import ToolZody from '../parts/ToolZody.svelte';
   import { writeMode } from '../../lib/write';
-  import { hubOn, hubView, pickTile, sourceState } from '../../lib/sources.svelte';
-  import { tileSession, type SourceId, type TileId } from '../../lib/sources';
-  import SourceGrid from '../parts/SourceGrid.svelte';
-  import MiniMail from './MiniMail.svelte';
-  import MiniGithub from './MiniGithub.svelte';
+  import ZodyDots from '../parts/ZodyDots.svelte';
+  import type { DotState } from '../../lib/dots';
+  import type { DotsSlot } from '../../lib/theme';
+  import type { Tab } from '../../lib/tabs';
+  import { idleSay, rowsSay, type GlanceLine, type JobChip } from '../../lib/glance';
+  import ZodyRow from '../parts/ZodyRow.svelte';
+  import JobsStrip from '../parts/JobsStrip.svelte';
+  import { greeting } from '../../lib/cockpit';
+  import MusicStrip from '../parts/MusicStrip.svelte';
 
   interface Props {
     ctx: IslandContext;
+    scene: Scene;
+    dock: DockItem[];
     onopen: () => void;
     onmusic: () => void;
-    /** Yazma sahnesi (Yeni görünüm + özellik açıksa verilir): "✎ Yaz" o oturumla açar. */
+    /** Yazma sahnesi (Yeni görünüm + özellik açıksa verilir): "Yaz" o oturumla açar. */
     onwrite?: (target: string) => void;
-    /** Kaynaklar düzeni: Mail/GitHub ayrıntısı. */
+    /** Mail/GitHub ayrıntısı (alt satırdan). */
     onsource?: (id: SourceId) => void;
+    /** Z3 ilk açılan alan (lib/glance.ts): sahnenin altındaki kısa satırlar. */
+    lines?: GlanceLine[];
+    /** Z3: temada Dots yeri varsa Zody yüzü noktalarla çizilir; null: eski tek Zody. */
+    zdots?: { state: DotState; slot: DotsSlot } | null;
+    /** Z4: ilk açılan alanın ikinci bölümü, müzik şeridi (shell.musicStrip; modül kapalıyken hiç gelmez). */
+    strip?: boolean;
+    onsession?: (id: string) => void;
+    ontab?: (tab: Tab) => void;
+    /** Hızlı erişim (07.12.2026): Zody alanında alt satırın sağında tek tıkla Mail ve GitHub. */
+    quick?: boolean;
+    /** R2 liste kipi: oturumların hepsi satırda (sahnedeki dahil), hero küçük. */
+    rows?: boolean;
+    /** R2 İşlerim şeridi (J1 doldurur; boşken çizilmez). */
+    jobs?: JobChip[];
+    onjob?: (id: string) => void;
   }
-  let { ctx, onopen, onmusic, onwrite, onsource }: Props = $props();
+  let { ctx, scene, dock, onopen, onmusic, onwrite, onsource, lines = [], zdots = null, strip = false, onsession, ontab, quick = false, rows = false, jobs = [], onjob }: Props = $props();
 
-  const hubbed = $derived(hubOn());
-  const view = $derived(hubbed ? hubView(ctx, data.minute) : null);
-  // Sol kartta ajan değil bir kaynak duruyorsa (onay yoksa) o kaynağın kartı çizilir; oturum duruyorsa o oturum.
-  const shown = $derived(view?.shown ?? null);
-  const shownSession = $derived(shown ? tileSession(shown) : null);
-  const toolAgents = $derived(shownSession ? ctx.agents.filter(a => a.id === shownSession) : ctx.agents);
+  // ---------- Hızlı erişim: Mail hep önce, sonra GitHub (2026-10 Kaynaklar kararı; aşağı itilmez) ----------
+  // Kaynak kapalıysa simge soluk durur ve Ayarlar'ı açar (bağlamak için tek tık). Sayı rozette; alt satır tekrar etmez.
+  // Onay ve uzaktan sahnesinde yok (tek iş tam ekranda).
+  const quickOn = $derived(quick && scene.kind !== 'approval' && scene.kind !== 'remote');
+  const mailOn = $derived(ctx.tabs.includes('mail'));
+  const githubOn = $derived(hubOn() && data.settings.features.sourceGithub);
+  const mailBadge = $derived(hubOn() && data.settings.features.sourceMail ? sourceState('mail').badge : 0);
+  const githubBadge = $derived(githubOn ? sourceState('github').badge : 0);
+  function quickGo(id: SourceId, on: boolean) {
+    if (on) onsource?.(id);
+    else openSettings();
+  }
+
+  const now = $derived(Math.max(data.minute, Date.now()));
+
+  // ---------- Z3: Zody alanı ve kısa satırlar ----------
+  // Satırlar sahnede olmayan oturumları zaten gösteriyorsa alt satırdaki "AI +N oturum" tekrar etmez.
+  // Müzik şeridi varken alt satırdaki "Müzik" de tekrar etmez.
+  const shownDock = $derived(
+    dock.filter(d => !(d.id === 'ai' && lines.some(l => 'session' in l.go)) && !(d.id === 'music' && strip && ctx.music) && !(quickOn && (d.id === 'mail' || d.id === 'github'))),
+  );
+  const hello = $derived(greeting(new Date(now).getHours(), data.settings.appearance.name));
+  const say = $derived(idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: data.settings.modules.today ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(strip && ctx.music?.playing) }));
+  const rowsHead = $derived(rows ? rowsSay(lines) : null);
+  /** Satır simgesi: araç (AI aracı CC, Codex CX); Zodyvel'in başlattığı görev Z. */
+  function rowIcon(id: string): { text: string; zody: boolean } {
+    const a = ctx.agents.find(x => x.id === id);
+    if (!a) return { text: '', zody: false };
+    if (a.taskNo) return { text: 'Z', zody: true };
+    return { text: a.tool === 'claude' ? 'CC' : a.tool === 'codex' ? 'CX' : String(a.tool).slice(0, 2).toUpperCase(), zody: false };
+  }
+  function lineClick(l: GlanceLine) {
+    if ('session' in l.go) onsession?.(l.go.session);
+    else ontab?.(l.go.tab);
+  }
 
   const approval = $derived(ctx.approvals[0]);
-  const lead = $derived(approval ? (ctx.agents.find(a => a.id === approval.sessionId) ?? null) : pickLead(toolAgents, data.selected));
-  const others = $derived(ctx.agents.filter(a => a.id !== lead?.id));
-  const index = $derived(lead ? ctx.agents.indexOf(lead) + 1 : 0);
-  // Listede iki satırlı oturum satırları; iki satır ve altta "ayrıntıda" bağlantısı sığar.
-  const LIST_ROWS = 2;
-  const rows = $derived(others.slice(0, LIST_ROWS));
+  const lead = $derived(scene.lead ? (ctx.agents.find(a => a.id === scene.lead) ?? null) : null);
 
-  // Büyük kart: ajanın yapılacaklar ilerlemesi, izin kipi ve son adımlar (ilerleme varsa iki, yoksa üç).
+  // ---------- Onay ----------
+  // Birden çok istek bekliyorsa ‹ › ile aralarında geçilir; öne alınan istek kısayolların da hedefidir.
+  const queue = $derived(data.settings.modules.agents ? data.approvals.filter(r => !ctx.folded.includes(r)) : []);
+  const foldable = $derived(data.settings.features.foldCard);
+  const position = $derived(approval ? queue.findIndex(r => r.id === approval.id) : -1);
+  function shift(by: number) {
+    const target = queue[(position + by + queue.length) % queue.length];
+    if (target) data.approvalFirst = target.id;
+  }
+  const upcoming = $derived.by(() => {
+    if (queue.length < 2 || position < 0) return undefined;
+    return queue[(position + 1) % queue.length]!.project;
+  });
+  let passError = $state<string | null>(null);
+  const askApp = $derived(approval ? (ctx.agents.find(a => a.id === approval.sessionId)?.app ?? null) : null);
+  const planSteps = $derived.by(() => {
+    if (approval?.kind !== 'plan' || !approval.plan) return 0;
+    const list = parseMarkdown(approval.plan).find(b => b.t === 'list' && b.ordered);
+    return list?.t === 'list' ? list.items.filter(i => i.depth === 0).length : 0;
+  });
+
+  // ---------- Çalışan / bitti ----------
   const progress = $derived(lead ? todoProgress(lead.todos) : null);
-  const badge = $derived(modeBadge(lead?.mode ?? null));
-  const recent = $derived(lead?.steps.slice(progress ? -2 : -3) ?? []);
+  const current = $derived([...(lead?.steps ?? [])].reverse().find(s => !s.sub && s.kind !== 'prompt') ?? null);
+  const doing = $derived.by(() => {
+    if (!lead) return '';
+    if (progress?.current) return progress.current.active || progress.current.text;
+    if (current) return [stepVerb(current), current.target && current.kind !== 'done' ? current.target : ''].filter(Boolean).join(' ');
+    return lead.step;
+  });
+  // G2 düzenleme şeridi: çalışırken turda son değişen iki dosya; tıklayınca ayrıntıda o dosyanın farkı.
+  const edits = $derived(lead && scene.kind === 'working' ? recentEdits(lead.changed) : []);
+  function openEdit(step: number) {
+    if (!lead) return;
+    data.selected = lead.id;
+    data.usageOpen = false;
+    data.detailTab = 'changed';
+    data.detailStep = step;
+    onopen();
+  }
+  /** G3: bu süreden yeni biten turda tek seferlik yeşil nabız. */
+  const FRESH_DONE_MS = 8_000;
+  const reply = $derived.by(() => {
+    const text = lead?.lastReply ?? '';
+    return text
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[`*_#>]+/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+  });
+  const writable = $derived(Boolean(onwrite && lead && writeMode(lead) !== 'blocked'));
   const canNote = $derived(Boolean(lead?.canNote) && data.settings.features.agentNotes);
   function note() {
     if (!lead) return;
@@ -62,56 +155,18 @@
     onopen();
   }
 
-  // Birden çok istek bekliyorsa ‹ › ile aralarında geçilir; öne alınan istek kısayolların da hedefidir.
-  const queue = $derived(data.settings.modules.agents ? data.approvals.filter(r => !ctx.folded.includes(r)) : []);
-  // "Sonra ⌄" (Özellikler → Kartı sonraya katla): kart katlanır, istek beklemeye devam eder.
-  const foldable = $derived(data.settings.features.foldCard);
-  const writable = $derived(Boolean(onwrite && lead && writeMode(lead) !== 'blocked'));
-  const position = $derived(approval ? queue.findIndex(r => r.id === approval.id) : -1);
-  function shift(by: number) {
-    const target = queue[(position + by + queue.length) % queue.length];
-    if (target) data.approvalFirst = target.id;
-  }
-  // Sıradaki isteğin kısa özeti, ikinci istek gözden kaçmasın.
-  const upcoming = $derived.by(() => {
-    if (queue.length < 2 || position < 0) return undefined;
-    const r = queue[(position + 1) % queue.length]!;
-    return r.project;
-  });
-  let passError = $state<string | null>(null);
-  // Soru adadan cevaplanamıyorsa (Codex, süre doldu) aracın penceresine gitmek için.
-  const askApp = $derived(approval ? (ctx.agents.find(a => a.id === approval.sessionId)?.app ?? null) : null);
+  // ---------- Uzaktan ----------
+  const rv = $derived(scene.kind === 'remote' ? remoteView(remote.state, remote.endShown, now, remote.at) : null);
 
-  // Plan kartında adım sayısı: planın ilk numaralı listesi.
-  const planSteps = $derived.by(() => {
-    if (approval?.kind !== 'plan' || !approval.plan) return 0;
-    const list = parseMarkdown(approval.plan).find(b => b.t === 'list' && b.ordered);
-    return list?.t === 'list' ? list.items.filter(i => i.depth === 0).length : 0;
-  });
+  // ---------- Saat ----------
+  const clockNow = $derived(new Date(data.minute || Date.now()));
+  const hhmm = $derived(clockNow.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }));
+  const day = $derived(clockNow.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }));
 
-  function select(id: string) {
-    data.selected = id;
-  }
-
-  /** Izgarada dokunma: birinci sol kartı çevirir, aynı kutucuğa ikinci dokunuş ayrıntıyı açar. */
-  function tile(id: TileId) {
-    // "+N oturum": sığmayan oturumlar ayrıntıda.
-    if (id === 'more') return onopen();
-    const again = pickTile(id, shown ?? '');
-    const session = tileSession(id);
-    if (session) data.selected = session;
-    if (!again) return;
-    if (id === 'mail' || id === 'github') onsource?.(id);
+  function dockClick(id: DockItem['id']) {
+    if (id === 'music') onmusic();
+    else if (id === 'mail' || id === 'github') onsource?.(id);
     else onopen();
-  }
-  function addSource() {
-    // Ayarlar penceresi son açık sayfayla açılır (aynı köken, ortak localStorage).
-    try {
-      localStorage.setItem('zodyvel.settings.page', 'kaynaklar');
-    } catch {
-      // depolama kapalı: Ayarlar son sayfasıyla açılır
-    }
-    openSettings();
   }
 </script>
 
@@ -132,23 +187,22 @@
 {/snippet}
 
 <div class="body">
-  {#if approval?.kind === 'question'}
-    <section class="card lead ask question">
-      <span class="who"><b class="amber">{toolName(approval.tool)} · {approval.project}</b>{@render nav()}{@render later()}</span>
-      <small class="act">{approval.action}{#if upcoming}{` · Sıradaki: ${upcoming}`}{/if}</small>
-      <p class="q">“{approval.questions[0]?.question ?? approval.detail}”{#if approval.questions.length > 1}<small> ve {approval.questions.length - 1} soru daha</small>{/if}</p>
+  {#if scene.kind === 'approval' && approval?.kind === 'question'}
+    <section class="slot ask">
+      <span class="who"><span class="eyebrow">Soru · {toolName(approval.tool)} · {approval.project}</span>{@render nav()}{@render later()}</span>
+      <p class="title two">“{approval.questions[0]?.question ?? approval.detail}”{#if approval.questions.length > 1}<small> ve {approval.questions.length - 1} soru daha</small>{/if}</p>
+      <span class="sub">{approval.action}{#if upcoming}{` · Sıradaki: ${upcoming}`}{/if}</span>
       {#if passError}<p class="err">{passError}</p>{/if}
-      <div class="btns">
+      <div class="acts">
         {#if approval.actionable}
           <button class="btn" onclick={async () => (passError = await passToTool(approval.id))}>Araçta cevapla</button>
-          <button class="btn ok" onclick={onopen}>Cevapla →</button>
+          <button class="btn main" onclick={onopen}>Cevapla</button>
         {:else}
-          <!-- Soru artık aracın kendi penceresinde; kart yalnız bilgi, kapatılabilir. -->
           <span class="native">
             {#if approval.closedEarly}
-              {toolName(approval.tool)} adayı beklemedi (bağlantı kaydı eski). Ayarlar → Bağlantılar → Güncelle; şimdilik {toolName(approval.tool)} penceresinde cevapla.
+              {toolName(approval.tool)} adayı beklemedi (bağlantı kaydı eski). Ayarlar → Bağlantılar → Güncelle.
             {:else if approval.nativeOnly}
-              {toolName(approval.tool)} bu soruyu kendi penceresinde soruyor; orada cevapla.
+              {toolName(approval.tool)} bu soruyu kendi penceresinde soruyor.
             {:else}
               Adadaki süre doldu; {toolName(approval.tool)} penceresinde cevapla.
             {/if}
@@ -158,18 +212,17 @@
         {/if}
       </div>
     </section>
-  {:else if approval?.kind === 'plan'}
-    <!-- Plan burada yalnız başlığıyla görünür; okumak ve değişiklik istemek ayrıntıda. -->
-    <section class="card lead ask question plan">
-      <span class="who"><b class="amber">{toolName(approval.tool)} · {approval.project}</b>{#if approval.demo}<small>Örnek</small>{/if}{@render nav()}{@render later()}</span>
-      <small class="act">Planını sundu{#if planSteps}{` · ${planSteps} adım`}{/if}{#if upcoming}{` · Sıradaki: ${upcoming}`}{/if}</small>
-      <p class="q">{approval.detail}</p>
+  {:else if scene.kind === 'approval' && approval?.kind === 'plan'}
+    <section class="slot ask">
+      <span class="who"><span class="eyebrow">Plan · {toolName(approval.tool)} · {approval.project}{#if planSteps}{` · ${planSteps} adım`}{/if}</span>{#if approval.demo}<small>Örnek</small>{/if}{@render nav()}{@render later()}</span>
+      <p class="title two">{approval.detail}</p>
+      {#if upcoming}<span class="sub">Sıradaki: {upcoming}</span>{/if}
       {#if passError}<p class="err">{passError}</p>{/if}
-      <div class="btns">
+      <div class="acts">
         {#if approval.actionable}
           <button class="btn" onclick={async () => (passError = await answerApproval(approval.id, 'deny'))}>Reddet</button>
-          <button class="btn" onclick={onopen}>Oku →</button>
-          <button class="btn ok" onclick={async () => (passError = await answerApproval(approval.id, 'allow'))}>Onayla</button>
+          <button class="btn" onclick={onopen}>Oku</button>
+          <button class="btn main" onclick={async () => (passError = await answerApproval(approval.id, 'allow'))}>Onayla</button>
         {:else}
           <span class="native">Kararı {toolName(approval.tool)} penceresinde ver.</span>
           {#if askApp}<button class="btn" onclick={async () => (passError = await focusSession(approval.sessionId))}>{windowLabel(askApp)} ↗</button>{/if}
@@ -177,218 +230,416 @@
         {/if}
       </div>
     </section>
-  {:else if approval}
-    <section class="card lead ask">
+  {:else if scene.kind === 'approval' && approval}
+    <section class="slot ask plain">
       <ApprovalCard request={approval} extra={ctx.approvals.length - 1} next={upcoming} {nav} onfile={onopen} onlater={foldable ? () => foldApproval(approval.id) : undefined} />
     </section>
-  {:else if hubbed && (shown === 'mail' || shown === 'github')}
-    <section class="card lead src">
-      {#if shown === 'mail'}
-        <MiniMail state={sourceState('mail')} onopen={() => onsource?.('mail')} />
-      {:else}
-        <MiniGithub state={sourceState('github')} onopen={() => onsource?.('github')} />
-      {/if}
+  {:else if scene.kind === 'remote' && rv}
+    <section class="slot">
+      <Zody mood={rv.face === 'working' ? 'working' : rv.face === 'error' ? 'error' : 'attention'} size={64} body="var(--wa-16)" eyeColor="var(--st-remote)" />
+      <span class="txt">
+        <span class="eyebrow">Zody bilgisayarı kullanıyor{rv.tag ? ` · ${rv.tag}` : ''}</span>
+        <span class="title" use:fadeText={rv.title}>{rv.title}</span>
+        <span class="sub">{rv.detail} · Esc 1 sn ya da Ctrl+Alt+Z ile dur</span>
+      </span>
+      <span class="acts"><button class="btn main" onclick={() => void remoteStop()}>Durdur</button></span>
     </section>
-  {:else if lead}
-    <section class="card lead click">
-      <!-- Kartın tamamı ayrıntıyı açar; "Sonra…" kendi düğmesi. -->
+  {:else if rows && zdots && rowsHead}
+    <!-- R2 liste kipi (eskiz v2 A): küçük hero, altında her oturum kendi satırında kendi Dots'uyla. -->
+    <section class="slot hero compact">
+      <span class="me"><ZodyDots state={zdots.state} slot={zdots.slot} face={30} stack framed /></span>
+      <span class="txt">
+        <span class="hi" use:fadeText={rowsHead.title}>{rowsHead.title}</span>
+        <span class="say">{rowsHead.say}</span>
+      </span>
+      <span class="clock">
+        <span class="hm">{hhmm}</span>
+        <span class="day">{day}</span>
+      </span>
+    </section>
+  {:else if (scene.kind === 'working' || scene.kind === 'done') && lead}
+    <section class="slot click">
+      <!-- Sahnenin tamamı ayrıntıyı açar; düğmeler kendi işini yapar. -->
       <button class="cover" onclick={onopen} title="Ayrıntıyı aç" aria-label="{lead.project} ayrıntısını aç"></button>
-      <!-- Durum renginde durağan hale: yalnız boyanır, hareket etmez. -->
-      <span class="halo" style:--tone={statusTone[lead.status]}><ToolZody tool={lead.tool} mood={agentMood(lead.status, lead.asleep)} size={64} num={lead.taskNo} alive /></span>
-      <span class="info">
-        <span class="who">
-          <b>{lead.project}</b>
-          {#if badge}<span class="mode {badge.tone}" title={badge.text}>{badge.short}</span>{:else}<small>{toolName(lead.tool)}</small>{/if}
-          <span class="idx">{index}/{ctx.agents.length}</span>
-        </span>
-        {#if progress}
-          <span class="prog" title="Ajanın yapılacaklar listesi">
-            <span class="bar"><span class="fill" style:transform="scaleX({progress.done / progress.total})"></span></span>
-            <b>{progress.done}/{progress.total}</b>
-            {#if progress.current}<span class="cur">{progress.current.active || progress.current.text}</span>{/if}
-          </span>
-        {/if}
-        {#if recent.length}
-          <span class="recent">
-            {#each recent as s (s.id)}
-              <span class="rs {s.state}"><StepIcon step={s} spinning={lead.status === 'running'} /><span class="verb">{stepVerb(s)}</span>{#if s.target && s.kind !== 'done'}<span class="tgt mono">{s.target}</span>{/if}</span>
-            {/each}
-          </span>
-        {:else}
-          <span class="step">{lead.step}</span>
-        {/if}
-        <span class="meta">
-          <span title="Oturum {since(lead.startedAt)} önce başladı"><StatusBadge status={lead.status} suffix={since(lead.statusSince)} /></span>
-          {#if lead.turnFiles && !canNote}<small title="Bu turda {lead.turnFiles} dosya değişti">{lead.turnFiles} dosya</small>{/if}
-          {#if writable}<button class="later" onclick={() => lead && onwrite?.(lead.id)} title="Yazma sahnesini bu oturumla aç">✎ Yaz</button>
-          {:else if lead.canTask && lead.status !== 'running' && lead.status !== 'waiting_approval'}<button class="later" onclick={note} title="Claude'a yeni görev ver">✎ Görev…</button>
-          {:else if canNote}<button class="later" onclick={note} title="Ajana not bırak">✎ Not bırak</button>{/if}
-        </span>
-      </span>
-    </section>
-  {:else}
-    <section class="card lead empty">
-      <Zody mood={ctx.mood} size={64} alive interactive />
-      <span class="info">
-        {#if hubbed}
-          <b>Her şey yolunda</b>
-          <span class="step">Bekleyen onay, okunmamış mail ya da kırık CI yok.</span>
-        {:else}
-          <b>Şu an etkin bir yapay zekâ yok</b>
-          <span class="step">Claude Code veya Codex'te bir oturum başlayınca burada görünür.</span>
-          <button class="link" onclick={openSettings}>Bağlantıları aç</button>
-        {/if}
-      </span>
-    </section>
-  {/if}
-
-  {#if view}
-    <SourceGrid {view} onpick={tile} onadd={addSource} />
-  {:else}
-    <section class="card list" aria-label="Diğer oturumlar">
-      {#each rows as agent (agent.id)}
-        <button class="ses" style:--tone={statusTone[agent.status]} onclick={() => select(agent.id)} title="{agent.project} · {toolName(agent.tool)}">
-          <ToolZody tool={agent.tool} mood={agentMood(agent.status, agent.asleep)} size={24} num={agent.taskNo} />
-          <span class="sn"><b>{agent.project}</b><small>{#if categoryOf(agent)}{categoryOf(agent)} · {/if}{rowStatus(agent)}</small></span>
-        </button>
-      {/each}
-      {#if others.length === 0}<span class="none">Başka oturum yok</span>{/if}
-      {#if lead}
-        <button class="all" onclick={onopen}>{others.length > rows.length ? `+${others.length - rows.length} oturum daha · ayrıntıda →` : 'Hepsi ayrıntıda →'}</button>
+      <!-- G3 bitti anı: tur yeni bittiyse yeşil çerçeve bir kez nabız atar (opacity), sonra durur. -->
+      {#if scene.kind === 'done' && !scene.failed && now - lead.statusSince < FRESH_DONE_MS}
+        {#key lead.statusSince}<i class="pulse once" aria-hidden="true"></i>{/key}
       {/if}
-    </section>
-  {/if}
-
-  {#if ctx.tabs.includes('music') && !view}
-    <button class="side red wide" onclick={onmusic} title={ctx.music ? `Mini oynatıcı · ${ctx.music.title}` : 'Mini oynatıcı'}>
-      {#if ctx.music}
-        <span class="art">{#if data.artUrl}<img src={data.artUrl} alt="" />{:else}<Vinyl playing={ctx.music.playing} size={30} />{/if}</span>
-        <span class="t two">{ctx.music.title}</span>
-        {#if ctx.music.playing}<span class="pp" aria-hidden="true"><i></i><i></i></span>{/if}
+      {#if zdots}
+        <span class="me"><ZodyDots state={zdots.state} slot={zdots.slot} face={44} stack framed /></span>
       {:else}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></svg>
-        <span class="t">Müzik yok</span>
+        <Zody mood={agentMood(lead.status, lead.asleep)} size={64} body="var(--wa-16)" eyeColor={scene.kind === 'working' ? 'var(--st-working)' : scene.failed ? 'var(--st-error)' : 'var(--st-done)'} />
       {/if}
-    </button>
+      <span class="txt">
+        {#if scene.kind === 'working'}
+          <span class="eyebrow">{lead.status === 'running' ? 'Çalışıyor' : 'Seni bekliyor'} · {since(lead.turnStartedAt ?? lead.statusSince, now)}</span>
+          <span class="title" use:fadeText={lead.project}>{lead.project}</span>
+          <span class="sub" use:fadeText={doing + lead.tool}>{doing}{doing ? ' · ' : ''}{toolName(lead.tool)}</span>
+          {#if edits.length}
+            <!-- Yeni satır aşağıdan kayarak gelir, eskisi solar; sayı değişince kısa bir rulo. Yalnız transform/opacity. -->
+            <span class="edits">
+              {#each edits as f, i (f.path)}
+                <button class="ed once" class:old={i > 0} onclick={() => openEdit(f.step)} title="{f.path} · farkı göster">
+                  <span class="en mono">{f.name}</span>
+                  {#key `${f.added}-${f.removed}`}<span class="nums once"><span class="add">+{f.added}</span> <span class="del">−{f.removed}</span></span>{/key}
+                </button>
+              {/each}
+            </span>
+          {/if}
+          {#if progress}
+            <span class="prog" title="Yapılacaklar {progress.done}/{progress.total}"><i style:transform="scaleX({progress.done / progress.total})"></i></span>
+          {/if}
+        {:else}
+          <span class="eyebrow">{scene.failed ? 'Hata' : 'Bitti'} · {since(lead.statusSince, now)}</span>
+          <span class="title">{lead.project} {scene.failed ? 'hata verdi' : 'tamamlandı'}</span>
+          <!-- G3: son adım yerine AI aracının son mesajının ilk iki satırı; yeni istem gelince sahne çalışıyora döner. -->
+          <span class="sub" class:reply={!!reply} title={reply || undefined}>{reply || (lead.turnFiles ? `${lead.turnFiles} dosya değişti` : toolName(lead.tool))}</span>
+        {/if}
+      </span>
+      <span class="acts">
+        {#if writable}<button class="btn" onclick={() => lead && onwrite?.(lead.id)}>Yaz</button>
+        {:else if lead.canTask && scene.kind === 'done'}<button class="btn" onclick={note}>Görev ver</button>
+        {:else if canNote}<button class="btn" onclick={note}>Not bırak</button>{/if}
+      </span>
+    </section>
+  {:else if scene.kind === 'music' && ctx.music && !zdots}
+    <!-- Zody/Saat temasında müzik sahnesi yok: Zody alanı kalır, müzik aşağıdaki şeride iner (Z4). -->
+    {@const m = ctx.music}
+    <section class="slot">
+      <span class="art">{#if data.artUrl}<img src={data.artUrl} alt="" />{/if}</span>
+      <span class="txt">
+        <span class="eyebrow">{m.playing ? 'Çalıyor' : 'Duraklatıldı'}{m.app ? ` · ${m.app}` : ''}</span>
+        <span class="title" use:fadeText={m.title}>{m.title}</span>
+        <span class="sub" use:fadeText={m.artist}>{m.artist}</span>
+      </span>
+      <span class="acts">
+        <button class="btn round" aria-label="Önceki" disabled={!m.canPrev} onclick={() => musicControl('prev')}><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg></button>
+        <button class="btn round main" aria-label={m.playing ? 'Duraklat' : 'Oynat'} disabled={!m.canToggle} onclick={() => musicControl('toggle')}>
+          {#if m.playing}<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>{:else}<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" /></svg>{/if}
+        </button>
+        <button class="btn round" aria-label="Sonraki" disabled={!m.canNext} onclick={() => musicControl('next')}><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z" /></svg></button>
+      </span>
+    </section>
+  {:else if zdots}
+    <!-- Z3 Zody alanı (eskiz "hero"): solda Dots'lu Zody, ortada selam ve tek cümle, sağda saat. Açılınca bir kez göz kırpar. -->
+    <section class="slot hero">
+      <span class="me"><ZodyDots state={zdots.state} slot={zdots.slot} face={44} stack framed greet /></span>
+      <span class="txt">
+        <span class="hi" use:fadeText={hello}>{hello}</span>
+        <span class="say">{say}</span>
+      </span>
+      <span class="clock">
+        <span class="hm">{hhmm}</span>
+        <span class="day">{day}</span>
+      </span>
+    </section>
+  {:else}
+    <section class="slot">
+      <span class="txt">
+        <span class="big">{hhmm}</span>
+        <span class="sub">{day}</span>
+      </span>
+      <Zody mood={ctx.mood} tired={ctx.tired} size={56} body="var(--wa-16)" alive interactive />
+    </section>
   {/if}
+
+  <!-- Z3 kısa satırlar: gövdenin doğrudan çocukları, böylece adanın G4 kademesiyle tek tek belirirler. -->
+  {#if rows}<div class="sec">Oturumlar <span>{lines.filter(l => l.dot).length}</span></div>{/if}
+  {#each lines as l (l.key)}
+    {#if l.dot}
+      {@const ic = rowIcon(l.key)}
+      <ZodyRow title={l.label} sub={l.text} meta={l.right} dot={l.dot} icon={ic.text} zody={ic.zody} hint="Ayrıntıyı aç" onclick={() => lineClick(l)} />
+    {:else}
+    <button class="ln" data-tone={l.tone} onclick={() => lineClick(l)} title={'session' in l.go ? 'Ayrıntıyı aç' : l.go.tab === 'todos' ? 'Yapılacaklar' : 'Ajanda'}>
+      <i class="k" aria-hidden="true"></i>
+      <b>{l.label}</b>
+      <span class="lt">{l.text}</span>
+      <span class="r">{l.right}</span>
+    </button>
+    {/if}
+  {/each}
+
+  <!-- R2 İşlerim şeridi: Zody'nin işleri (J1 doldurana kadar boş, çizilmez). -->
+  {#if jobs.length}<JobsStrip {jobs} {onjob} />{/if}
+
+  <!-- Z4 müzik şeridi: satırların altında, gövdenin doğrudan çocuğu (G4 kademesiyle en son belirir). -->
+  {#if strip && ctx.music}
+    <MusicStrip music={ctx.music} onopen={onmusic} />
+  {/if}
+
+  <div class="dock">
+    {#each shownDock as d (d.id)}
+      <button onclick={() => dockClick(d.id)} title={d.missed ? 'Bir onayın süresi doldu, araçta bekliyor' : undefined}>{#if d.missed}<i class="missed"></i>{/if}{d.label} <b>{d.value}</b></button>
+    {/each}
+    {#if quickOn}
+      <span class="quick">
+        <button class="qk" class:dim={!mailOn} onclick={() => quickGo('mail', mailOn)} title={mailOn ? 'Mail' : "Mail kapalı · Ayarlar'da aç"} aria-label="Mail">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="2" /><path d="M2.6 4.6 8 8.8l5.4-4.2" /></svg>
+          {#if mailBadge > 0}<b>{mailBadge > 99 ? '99+' : mailBadge}</b>{/if}
+        </button>
+        <button class="qk" class:dim={!githubOn} onclick={() => quickGo('github', githubOn)} title={githubOn ? 'GitHub' : 'GitHub kapalı · Ayarlar → Özellikler → Kaynaklar'} aria-label="GitHub">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M8 1.3a6.7 6.7 0 0 0-2.1 13c.3 0 .5-.2.5-.4v-1.3c-1.9.4-2.3-.8-2.3-.8-.3-.8-.7-1-.7-1-.6-.4 0-.4 0-.4.7 0 1 .7 1 .7.6 1 1.6.7 2 .6 0-.4.2-.7.4-.9-1.5-.2-3-.7-3-3.3 0-.7.2-1.3.7-1.8-.1-.2-.3-.9.1-1.8 0 0 .6-.2 1.8.7a6.2 6.2 0 0 1 3.3 0c1.3-.9 1.8-.7 1.8-.7.4.9.2 1.6.1 1.8.4.5.7 1.1.7 1.8 0 2.6-1.6 3.1-3 3.3.2.2.4.6.4 1.2v1.8c0 .2.2.5.5.4A6.7 6.7 0 0 0 8 1.3Z" /></svg>
+          {#if githubBadge > 0}<b>{githubBadge > 99 ? '99+' : githubBadge}</b>{/if}
+        </button>
+      </span>
+    {/if}
+  </div>
 </div>
 
 <style>
   .body {
-    height: calc(100% - 36px);
-    padding: 0 10px 10px;
+    /* --bar-h: üst çubuk (+ Sekmeler karşılamasında alttaki sabitlenenler satırı; Island.svelte barFor). */
+    height: calc(100% - var(--bar-h, 36px));
+    padding: 0 26px 8px;
     display: flex;
-    gap: 8px;
+    flex-direction: column;
   }
-  /* Cam kart (Faz 1 §2.3): yarı saydam, alttan yükselen dalgalı ışık altından görünür. */
-  .card {
-    background: var(--glass);
-    border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
-    border-radius: var(--card-r);
-  }
-  .lead {
+  /* Sahne: kutu yok, ayırma boşlukla. Renk alanı adanın altında (ColorField). */
+  .slot {
     flex: 1;
-    min-width: 0;
+    min-height: 0;
     display: flex;
-    gap: 12px;
     align-items: center;
-    padding: 10px 14px;
+    gap: 18px;
     text-align: left;
   }
-  /* Mail/GitHub kartı: içerik (MiniMail/MiniGithub) kartı doldurur, çerçeve burada. */
-  .src {
+  .slot.ask {
+    flex-direction: column;
     align-items: stretch;
-    padding: 8px 10px;
+    justify-content: center;
+    gap: 4px;
   }
-  .src > :global(*) {
-    flex: 1;
-    min-width: 0;
+  .slot.plain {
+    display: block;
+    padding-top: 2px;
   }
   .click {
     position: relative;
-    transition:
-      background var(--t-fast),
-      border-color var(--t-fast);
   }
-  .click:hover {
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.035));
-    border-color: var(--line-strong);
-  }
-  .cover {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-  }
-  .click .info {
-    pointer-events: none;
-  }
-  .later {
-    flex: none;
-    white-space: nowrap;
+  .edits {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin-top: 5px;
     pointer-events: auto;
     position: relative;
-    margin-left: auto;
-    padding: 2px 8px;
-    border-radius: 999px;
-    color: var(--accent-soft);
-    font-size: var(--fs-11);
-    background: color-mix(in srgb, var(--accent-soft) 12%, transparent);
   }
-  .later:hover {
-    background: color-mix(in srgb, var(--accent-soft) 22%, transparent);
-  }
-  .mode {
-    flex: none;
-    padding: 1px 7px;
-    border-radius: 999px;
-    font-size: var(--fs-10-5);
-    color: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent-soft) 14%, transparent);
-  }
-  .mode.auto {
-    color: var(--blue);
-    background: color-mix(in srgb, var(--blue) 14%, transparent);
-  }
-  .mode.danger {
-    color: var(--red);
-    background: color-mix(in srgb, var(--red) 16%, transparent);
-  }
-  .prog {
+  .ed {
     display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-    font-size: var(--fs-12);
+    gap: 8px;
+    align-items: baseline;
+    max-width: 100%;
+    font-size: var(--fs-11);
     color: var(--text-2);
+    text-align: left;
+    animation: edit-in var(--t-base) var(--ease) backwards;
+    transition: opacity var(--t-base) var(--ease);
   }
-  .prog b {
-    font-weight: 650;
+  .ed.old {
+    opacity: 0.5;
+  }
+  .ed:hover {
     color: var(--text);
-    font-variant-numeric: tabular-nums;
+    opacity: 1;
   }
-  .bar {
-    width: 64px;
-    height: 4px;
-    flex: none;
-    border-radius: 2px;
-    background: var(--surface-3);
-    overflow: hidden;
-  }
-  /* Yalnız değer değişince transform geçişi; boştayken hiçbir şey oynamaz. */
-  .fill {
-    display: block;
-    height: 100%;
-    background: linear-gradient(90deg, var(--teal), color-mix(in srgb, var(--teal) 60%, #fff));
-    box-shadow: 0 0 6px var(--teal);
-    transform-origin: left;
-    transition: transform var(--t-base) var(--ease);
-  }
-  .cur {
+  .en {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .nums {
+    flex: none;
+    display: inline-block;
+    animation: z-roll var(--t-fast) var(--ease) both;
+  }
+  .add {
+    color: var(--green);
+  }
+  .del {
+    color: var(--red);
+  }
+  @keyframes edit-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  .sub.reply {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.32;
+  }
+  .pulse {
+    position: absolute;
+    inset: -6px -8px;
+    border: 1.5px solid var(--st-done);
+    border-radius: 16px;
+    opacity: 0;
+    pointer-events: none;
+    animation: done-pulse 900ms var(--ease) 1 both;
+  }
+  @keyframes done-pulse {
+    35% {
+      opacity: 0.85;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  .cover {
+    position: absolute;
+    inset: 0;
+  }
+  .click .txt {
+    pointer-events: none;
+  }
+  .click .acts {
+    position: relative;
+  }
+  .txt {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .eyebrow {
+    font-size: var(--fs-12);
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .title {
+    margin: 2px 0 0;
+    font-size: 19px;
+    font-weight: 650;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .title.two {
+    font-size: var(--fs-xl);
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .title small {
+    font-weight: 400;
+    color: var(--text-3);
+    font-size: var(--fs-12);
+  }
+  .sub {
+    margin-top: 3px;
+    font-size: var(--fs-13);
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .big {
+    font-size: 40px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .prog {
+    margin-top: 8px;
+    width: 140px;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--wa-12);
+    overflow: hidden;
+  }
+  .prog i {
+    display: block;
+    height: 100%;
+    background: var(--text);
+    transform-origin: left;
+    transition: transform var(--t-base) var(--ease);
+  }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .who small {
+    color: var(--text-3);
+    font-size: var(--fs-11);
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: flex-end;
+  }
+  .ask .acts {
+    margin-top: 8px;
+  }
+  /* Tek beyaz vurgu: ana düğme. Diğer düğmeler renksiz. */
+  .btn {
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: var(--fs-12-5);
+    color: var(--text);
+    background: var(--wa-8);
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--wa-14);
+  }
+  .btn.main {
+    background: var(--primary-bg);
+    color: var(--primary-ink);
+  }
+  .btn.main:hover:not(:disabled) {
+    background: var(--primary-bg-hover);
+  }
+  .btn:disabled {
+    opacity: 0.35;
+  }
+  .btn.round {
+    width: 34px;
+    padding: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+  .btn.round.main {
+    width: 40px;
+    height: 40px;
+  }
+  .btn svg {
+    width: 13px;
+    height: 13px;
+    fill: currentColor;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  .art {
+    flex: none;
+    width: 76px;
+    height: 76px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--cover-fallback);
+  }
+  .art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
   .fold {
     flex: none;
@@ -403,7 +654,6 @@
   }
   .fold:hover {
     color: var(--text);
-    background: var(--surface-2);
   }
   .queue {
     display: inline-flex;
@@ -419,341 +669,250 @@
     width: 22px;
     height: 22px;
     border-radius: 7px;
-    background: var(--surface-3);
+    background: var(--wa-8);
     color: var(--text);
-  }
-  .qb:hover {
-    background: var(--line-strong);
-  }
-  .ask {
-    display: block;
-    border-color: color-mix(in srgb, var(--amber) 45%, transparent);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 10%, transparent), rgb(255 255 255 / 0.025) 65%);
-    box-shadow:
-      var(--card-depth),
-      0 0 18px color-mix(in srgb, var(--amber) 14%, transparent);
-    overflow: hidden;
-  }
-  .info {
-    min-width: 0;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .who {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-  }
-  .who b {
-    flex: 0 1 auto;
-    min-width: 2.5em;
-    font-weight: 650;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .who small,
-  .meta small {
-    flex: none;
-    color: var(--text-3);
-    font-size: var(--fs-11-5);
-    white-space: nowrap;
-  }
-  .idx {
-    flex: none;
-    margin-left: auto;
-    color: var(--text-3);
-    font-size: var(--fs-11);
-  }
-  .step {
-    color: var(--text-2);
-    font-size: var(--fs-12-5);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .recent {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-  }
-  .rs {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-    font-size: var(--fs-12);
-    color: var(--text-3);
-  }
-  .rs.now {
-    color: var(--text);
-  }
-  .rs .verb {
-    flex: none;
-  }
-  .rs .tgt {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text-2);
-    font-size: var(--fs-11-5);
-  }
-  .question {
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 4px;
-  }
-  .plan {
-    display: flex;
-  }
-  .question .who b {
-    min-width: 0;
-  }
-  .act {
-    color: var(--text-3);
-    font-size: var(--fs-11-5);
-  }
-  .question .btns {
-    margin-top: 6px;
-    align-items: center;
-  }
-  .amber {
-    color: var(--amber);
-  }
-  .q {
-    margin: 0;
-    font-weight: 600;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .q small {
-    font-weight: 400;
-    color: var(--text-3);
   }
   .err {
     margin: 0;
     color: var(--red);
     font-size: var(--fs-12);
   }
-  .btns {
-    display: flex;
-    gap: 6px;
-    justify-content: flex-end;
-  }
-  .btn {
-    height: 28px;
-    padding: 0 12px;
-    border-radius: 9px;
-    background: var(--glass);
-    box-shadow:
-      inset 0 0 0 1px var(--line),
-      inset 0 1px 0 rgb(255 255 255 / 0.07);
-    font-weight: 600;
-    font-size: var(--fs-12);
-  }
-  .btn:hover {
-    background: var(--surface-3);
-  }
-  .btn.ok {
-    background: var(--amber-grad);
-    color: var(--on-amber);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.45),
-      0 0 16px color-mix(in srgb, var(--amber) 45%, transparent);
-  }
   .native {
     flex: 1;
     min-width: 0;
     color: var(--text-2);
     font-size: var(--fs-12);
-    text-align: left;
   }
-  .meta {
+  /* Z3 Zody alanı. Noktalar biraz büyük (eskiz: 6.5 px); renk yalnız noktalarda, yazılar sade. */
+  .me {
+    flex: none;
+    width: 64px;
+    display: flex;
+    justify-content: center;
+    --dot-size: 6.5px;
+    --dot-gap: 5px;
+  }
+  .hero {
+    gap: 16px;
+  }
+  /* R2 liste kipi: hero küçülür (HERO_COMPACT_SAVE), noktalar ve yazı biraz ufalır. */
+  .hero.compact {
+    gap: 12px;
+  }
+  .compact .me {
+    width: 48px;
+    --dot-size: 4.5px;
+    --dot-gap: 3.5px;
+  }
+  .compact .hi {
+    font-size: 15px;
+    text-overflow: ellipsis;
+  }
+  .compact .say {
+    margin-top: 2px;
+    font-size: var(--fs-12);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .compact .hm {
+    font-size: 20px;
+  }
+  .compact .day {
+    margin-top: 3px;
+  }
+  .sec {
+    flex: none;
+    height: 18px;
+    margin-bottom: 4px;
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .empty b {
-    font-weight: 600;
-  }
-  .link {
-    align-self: flex-start;
-    color: var(--accent-soft);
-    font-size: var(--fs-12);
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
-  .none {
-    align-self: center;
-    text-align: center;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     color: var(--text-3);
-    font-size: var(--fs-12);
   }
-  .side {
-    width: 62px;
-    flex: none;
-    border-radius: 16px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 6px;
-    font-size: var(--fs-10-5);
+  .sec span {
+    font-weight: 600;
+    letter-spacing: 0;
     color: var(--text-2);
   }
-  .red {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--coral) 22%, transparent), color-mix(in srgb, var(--coral) 8%, transparent));
-    border: 1px solid color-mix(in srgb, var(--coral) 38%, transparent);
-  }
-  .red:hover {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--coral) 32%, transparent), color-mix(in srgb, var(--coral) 12%, transparent));
-  }
-  .side svg {
-    width: 22px;
-    height: 22px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-  }
-  .t {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .hi {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--text);
     white-space: nowrap;
+    overflow: hidden;
   }
-
-  /* Hale, oturum listesi ve geniş müzik alanı. Hepsi durağan; yalnız hover'da renk. */
-  .halo {
-    flex: none;
-    width: 76px;
-    height: 76px;
-    margin: -6px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--tone) 24%, transparent), transparent);
+  .say {
+    margin-top: 4px;
+    font-size: var(--fs-13);
+    line-height: 1.4;
+    color: var(--text-2);
   }
-  .list {
-    width: 172px;
+  .clock {
     flex: none;
-    padding: 6px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    min-height: 0;
+    align-items: flex-end;
   }
-  .ses {
-    position: relative;
+  .hm {
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .day {
+    margin-top: 5px;
+    font-size: var(--fs-11);
+    color: var(--text-3);
+  }
+  /* Kısa satırlar: tek ince cam şerit, solda durum noktası. Üzerine gelince yalnız zemin aydınlanır. */
+  .ln {
+    flex: none;
+    height: 26px;
+    margin-bottom: 4px;
+    padding: 0 12px;
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 5px 8px 5px 12px;
-    border-radius: 11px;
+    min-width: 0;
+    border-radius: var(--r-m);
+    background: var(--wa-5);
+    font-size: var(--fs-12);
     text-align: left;
-    min-width: 0;
+    color: var(--text-2);
+    --c: var(--text-3);
   }
-  .ses::before {
-    content: '';
-    position: absolute;
-    left: 3px;
-    top: 9px;
-    bottom: 9px;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--tone);
+  .ln:hover {
+    background: var(--wa-10);
   }
-  .ses:hover {
-    background: var(--surface-2);
+  .ln[data-tone='wait'] {
+    --c: var(--st-approval);
   }
-  .sn {
-    display: grid;
-    min-width: 0;
+  .ln[data-tone='work'] {
+    --c: var(--st-working);
   }
-  .sn b {
+  .ln[data-tone='done'] {
+    --c: var(--st-done);
+  }
+  .ln[data-tone='error'] {
+    --c: var(--st-error);
+  }
+  .ln[data-tone='plan'] {
+    --c: var(--accent);
+  }
+  .k {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--c);
+  }
+  .ln b {
+    flex: none;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-weight: 600;
-    font-size: var(--fs-12-5);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    color: var(--text);
   }
-  .sn small {
-    font-size: var(--fs-11);
-    color: var(--tone);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .list .none {
+  .lt {
+    min-width: 0;
     flex: 1;
-    display: grid;
-    place-items: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .all {
-    margin-top: auto;
-    padding: 4px 10px;
-    text-align: left;
-    color: var(--text-3);
+  .ln .r {
+    flex: none;
     font-size: var(--fs-11);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+  }
+  /* Renksiz alt satır: sahnede olmayanların özeti. */
+  .dock {
+    flex: none;
+    height: 20px;
+    display: flex;
+    gap: 16px;
+    font-size: var(--fs-12);
+    color: var(--text-3);
+    min-width: 0;
+  }
+  .dock button {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: 200px;
   }
-  .all:hover {
+  .dock button:hover {
     color: var(--text-2);
   }
-  .side.wide {
-    width: 78px;
-    gap: 7px;
-    padding: 8px 6px;
+  .dock b {
+    color: var(--text-2);
+    font-weight: 600;
   }
-  .art {
-    width: 48px;
-    height: 48px;
+  /* Hızlı erişim: alt satırın sağında iki küçük simge; renk yok, üzerine gelince yalnız zemin (geçişsiz). */
+  .quick {
+    margin-left: auto;
     flex: none;
-    border-radius: 12px;
-    overflow: hidden;
-    display: grid;
-    place-items: center;
-    background: color-mix(in srgb, var(--coral) 30%, var(--surface-2));
-  }
-  .art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .t.two {
-    font-size: var(--fs-11);
-    line-height: 1.2;
-    color: var(--text);
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .pp {
     display: flex;
-    gap: 3px;
+    gap: 4px;
+    align-items: center;
   }
-  .pp i {
-    width: 3px;
-    height: 9px;
-    border-radius: 1px;
-    background: var(--coral);
+  .dock .qk {
+    height: 22px;
+    min-width: 26px;
+    margin-top: -2px;
+    padding: 0 6px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    color: var(--text-2);
+    background: var(--wa-6);
+    max-width: none;
+  }
+  .dock .qk:hover {
+    color: var(--text);
+    background: var(--wa-12);
+  }
+  .qk.dim {
+    opacity: 0.7;
+  }
+  .qk svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linejoin: round;
+  }
+  .qk svg .fill {
+    fill: currentColor;
+    stroke: none;
+  }
+  .qk b {
+    font-size: var(--fs-11);
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  /* G1: süresi dolan onay; durağan nokta, animasyonsuz. */
+  .missed {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--working);
+    vertical-align: 1px;
   }
 </style>

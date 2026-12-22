@@ -11,7 +11,21 @@ use serde::{Deserialize, Serialize};
 /// Bu kadar günlük dosya tutulur; eskisi yeni gün dosyası açılırken silinir.
 const GUN_SAYISI: usize = 30;
 /// Tek metin alanının üst sınırı (karakter).
-const EN_UZUN: usize = 160;
+const EN_UZUN: usize = 400;
+/// İstek (kullanıcının mesajı) bu kadar karakterle kayda girer (W3, DERIN 3.8).
+const ISTEK_EN_UZUN: usize = 60;
+
+/// Adres yalnız şema + alan adı olarak kalır (W3): yol ve `?token=…` gibi sorgu parçaları kayda girmez.
+fn yalniz_alan(token: &str) -> Option<String> {
+    let (sema, kalan) = token.split_once("://")?;
+    if sema.is_empty() || !sema.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) {
+        return None;
+    }
+    let yetki = kalan.split(['/', '?', '#']).next().unwrap_or("");
+    let alan = yetki.rsplit('@').next().unwrap_or("");
+    let devam = kalan.len() > yetki.len();
+    Some(format!("{sema}://{alan}{}", if devam { "/…" } else { "" }))
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
@@ -47,6 +61,8 @@ pub fn guvenli(text: &str) -> String {
         if gizle_sonraki {
             gizle_sonraki = false;
             out.push("[gizli]".into());
+        } else if let Some(alan) = yalniz_alan(token) {
+            out.push(alan);
         } else if anahtar && (low.ends_with(':') || low.ends_with('=')) {
             out.push(token.to_owned());
             gizle_sonraki = true;
@@ -73,6 +89,9 @@ pub fn yaz(dir: &Path, tarih: &str, kayit: &Kayit) -> std::io::Result<()> {
     let yeni = !yol.exists();
     let mut k = kayit.clone();
     k.istek = guvenli(&k.istek);
+    if k.istek.chars().count() > ISTEK_EN_UZUN {
+        k.istek = k.istek.chars().take(ISTEK_EN_UZUN).collect::<String>() + "…";
+    }
     k.ozet = guvenli(&k.ozet);
     k.sonuc = guvenli(&k.sonuc);
     let satir = serde_json::to_string(&k).map_err(std::io::Error::other)?;
@@ -184,5 +203,18 @@ mod tests {
     fn guvenli_kisaltir() {
         assert!(guvenli(&"merhaba ".repeat(100)).chars().count() <= EN_UZUN + 1);
         assert_eq!(guvenli("müzik aç"), "müzik aç");
+    }
+
+    #[test]
+    fn adresin_yalniz_alan_adi_kalir() {
+        assert_eq!(guvenli("Aç: https://ornek.com/hesap?token=abc#x"), "Aç: https://ornek.com/…");
+        assert!(!guvenli("https://ali:pw@ornek.com/x").contains("pw"));
+        assert_eq!(guvenli("https://youtu.be"), "https://youtu.be");
+        let d = gecici("istek");
+        let mut k = kayit("web.open", 1);
+        k.istek = "a ".repeat(100);
+        yaz(&d, "2026-11-13", &k).unwrap();
+        assert!(son(&d, 1)[0].istek.chars().count() <= ISTEK_EN_UZUN + 1);
+        let _ = fs::remove_dir_all(&d);
     }
 }

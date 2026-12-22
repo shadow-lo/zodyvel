@@ -13,6 +13,9 @@ pub struct Item {
     pub name: String,
     /// Klasör mü (simge için).
     pub dir: bool,
+    /// G8a: telefondan geldi ("Telefondan" etiketi). Dosya `Gelenler` klasöründedir; otomatik açılmaz.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_phone: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -47,13 +50,21 @@ impl Shelf {
                 None => {
                     added += 1;
                     self.next_id += 1;
-                    Item { id: self.next_id, name: file_name(&path), path, dir }
+                    Item { id: self.next_id, name: file_name(&path), path, dir, from_phone: false }
                 }
             };
             self.items.insert(0, item);
         }
         self.items.truncate(MAX_ITEMS);
         added
+    }
+
+    /// G8a: telefondan gelen dosya rafın başına "Telefondan" etiketiyle eklenir.
+    pub fn add_incoming(&mut self, path: String) {
+        self.add([(path, false)]);
+        if let Some(first) = self.items.first_mut() {
+            first.from_phone = true;
+        }
     }
 
     /// Bir öğeyi ya da (`None`) hepsini kaldırır. Dosyalara dokunulmaz.
@@ -161,8 +172,22 @@ mod tests {
     fn old_or_empty_file_loads() {
         let s: Shelf = serde_json::from_str("{}").unwrap();
         assert!(s.items.is_empty());
-        let json = serde_json::to_string(&Item { id: 1, path: "C:\\a".into(), name: "a".into(), dir: true }).unwrap();
+        let json = serde_json::to_string(&Item { id: 1, path: "C:\\a".into(), name: "a".into(), dir: true, from_phone: false }).unwrap();
         assert_eq!(json, r#"{"id":1,"path":"C:\\a","name":"a","dir":true}"#);
+    }
+
+    #[test]
+    fn phone_items_are_tagged_and_old_files_still_load() {
+        let mut s = Shelf::default();
+        s.add_incoming(r"C:\Gelenler\foto.jpg".into());
+        s.add(drop(&[r"C:\b.txt"]));
+        assert!(s.items.iter().find(|i| i.name == "foto.jpg").unwrap().from_phone);
+        assert!(!s.items.iter().find(|i| i.name == "b.txt").unwrap().from_phone);
+        // Aynı yol yeniden gelince etiket korunur ve öne gelir.
+        s.add_incoming(r"C:\Gelenler\foto.jpg".into());
+        assert_eq!((s.items.len(), s.items[0].from_phone), (2, true));
+        let old: Item = serde_json::from_str(r#"{"id":3,"path":"C:\\x","name":"x","dir":false}"#).unwrap();
+        assert!(!old.from_phone);
     }
 
     #[test]

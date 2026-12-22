@@ -48,7 +48,7 @@ describe('openTab wiring (setting → store → island)', () => {
   afterEach(() => vi.useRealTimers());
 
   it('opens on the newest activity only when the switch is on', () => {
-    // Şarkı 5 dk önce başladı, Windows zaman çizelgesi her saniye yenileniyor; Claude 1 dk önce bitti.
+    // Şarkı 5 dk önce başladı, Windows zaman çizelgesi her saniye yenileniyor; AI aracı 1 dk önce bitti.
     vi.setSystemTime(Date.now() - 5 * 60_000);
     applyMusic({ now: { ...song, updatedAt: Date.now() }, art: null });
     vi.setSystemTime(Date.now() + 5 * 60_000);
@@ -102,6 +102,23 @@ describe('openTab wiring (setting → store → island)', () => {
     data.approvals = [];
     data.settings.appearance.layout = 'zody';
     expect(context().tabs).not.toContain('clock');
+  });
+
+  it('Kokpit temasında Kokpit ana ekranı açılır; AI modülü kapalıysa Kokpit yok (K2); onayda da Kokpit (K3)', () => {
+    data.settings.features.recentTab = true;
+    data.settings.island.hover = 'auto';
+    data.settings.appearance.layout = 'cockpit';
+    data.approvals = [];
+    expect(context().tabs[0]).toBe('cockpit');
+    expect(hoverOpen()).toBe('cockpit');
+    data.approvals = [demoApproval(agent(0))];
+    expect(hoverOpen()).toBe('cockpit');
+    data.approvals = [];
+    data.settings.modules.agents = false;
+    expect(context().tabs).not.toContain('cockpit');
+    data.settings.modules.agents = true;
+    data.settings.appearance.layout = 'zody';
+    expect(context().tabs).not.toContain('cockpit');
   });
 
   it('remembers the last tab across restarts', () => {

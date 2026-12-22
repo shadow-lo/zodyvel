@@ -25,6 +25,8 @@ pub struct Response {
     pub poll_interval: Option<u64>,
     pub scopes: Option<String>,
     pub rate_remaining: Option<u64>,
+    /// `ETag` (Zody'nin okuma istemcisi koşullu GET için kullanır).
+    pub etag: Option<String>,
 }
 
 pub struct Client {
@@ -50,6 +52,15 @@ impl Client {
 
     /// `path` "/notifications" gibi; `body` varsa JSON gönderilir.
     pub fn send(&self, method: &str, path: &str, token: &str, body: Option<&str>, if_modified_since: Option<&str>) -> Result<Response, String> {
+        self.request(method, path, token, body, if_modified_since.map(|v| ("If-Modified-Since", v)))
+    }
+
+    /// Koşullu GET (`If-None-Match`): değişmediyse 304 döner ve hız sınırından düşmez.
+    pub fn get_if_none_match(&self, path: &str, token: &str, etag: Option<&str>) -> Result<Response, String> {
+        self.request("GET", path, token, None, etag.map(|v| ("If-None-Match", v)))
+    }
+
+    fn request(&self, method: &str, path: &str, token: &str, body: Option<&str>, conditional: Option<(&str, &str)>) -> Result<Response, String> {
         if !path.starts_with('/') || path.contains("://") {
             return Err("Geçersiz adres.".into());
         }
@@ -71,8 +82,10 @@ impl Client {
             add("Accept", "application/vnd.github+json")?;
             add("X-GitHub-Api-Version", "2022-11-28")?;
             add("User-Agent", "Zodyvel")?;
-            if let Some(since) = if_modified_since {
-                add("If-Modified-Since", since)?;
+            if let Some((name, value)) = conditional
+                && !value.chars().any(|c| c.is_control())
+            {
+                add(name, value)?;
             }
             if let Some(body) = body {
                 let content = HttpStringContent::CreateFromStringWithEncodingAndMediaType(&HSTRING::from(body), UnicodeEncoding::Utf8, &HSTRING::from("application/json"))?;
@@ -114,5 +127,6 @@ fn read(response: &HttpResponseMessage) -> windows::core::Result<Response> {
         poll_interval: header("X-Poll-Interval").and_then(|v| v.trim().parse().ok()),
         scopes: header("X-OAuth-Scopes"),
         rate_remaining: header("X-RateLimit-Remaining").and_then(|v| v.trim().parse().ok()),
+        etag: header("ETag"),
     })
 }

@@ -18,7 +18,8 @@ use crate::win::{self, Hwnd, Rect};
 
 const OPEN_TICK: Duration = Duration::from_millis(30);
 const MAINTENANCE: Duration = Duration::from_secs(2);
-const REST_BEFORE_TRIM: Duration = Duration::from_secs(4);
+/// Hapta bu kadar dinlenince WebView2 belleği kısılır. 4 sn idi: her açılış soğuk bellekle başlıyordu (derin analiz 1-P1-04).
+const REST_BEFORE_TRIM: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Serialize)]
 struct PointerMsg {
@@ -85,14 +86,14 @@ impl Tracker {
             Some((at, hit)) if at <= now => {
                 s.settle = None;
                 s.hit = hit;
-                Ok(hit)
+                Ok(())
             }
             Some((at, _)) => Err(at - now),
             None => Err(Duration::MAX),
         });
         match due {
-            Ok(hit) => {
-                island::apply_region(self.hwnd, hit);
+            Ok(()) => {
+                island::apply_current_region(&self.app);
                 Duration::MAX
             }
             Err(wait) => wait,

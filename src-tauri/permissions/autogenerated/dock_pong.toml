@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-pong"
+description = "Enables the dock_pong command without any pre-configured scope."
+commands.allow = ["dock_pong"]
+
+[[permission]]
+identifier = "deny-dock-pong"
+description = "Denies the dock_pong command without any pre-configured scope."
+commands.deny = ["dock_pong"]

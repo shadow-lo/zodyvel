@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentMood, liveAgent, moodFor, pickLead, QUIET_MS, SLEEP_MS, type MoodInput } from '../src/lib/mood';
+import { agentMood, isTired, liveAgent, moodFor, NO_STREAK, pickLead, QUIET_MS, REST_MS, SLEEP_MS, TIRED_MS, trackWork, type MoodInput } from '../src/lib/mood';
 import type { AgentSession } from '../src/lib/types';
 
 const calm: MoodInput = { approvals: 0, errors: false, working: 0, musicPlaying: false, done: false, asleep: false };
@@ -45,7 +45,7 @@ describe('pickLead', () => {
 
 describe('liveAgent', () => {
   const base: AgentSession = {
-    id: 'a', tool: 'claude', project: 'Psrc', status: 'running', step: 'Düzenliyor', startedAt: 0, lastSeen: 0, demo: false,
+    id: 'a', tool: 'claude', project: 'Demo', status: 'running', step: 'Düzenliyor', startedAt: 0, lastSeen: 0, demo: false,
     steps: [{ id: 1, kind: 'edit', target: 'a.ts', label: '', at: 0, state: 'done', sub: false }],
     app: null, statusSince: 0, turnStartedAt: null, turnEndedAt: null, turnFiles: 0,
     changed: [], todos: [], lastReply: null, mode: null, folder: null, subagents: 0, notes: [], canNote: false, canTask: false,
@@ -70,5 +70,45 @@ describe('liveAgent', () => {
     expect(liveAgent({ ...base, status: 'waiting_approval' }, SLEEP_MS * 3).asleep).toBeUndefined();
     expect(agentMood('done', true)).toBe('sleep');
     expect(agentMood('done')).toBe('done');
+  });
+});
+
+describe('yorgun Zody (G7)', () => {
+  const H = 60 * 60_000;
+  const run = (from: number, to: number, step = 60_000) => {
+    let s = NO_STREAK;
+    for (let t = from; t <= to; t += step) s = trackWork(s, true, t);
+    return s;
+  };
+
+  it('3 saat aralıksız çalışınca yorulur, öncesinde yorulmaz', () => {
+    expect(isTired(run(0, TIRED_MS - 60_000), true, TIRED_MS - 60_000)).toBe(false);
+    expect(isTired(run(0, TIRED_MS), true, TIRED_MS)).toBe(true);
+  });
+
+  it('15 dakikadan kısa duraklama seriyi bozmaz', () => {
+    // 2 saat çalış, 14 dk dur (tik yine gelir ama çalışan yok), sonra devam.
+    let s = run(0, 2 * H);
+    for (let t = 2 * H + 60_000; t < 2 * H + REST_MS; t += 60_000) s = trackWork(s, false, t);
+    for (let t = 2 * H + REST_MS; t <= 3 * H + REST_MS; t += 60_000) s = trackWork(s, true, t);
+    expect(s.from).toBe(0);
+    expect(isTired(s, true, 3 * H + REST_MS)).toBe(true);
+  });
+
+  it('15 dakikadan uzun boşluk seriyi sıfırlar', () => {
+    let s = run(0, 2 * H);
+    s = trackWork(s, true, 2 * H + REST_MS + 60_000);
+    expect(s.from).toBe(2 * H + REST_MS + 60_000);
+  });
+
+  it('15 dakika boşta kalınca normale döner', () => {
+    const s = run(0, TIRED_MS);
+    const idle = trackWork(s, false, TIRED_MS + 60_000);
+    expect(isTired(idle, false, TIRED_MS + REST_MS - 60_000)).toBe(true);
+    expect(isTired(idle, false, TIRED_MS + REST_MS)).toBe(false);
+  });
+
+  it('seri yoksa yorgun değil', () => {
+    expect(isTired(NO_STREAK, false, 5 * H)).toBe(false);
   });
 });

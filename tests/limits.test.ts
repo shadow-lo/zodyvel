@@ -1,31 +1,62 @@
 import { describe, expect, it } from 'vitest';
-import { limitPill, limitTone, resetLabel } from '../src/lib/limits';
+import { agoLabel, cardView, dotLimits, leftLabel, limitTone, resetLabel, sourceName, STALE_MS } from '../src/lib/limits';
+import type { PlanAccount } from '../src/lib/types';
 
 const HOUR = 3_600_000;
 const now = new Date(2026, 9, 20, 12, 0).getTime();
 
-describe('plan limiti hapı', () => {
-  it('5 saatlik yüzde başta, haftalık yalnız %80 üstünde', () => {
-    const pill = limitPill({ fiveHour: { pct: 73.4, resetsAt: now + 2 * HOUR }, sevenDay: { pct: 41, resetsAt: now + 80 * HOUR }, at: now }, now);
-    expect(pill?.text).toBe('Claude %73');
-    expect(pill?.tone).toBe('ok');
-    expect(pill?.title).toBe('5 saatlik limit: %73 · 14:00 sıfırlanır\nHaftalık limit: %41 · Cum 20:00 sıfırlanır');
+const acc = (over: Partial<PlanAccount> = {}): PlanAccount => ({
+  slot: 1,
+  label: '',
+  dir: '',
+  entry: 'cli',
+  fiveHour: { pct: 73.4, resetsAt: now + 2 * HOUR + 10 * 60_000 },
+  sevenDay: { pct: 41, resetsAt: now + 80 * HOUR },
+  at: now,
+  ...over,
+});
 
-    const busy = limitPill({ fiveHour: { pct: 20, resetsAt: now + HOUR }, sevenDay: { pct: 92, resetsAt: now + 30 * HOUR }, at: now }, now);
-    expect(busy?.text).toBe('Claude %20 · hafta %92');
-    expect(busy?.tone).toBe('bad');
+describe('limit kartları (Z7)', () => {
+  it('kalan yüzde, ton ve yenilenme', () => {
+    const c = cardView(acc(), now);
+    expect(c.title).toBe('1. hesap');
+    expect(c.state).toBe('live');
+    expect(c.source).toBe('CLI');
+    expect(c.five).toMatchObject({ left: 27, tone: 'ok', reset: '2 sa 10 dk sonra yenilenir' });
+    expect(c.five?.title).toBe('5 saatlik: %73 kullanıldı · 14:10 yenilenir');
+    expect(c.week?.left).toBe(59);
+    expect(cardView(acc({ fiveHour: { pct: 95, resetsAt: now + HOUR } }), now).five?.tone).toBe('bad');
   });
 
-  it('süresi dolan pencere düşer; hiçbiri yoksa hap yok', () => {
-    const week = limitPill({ fiveHour: { pct: 99, resetsAt: now - 1 }, sevenDay: { pct: 41, resetsAt: now + HOUR }, at: 0 }, now);
-    expect(week?.text).toBe('Claude hafta %41');
-    expect(limitPill({ fiveHour: { pct: 99, resetsAt: now }, sevenDay: null, at: 0 }, now)).toBeNull();
-    expect(limitPill(null, now)).toBeNull();
+  it('veri yoksa boş, eskiyse son bilinen; yenilenen pencere %100', () => {
+    expect(cardView(acc({ slot: 2, label: 'Kişisel', fiveHour: null, sevenDay: null, at: 0 }), now)).toMatchObject({ title: 'Kişisel', state: 'empty' });
+    const old = cardView(acc({ at: now - 2 * HOUR }), now);
+    expect(old).toMatchObject({ state: 'stale', ago: '2 sa önce' });
+    expect(cardView(acc({ at: now - STALE_MS + 1 }), now).state).toBe('live');
+    const reset = cardView(acc({ fiveHour: { pct: 99, resetsAt: now - 1 } }), now);
+    expect(reset.five).toMatchObject({ left: 100, reset: 'yenilendi' });
   });
 
-  it('ton ve sıfırlanma saati', () => {
-    expect([limitTone(74), limitTone(75), limitTone(90)]).toEqual(['ok', 'warn', 'bad']);
-    expect(resetLabel(now + 30 * 60_000, now)).toBe('12:30');
-    expect(resetLabel(now + 48 * HOUR, now)).toBe('Per 12:00');
+  it('Dots için hesap başına kalan (darı olan), veri yoksa null', () => {
+    expect(dotLimits([acc(), acc({ slot: 2, fiveHour: null, sevenDay: null, at: 0 })], now)).toEqual([expect.closeTo(26.6, 5), null]);
+    expect(dotLimits([acc({ sevenDay: { pct: 100, resetsAt: now + HOUR } })], now)).toEqual([0]);
+    expect(dotLimits([acc({ fiveHour: { pct: 100, resetsAt: now - 1 }, sevenDay: null })], now)).toEqual([100]);
+  });
+
+  it('etiketler', () => {
+    expect(resetLabel(now + 2 * HOUR, now)).toBe('14:00');
+    expect(resetLabel(now + 80 * HOUR, now)).toBe('Cum 20:00');
+    expect(limitTone(80)).toBe('warn');
+    expect(leftLabel(45 * 60_000)).toBe('45 dk');
+    expect(leftLabel(3 * HOUR)).toBe('3 sa');
+    // Yuvarlama saate taşar: "1 sa 60 dk" ya da "60 dk" yazmaz.
+    expect(leftLabel(2 * HOUR - 20_000)).toBe('2 sa');
+    expect(leftLabel(HOUR - 20_000)).toBe('1 sa');
+    expect(leftLabel(2 * HOUR + 10 * 60_000)).toBe('2 sa 10 dk');
+    expect(leftLabel(80 * HOUR)).toBe('3 gün');
+    expect(agoLabel(30_000)).toBe('az önce');
+    expect(agoLabel(25 * HOUR)).toBe('1 gün önce');
+    expect(sourceName('claude-desktop')).toBe('Masaüstü');
+    expect(sourceName('')).toBe('');
   });
 });

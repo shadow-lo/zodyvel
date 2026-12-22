@@ -51,7 +51,7 @@
     error = note = null;
     busy = true;
     try {
-      const found = inTauri ? await callOrThrow<string[]>('git_desktop_repos') : ['C:\\Users\\demo\\work\\Api', 'C:\\Users\\demo\\work\\Psrc', 'D:\\Oyun\\Barinak'];
+      const found = inTauri ? await callOrThrow<string[]>('git_desktop_repos') : ['C:\\Users\\demo\\work\\Api', 'C:\\Users\\demo\\work\\Demo', 'D:\\Oyun\\Shelter'];
       const n = add(foldersFrom(found, folders));
       note = found.length === 0 ? 'GitHub Desktop listesinde depo bulunamadı; “Klasör ekle” ile ekle.' : n ? `${found.length} depo bulundu, ${n} klasör eklendi.` : `${found.length} depo bulundu, hepsi zaten listede.`;
     } catch (e) {

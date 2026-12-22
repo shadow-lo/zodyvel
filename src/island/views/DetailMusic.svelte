@@ -1,18 +1,42 @@
 <script lang="ts">
-  // Müzik ayrıntısı = Kontroller: üstte hızlı ayarlar ve ses düzeyi, altta oynatıcı şeridi (sarma ile).
-  // Wi-Fi, Bluetooth, koyu mod, ses ve ses çıkışı doğrudan değişir; gece ışığı ve rahatsız etme için
-  // resmi API olmadığından Windows'un ayar sayfası açılır. Durum yalnız bu ekran açılınca okunur;
+  // Medya (R3, ZODY_PLAN_V2): tek sayfa. Solda Çalan (kapak, oynatıcı) ve ses düzeyi, sağda 2×3 hızlı ayar
+  // karosu; alt sayfa satırı yok (renk alanı kapak renginden, Island'da). Wi-Fi, Bluetooth, koyu mod, ses ve ses çıkışı doğrudan değişir; gece ışığı ve rahatsız etme için
+  // resmi API olmadığından Windows'un ayar sayfası açılır. Durum sayfa açılınca bir kez okunur;
   // çıkış aygıtları listesi de yalnız karoya tıklanınca alınır.
-  import { onMount } from 'svelte';
-  import { openWindowsSettings, readControls, readOutputs, setControl, setOutput, setVolume, type IslandContext } from '../../lib/store.svelte';
+  import { onMount, untrack } from 'svelte';
+  import { data, openWindowsSettings, readControls, readOutputs, setControl, setOutput, setVolume, type IslandContext } from '../../lib/store.svelte';
   import type { AudioOutput, ControlsState } from '../../lib/types';
+  import { dropLyrics, ensureLyrics, hasLyrics } from '../../lib/lyrics-store.svelte';
+  import LyricsPanel from '../parts/LyricsPanel.svelte';
   import MusicCard from '../parts/MusicCard.svelte';
+  import { openShot, snipRegion, takeShot } from '../../lib/shot';
 
   let { ctx }: { ctx: IslandContext } = $props();
 
   type Toggle = 'wifi' | 'bluetooth' | 'dark';
   type Icon = Toggle | 'speaker' | 'moon' | 'focus';
   type Page = 'wifi' | 'bluetooth' | 'sound' | 'nightlight' | 'notifications';
+
+  // L1: sağ sütun "Kontroller" ya da "Sözler". Sözler açıksa ve bir şey çalıyorsa sözlerle açılır.
+  // Sekmeler teması (17.12.2026): çalanın sözü VARSA Sözler, yoksa (sözsüz şarkı, video, bulunamadı) Kontroller.
+  // Sözler sonradan gelirse ya da parça değişirse sekme kendiliğinden güncellenir; kullanıcı elle seçince dokunulmaz.
+  const lyricsOn = $derived(data.settings.features.lyrics === true);
+  // Sözler artık sol sütunda kontrollerin üstünde de aktığı için sağ sütun her zaman Kontroller ile açılır; Sözler sekmesi tam görünüm.
+  let pane = $state<'controls' | 'lyrics'>('controls');
+  function pick(next: 'controls' | 'lyrics') {
+    pane = next;
+  }
+  // Sözler, başlık ile kontroller arasındaki boşlukta da görünür (sağdaki Sözler sekmesi duruyor); yalnız sözü olan şarkıda.
+  const showLyr = $derived(lyricsOn && hasLyrics(ctx.music));
+  // Müzik ekranı sözleri kendisi ister (panel açık olmasa da; yalnız özellik açıkken, şarkı başına bir kez).
+  $effect(() => {
+    const m = ctx.music;
+    if (!lyricsOn) untrack(dropLyrics);
+    else if (m?.title) untrack(() => ensureLyrics(m));
+  });
+  $effect(() => {
+    if (pane === 'lyrics') picker = false;
+  });
 
   let ctl = $state<ControlsState | null>(null);
   let loaded = $state(false);
@@ -171,6 +195,26 @@
     event.preventDefault();
     changeLevel(ctl.volume.level + (event.deltaY < 0 ? 2 : -2));
   }
+  // Ekran görüntüsü (Kontroller): tam ekran ya da Windows'un bölge seçimi. Çekilince sağ sütunun altında küçük bir
+  // bant: "Aç / Klasörde göster"; 6 sn sonra kendiliğinden kaybolur. Yalnız düğmeye basınca iş yapılır.
+  let shooting = $state(false);
+  let shot = $state<{ name: string } | { error: string } | null>(null);
+  let shotTimer: ReturnType<typeof setTimeout> | undefined;
+  async function screenshot() {
+    if (shooting) return;
+    shooting = true;
+    picker = false;
+    const result = await takeShot();
+    shooting = false;
+    shot = result;
+    clearTimeout(shotTimer);
+    shotTimer = setTimeout(() => (shot = null), 'error' in result ? 4000 : 6000);
+  }
+  function closeShot() {
+    clearTimeout(shotTimer);
+    shot = null;
+  }
+  $effect(() => () => clearTimeout(shotTimer));
 </script>
 
 {#snippet icon(name: Icon)}
@@ -189,6 +233,10 @@
       <path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10 20a2 2 0 0 0 4 0M3 3l18 18" />
     {/if}
   </svg>
+{/snippet}
+
+{#snippet lyr()}
+  <LyricsPanel music={ctx.music} compact />
 {/snippet}
 
 {#snippet toggleTile(kind: Toggle, label: string, page: Page | null)}
@@ -216,90 +264,287 @@
 {/snippet}
 
 <div class="body">
-  <div class="toggles">
-    {@render toggleTile('wifi', 'Wi-Fi', 'wifi')}
-    {@render toggleTile('bluetooth', 'Bluetooth', 'bluetooth')}
-    <div class="tg link" class:open={picker} class:busy={opening || switching !== null} bind:this={tileEl}>
-      <button class="main" onclick={toggleOutputs} aria-haspopup="menu" aria-expanded={picker} title="Ses çıkışını seç">
-        <span class="ti">{@render icon('speaker')}</span>
-        <span class="tx"><b>Ses çıkışı</b><small class:err={outputError !== null}>{outputSub()}</small></span>
-        <svg class="out drop" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg>
-      </button>
-    </div>
-    {@render pageTile('moon', 'Gece ışığı', 'Ayarlar', 'nightlight')}
-    {@render toggleTile('dark', 'Koyu mod', null)}
-    {@render pageTile('focus', 'Rahatsız etme', 'Bildirim ayarları', 'notifications')}
-  </div>
-
-  {#if picker}
-    <div class="picker" role="menu" aria-label="Ses çıkışı" bind:this={pickerEl}>
-      {#each outputs as output (output.id)}
-        <button class="opt" class:sel={output.default} role="menuitemradio" aria-checked={output.default} onclick={() => chooseOutput(output)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5" /></svg>
-          <span class="nm">{output.name}{#if output.kind}<small>{output.kind}</small>{/if}</span>
-        </button>
-      {/each}
-      <button class="opt more" role="menuitem" onclick={soundSettings}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h6v6M12 4l-7 7" /></svg>
-        <span>Ses ayarları</span>
-      </button>
-    </div>
-  {/if}
-
-  <!-- data-scroll: tekerlek burada adanın seviyesini değil ses düzeyini değiştirir. -->
-  <div class="vol" class:muted={ctl?.volume?.muted} class:off={!ctl?.volume} data-scroll {onwheel}>
-    <button class="mute" disabled={!ctl?.volume} onclick={toggleMute} aria-label={ctl?.volume?.muted ? 'Sesi aç' : 'Sesi kapat'} title={ctl?.volume?.muted ? 'Sesi aç' : 'Sesi kapat'}>
-      {#if ctl?.volume?.muted}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9.5l5 5M22 9.5l-5 5" /></svg>
-      {:else}
-        {@render icon('speaker')}
-      {/if}
-    </button>
-    <input
-      type="range"
-      min="0"
-      max="100"
-      aria-label="Ses düzeyi"
-      disabled={!ctl?.volume}
-      value={ctl?.volume?.level ?? 0}
-      style:--p="{ctl?.volume?.level ?? 0}%"
-      oninput={e => changeLevel(Number(e.currentTarget.value))}
-    />
-    <b>{ctl?.volume ? `%${ctl.volume.level}` : loaded ? 'Yok' : ''}</b>
-  </div>
-
-  <section class="card player">
+  <div class="left">
     {#if ctx.music}
-      <MusicCard music={ctx.music} variant="bar" extra={ctl?.volume?.device} />
+      <MusicCard music={ctx.music} variant="side" lyrics={showLyr ? lyr : undefined} />
     {:else}
       <p class="none">Şu an çalan bir şey yok.</p>
     {/if}
-  </section>
+
+    <!-- data-scroll: tekerlek burada adanın seviyesini değil ses düzeyini değiştirir. -->
+    <div class="vol" class:muted={ctl?.volume?.muted} class:off={!ctl?.volume} data-scroll {onwheel}>
+      <button class="mute" disabled={!ctl?.volume} onclick={toggleMute} aria-label={ctl?.volume?.muted ? 'Sesi aç' : 'Sesi kapat'} title={ctl?.volume?.muted ? 'Sesi aç' : 'Sesi kapat'}>
+        {#if ctl?.volume?.muted}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9.5l5 5M22 9.5l-5 5" /></svg>
+        {:else}
+          {@render icon('speaker')}
+        {/if}
+      </button>
+      <input
+        type="range"
+        min="0"
+        max="100"
+        aria-label="Ses düzeyi"
+        disabled={!ctl?.volume}
+        value={ctl?.volume?.level ?? 0}
+        style:--p="{ctl?.volume?.level ?? 0}%"
+        oninput={e => changeLevel(Number(e.currentTarget.value))}
+      />
+      <b>{ctl?.volume ? `%${ctl.volume.level}` : loaded ? 'Yok' : ''}</b>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="top">
+      <div class="seg" role="tablist" aria-label="Sağ sütun">
+        <button role="tab" aria-selected={pane === 'controls'} class:sel={pane === 'controls'} onclick={() => pick('controls')}>Kontroller</button>
+        <button role="tab" aria-selected={pane === 'lyrics'} class:sel={pane === 'lyrics'} onclick={() => pick('lyrics')}>Sözler</button>
+      </div>
+      <!-- Ekran görüntüsü: tam ekran (ada görüntüye girmez) ve Windows'un bölge seçimi. -->
+      <div class="shots">
+        <button class="ib" class:busy={shooting} onclick={screenshot} disabled={shooting} title="Ekran görüntüsü al (bütün ekran)" aria-label="Ekran görüntüsü al">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" /><circle cx="12" cy="12.5" r="3.3" /></svg>
+        </button>
+        <button class="ib" onclick={snipRegion} title="Bölge seç (Windows ekran alıntısı)" aria-label="Bölge seçerek ekran görüntüsü al">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v14h14" /><path d="M3 7h14v14" /></svg>
+        </button>
+      </div>
+    </div>
+    {#if pane === 'lyrics'}
+      <div class="pane"><LyricsPanel music={ctx.music} /></div>
+    {:else}
+      <div class="pane">
+        <!-- Ses çıkışı ilk karo: aygıt listesi altına, iki sıra yüksekliğinde açılır. -->
+        <div class="toggles">
+          <div class="tg link" class:open={picker} class:busy={opening || switching !== null} bind:this={tileEl}>
+            <button class="main" onclick={toggleOutputs} aria-haspopup="menu" aria-expanded={picker} title="Ses çıkışını seç">
+              <span class="ti">{@render icon('speaker')}</span>
+              <span class="tx"><b>Ses çıkışı</b><small class:err={outputError !== null}>{outputSub()}</small></span>
+              <svg class="out drop" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg>
+            </button>
+          </div>
+          {@render toggleTile('wifi', 'Wi-Fi', 'wifi')}
+          {@render toggleTile('bluetooth', 'Bluetooth', 'bluetooth')}
+          {@render pageTile('moon', 'Gece ışığı', 'Ayarlar', 'nightlight')}
+          {@render toggleTile('dark', 'Koyu mod', null)}
+          {@render pageTile('focus', 'Rahatsız etme', 'Bildirimler', 'notifications')}
+        </div>
+
+        {#if picker}
+          <div class="picker" role="menu" aria-label="Ses çıkışı" bind:this={pickerEl}>
+            {#each outputs as output (output.id)}
+              <button class="opt" class:sel={output.default} role="menuitemradio" aria-checked={output.default} onclick={() => chooseOutput(output)}>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5" /></svg>
+                <span class="nm">{output.name}{#if output.kind}<small>{output.kind}</small>{/if}</span>
+              </button>
+            {/each}
+            <button class="opt more" role="menuitem" onclick={soundSettings}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h6v6M12 4l-7 7" /></svg>
+              <span>Ses ayarları</span>
+            </button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if shot}
+      <div class="band" class:err={'error' in shot} role="status">
+        {#if 'error' in shot}
+          <span class="bt">{shot.error}</span>
+        {:else}
+          <svg class="ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5" /></svg>
+          <span class="bt" title={shot.name}>Kaydedildi</span>
+          <button onclick={() => openShot('file')}>Aç</button>
+          <button onclick={() => openShot('folder')}>Klasörde göster</button>
+        {/if}
+        <button class="x" onclick={closeShot} aria-label="Kapat">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+        </button>
+      </div>
+    {/if}
+  </div>
 </div>
 
 <style>
+  /* R3: iki sütun. Solda oynatıcı + ses (alta yaslı), sağda 2×3 karo kalan yüksekliği paylaşır. */
   .body {
-    position: relative;
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     padding: 0 10px 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .left {
+    min-width: 0;
     display: flex;
     flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px 0;
+  }
+  .right {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* Üst satır: solda Kontroller/Sözler, sağda iki küçük ekran görüntüsü düğmesi. */
+  .top {
+    flex: none;
+    display: flex;
+    align-items: center;
     gap: 8px;
   }
-  .toggles {
+  .shots {
+    margin-left: auto;
+    display: flex;
+    gap: 4px;
+  }
+  .ib {
+    width: 26px;
+    height: 24px;
+    border-radius: 8px;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    place-items: center;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    transition:
+      background var(--t-fast),
+      color var(--t-fast),
+      transform var(--t-fast) var(--ease);
+  }
+  .ib:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  .ib:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+  .ib.busy {
+    opacity: 0.5;
+  }
+  .ib svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.8;
+  }
+  /* Çekim bandı: sağ sütunun altına aşağıdan kayarak gelir (transform/opacity), karoların üstüne biner. */
+  .band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 25;
+    height: 34px;
+    padding: 0 6px 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 12px;
+    background: linear-gradient(var(--surface-2), var(--surface-2)), var(--island);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 10px 28px var(--ka-45);
+    font-size: var(--fs-12);
+    animation: band-in 320ms var(--spring) both;
+  }
+  .band .ok {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--st-done);
+    stroke-width: 2.2;
+  }
+  .band .bt {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .band.err .bt {
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .band button {
+    flex: none;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 8px;
+    font-size: var(--fs-11);
+    font-weight: 600;
+    color: var(--text);
+    background: var(--wa-8);
+  }
+  .band button:hover {
+    background: var(--wa-14);
+  }
+  .band .x {
+    width: 24px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    background: none;
+    color: var(--text-3);
+  }
+  .band .x svg {
+    width: 12px;
+    height: 12px;
+  }
+  @keyframes band-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+    }
+  }
+  /* L1: Kontroller / Sözler seçici; karolar ve ses çıkışı listesi .pane'e göre konumlanır. */
+  .seg {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    align-self: flex-start;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .seg button {
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: var(--fs-11);
+    font-weight: 600;
+    color: var(--text-3);
+    transition:
+      background var(--t-fast),
+      color var(--t-fast);
+  }
+  .seg button:hover {
+    color: var(--text);
+  }
+  .seg button.sel {
+    background: var(--wa-10);
+    color: var(--text);
+  }
+  .pane {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .toggles {
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(3, 1fr);
     gap: 8px;
   }
   .tg {
-    height: 54px;
     display: flex;
     align-items: stretch;
     border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
-    background-image: var(--card-sheen);
     overflow: hidden;
     transition:
       background var(--t-fast),
@@ -309,8 +554,8 @@
     border-color: var(--line-strong);
   }
   .tg.on {
-    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 28%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
-    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: var(--wa-10);
+    border-color: var(--line-strong);
   }
   .tg.off,
   .tg.busy {
@@ -339,8 +584,8 @@
     flex: none;
   }
   .on .ti {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--primary-bg);
+    color: var(--primary-ink);
   }
   svg {
     fill: none;
@@ -376,7 +621,7 @@
     color: var(--text-2);
   }
   .tx small.err {
-    color: var(--amber);
+    color: var(--text);
   }
   .chev {
     width: 28px;
@@ -388,7 +633,7 @@
   }
   .chev:hover {
     color: var(--text);
-    background: rgb(255 255 255 / 0.04);
+    background: var(--wa-4);
   }
   .chev svg {
     width: 14px;
@@ -419,19 +664,19 @@
   /* Aygıt listesi: karonun altında, sağa hizalı; opak yüzey, gölge yalnız çevresinde. */
   .picker {
     position: absolute;
-    top: 58px;
-    right: 10px;
+    top: calc((100% - 16px) / 3 + 4px);
+    left: 0;
     z-index: 20;
-    width: min(260px, calc(100% - 20px));
-    max-height: 220px;
+    width: min(260px, 100%);
+    max-height: calc((100% - 16px) * 2 / 3 + 4px);
     overflow-y: auto;
     padding: 4px;
     border-radius: 14px;
     /* --surface-2 yarı saydam: altındaki karolar ve ses çubuğu görünmesin diye adanın siyahı üstüne katlanır. */
     background: linear-gradient(var(--surface-2), var(--surface-2)), var(--island);
     border: 1px solid var(--line-strong);
-    box-shadow: 0 10px 28px rgb(0 0 0 / 0.45);
-    transform-origin: top right;
+    box-shadow: 0 10px 28px var(--ka-45);
+    transform-origin: top left;
   }
   .opt {
     width: 100%;
@@ -479,7 +724,7 @@
   }
   .opt.sel svg {
     opacity: 1;
-    color: var(--accent);
+    color: var(--text);
   }
   .opt.more {
     margin-top: 2px;
@@ -507,8 +752,6 @@
     border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
-    background-image: var(--card-sheen);
     display: flex;
     align-items: center;
     gap: 10px;
@@ -534,15 +777,15 @@
     height: 16px;
   }
   .muted .mute {
-    color: var(--amber);
+    color: var(--text-3);
   }
-  /* İnce çizgi, dolu kısmı mor; sessizken gri. */
+  /* İnce çizgi, dolu kısmı beyaz; sessizken gri. */
   input[type='range'] {
     flex: 1;
     height: 16px;
     margin: 0;
     appearance: none;
-    background: linear-gradient(90deg, var(--accent) var(--p), var(--surface-3) var(--p)) center / 100% 4px no-repeat;
+    background: linear-gradient(90deg, var(--text) var(--p), var(--surface-3) var(--p)) center / 100% 4px no-repeat;
     cursor: pointer;
   }
   .muted input[type='range'] {
@@ -553,8 +796,8 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 0 0 3px rgb(0 0 0 / 0.25);
+    background: var(--knob);
+    box-shadow: 0 0 0 3px var(--ka-25);
   }
   input[type='range']:disabled {
     cursor: default;
@@ -564,26 +807,6 @@
     text-align: right;
     font-size: var(--fs-12);
     font-variant-numeric: tabular-nums;
-  }
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
-    background-image: var(--card-sheen);
-    border-radius: 16px;
-  }
-  /* Yeni görünümde kapaktan gelen hafif renk; Klasik'te etkisiz. */
-  .player {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    padding: 0 12px;
-    background-image: var(--cover-glow), var(--card-sheen);
-    border-color: var(--cover-line);
-  }
-  .player :global(.music) {
-    flex: 1;
   }
   .none {
     margin: auto;

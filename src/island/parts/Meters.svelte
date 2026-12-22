@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
   // Zodymetreler (Faz 5a, K8): bugünkü tek zamanlayıcının yerine adlı, süreli, renkli en çok üç sayaç.
   // Süreyi Rust tutar (ada kapalıyken de sürer); burada yalnız gösterilir. Saniyelik sayaç yalnız kart
   // ekrandayken ve en az biri çalışırken ilerler. ✎ ile ad, süre, renk ve ses düzenlenir; "+" yenisini ekler.
@@ -9,15 +10,14 @@
   import type { MeterState } from '../../lib/types';
   import Ring from './Ring.svelte';
 
-  let { meters }: { meters: MeterState[] } = $props();
+  /** big: Gün › Zodymetre sayfası (ekranı doldurur, büyük halka); değilse küçük kart satırı. */
+  let { meters, big = false }: { meters: MeterState[]; big?: boolean } = $props();
 
-  let now = $state(Date.now());
+  const now = $derived(seconds.now);
   const ticking = $derived(meters.some(m => m.endsAt !== null));
   $effect(() => {
     if (!ticking) return;
-    now = Date.now();
-    const id = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(id);
+    return tickSeconds();
   });
 
   // Düzenleme: mevcut bir Zodymetre (id) ya da yenisi ('new').
@@ -77,7 +77,7 @@
   };
 </script>
 
-<div class="meters">
+<div class="meters" class:big>
   {#if editing !== null}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="form" style:--k={color || 'var(--accent)'} {onkeydown}>
@@ -107,7 +107,7 @@
       {@const s = meterView(m)}
       <div class="meter" class:done={s.done} style:--k={m.color || 'var(--accent)'}>
         <span class="dial">
-          <Ring ratio={s.ratio} size={50} stroke={4} color="var(--k)" />
+          <Ring ratio={s.ratio} size={big ? 112 : 50} stroke={big ? 6 : 4} color="var(--k)" />
           <span class="t">{s.done ? '✓' : clockText(s.left)}</span>
         </span>
         <span class="info">
@@ -130,7 +130,7 @@
       </div>
     {/each}
     {#if meters.length < MAX_METERS}
-      <button class="add" title="Zodymetre ekle (en çok {MAX_METERS})" onclick={() => edit(null)}>
+      <button class="add" class:alone={meters.length === 0} title="Zodymetre ekle (en çok {MAX_METERS})" onclick={() => edit(null)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         {#if meters.length === 0}<span>Zodymetre ekle</span>{/if}
       </button>
@@ -139,6 +139,44 @@
 </div>
 
 <style>
+  /* Büyük kip (Gün › Zodymetre): kartlar sütun, halka ortada, ekranı eşit böler. Animasyon yok. */
+  .big .meter {
+    flex-direction: column;
+    justify-content: center;
+    gap: 12px;
+    padding: 14px;
+    text-align: center;
+  }
+  .big .dial .t {
+    font-size: 22px;
+  }
+  .big .meter.done .t {
+    font-size: 30px;
+  }
+  .big .info {
+    align-items: center;
+  }
+  .big .info b {
+    font-size: var(--fs-l);
+  }
+  .big .acts {
+    justify-content: center;
+  }
+  .big .go {
+    padding: 5px 14px;
+    font-size: var(--fs-12);
+  }
+  .big .add {
+    min-width: 96px;
+    flex-direction: column;
+  }
+  .big .add.alone {
+    flex: 1;
+  }
+  .big .add svg {
+    width: 20px;
+    height: 20px;
+  }
   .meters {
     display: flex;
     gap: 6px;
@@ -150,7 +188,6 @@
   .add {
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: 16px;
   }
   .meter {
@@ -160,7 +197,7 @@
     align-items: center;
     gap: 8px;
     padding: 8px 8px 8px 9px;
-    background: linear-gradient(160deg, color-mix(in srgb, var(--k) 10%, var(--surface)), var(--surface) 60%);
+    background: var(--surface);
   }
   .dial {
     position: relative;
@@ -177,7 +214,7 @@
     color: var(--text);
   }
   .meter.done .t {
-    color: var(--green);
+    color: var(--text);
     font-size: 15px;
   }
   .info {
@@ -216,11 +253,11 @@
     padding: 3px 9px;
     font-size: var(--fs-11, 11px);
     font-weight: 600;
-    color: #fff;
-    background: color-mix(in srgb, var(--k, var(--accent)) 70%, #000);
+    color: var(--primary-ink);
+    background: var(--primary-bg);
   }
   .go:hover {
-    background: var(--k, var(--accent));
+    background: var(--primary-bg-hover);
   }
   .ib {
     width: 22px;
@@ -264,7 +301,7 @@
   }
   .add:hover {
     color: var(--text);
-    border-color: var(--accent);
+    border-color: var(--line-strong);
   }
   .form {
     flex: 1;

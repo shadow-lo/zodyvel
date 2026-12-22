@@ -51,7 +51,7 @@ describe('raf → AI (K5)', () => {
 
   it('gönderim notu', () => {
     const base = { how: 'attached' as const, focused: false, count: 1, name: 'rapor.pdf' };
-    expect(sentText(base, 'Psrc')).toBe('rapor.pdf → Psrc · göreve eklendi');
+    expect(sentText(base, 'Demo')).toBe('rapor.pdf → Demo · göreve eklendi');
     expect(sentText({ ...base, how: 'copied', focused: true, count: 3 }, 'api')).toBe('3 dosya → api · yol kopyalandı, pencere öne geldi');
     expect(sentText({ ...base, how: 'copied' }, 'api')).toBe('rapor.pdf → api · yol kopyalandı');
     expect(sentText({ ...base, error: 'Bu oturum artık yok.' }, 'api')).toBe('api: Bu oturum artık yok.');
@@ -63,5 +63,53 @@ describe('raf → AI (K5)', () => {
     expect(outside(114, 30, r)).toBe(false);
     expect(outside(120, 30, r)).toBe(true);
     expect(outside(50, 0, r)).toBe(true);
+  });
+});
+
+import { sizeText, upsertXfer, xferActive, xferPercent, xferText } from '../src/lib/shelf';
+import type { PhoneXfer } from '../src/lib/types';
+
+const xfer = (over: Partial<PhoneXfer> = {}): PhoneXfer => ({ id: 'a', device: 'd', dir: 'in', name: 'x.jpg', size: 4_800_000, done: 0, state: 'running', sha: '', ...over });
+
+describe('telefon dosya aktarımı (G8a)', () => {
+  it('boyut ve yüzde', () => {
+    expect(sizeText(512)).toBe('512 B');
+    expect(sizeText(1536)).toBe('1,5 KB');
+    expect(sizeText(4_800_000)).toBe('4,6 MB');
+    expect(sizeText(200 * 1024 * 1024)).toBe('200 MB');
+    expect(xferPercent(xfer({ done: 2_400_000 }))).toBe(50);
+    expect(xferPercent(xfer({ size: 0 }))).toBe(0);
+    expect(xferPercent(xfer({ done: 99_999_999 }))).toBe(100);
+  });
+
+  it('durum metinleri', () => {
+    expect(xferText(xfer({ done: 2_400_000 }))).toContain('telefondan geliyor %50');
+    expect(xferText(xfer({ dir: 'out', done: 0 }))).toContain('telefona gidiyor %0');
+    expect(xferText(xfer({ state: 'offered', dir: 'out' }))).toContain('telefonda onay bekleniyor');
+    expect(xferText(xfer({ state: 'done' }))).toContain('Telefondan geldi');
+    expect(xferText(xfer({ state: 'failed', why: 'ext' }))).toBe('Engellendi: çalıştırılabilir dosya engellendi');
+    expect(xferText(xfer({ state: 'failed', why: 'hash', dir: 'out' }))).toBe('Başarısız: doğrulama tutmadı');
+    expect(xferText(xfer({ state: 'cancelled' }))).toContain('yarım dosya silindi');
+  });
+
+  it('süren aktarımlar iptal edilebilir, biten edilemez', () => {
+    expect(xferActive(xfer())).toBe(true);
+    expect(xferActive(xfer({ state: 'offered' }))).toBe(true);
+    expect(xferActive(xfer({ state: 'done' }))).toBe(false);
+  });
+
+  it('liste: aynı kimlik güncellenir, en çok 6 satır, süren satır düşmez', () => {
+    let list: PhoneXfer[] = [];
+    list = upsertXfer(list, xfer({ id: '1', done: 1 }));
+    list = upsertXfer(list, xfer({ id: '1', done: 2 }));
+    expect(list).toHaveLength(1);
+    expect(list[0]?.done).toBe(2);
+    for (let i = 2; i < 12; i++) list = upsertXfer(list, xfer({ id: String(i), state: 'done' }));
+    expect(list).toHaveLength(6);
+    expect(list.some(x => x.id === '1')).toBe(true);
+  });
+
+  it('varsayılan ayar 200 MB', () => {
+    expect(defaultSettings.phoneFiles?.maxMb).toBe(200);
   });
 });

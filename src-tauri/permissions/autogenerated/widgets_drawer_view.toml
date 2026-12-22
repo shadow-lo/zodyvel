@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-drawer-view"
+description = "Enables the widgets_drawer_view command without any pre-configured scope."
+commands.allow = ["widgets_drawer_view"]
+
+[[permission]]
+identifier = "deny-widgets-drawer-view"
+description = "Denies the widgets_drawer_view command without any pre-configured scope."
+commands.deny = ["widgets_drawer_view"]

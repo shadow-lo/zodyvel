@@ -123,7 +123,7 @@ fn text_of(value: &Value, key: &str) -> String {
 
 /// Onay kartının başlığı ve ayrıntısı.
 pub fn approval(tool: &str, input: &Value) -> (String, String) {
-    let detail = |keys: &[&str]| field(input, keys).map(|s| short(s, 160));
+    let detail = |keys: &[&str]| field(input, keys).map(|s| first_line(s, 160));
     match tool {
         "Bash" | "PowerShell" | "shell" | "exec_command" => {
             ("Komut çalıştırmak istiyor".into(), detail(&["command"]).unwrap_or_default())
@@ -144,6 +144,14 @@ pub fn approval(tool: &str, input: &Value) -> (String, String) {
         "WebSearch" | "web_search" => ("Web'de aramak istiyor".into(), detail(&["query"]).unwrap_or_default()),
         other => (format!("{other} kullanmak istiyor"), short(&compact(input), 160)),
     }
+}
+
+/// Onay kartındaki ilk satır. Devamında başka dolu satır varsa "…" ile biter: kullanıcı komutun hepsini gördüğünü
+/// sanmasın (ada kartı "…" görünce Onayla yerine İncele gösterir).
+fn first_line(text: &str, limit: usize) -> String {
+    let line = short(text, limit);
+    let more = text.lines().filter(|l| !l.trim().is_empty()).nth(1).is_some();
+    if more && !line.ends_with('…') { line + " …" } else { line }
 }
 
 fn compact(input: &Value) -> String {
@@ -270,6 +278,13 @@ mod tests {
         let mode = json!({ "type": "setMode", "mode": "acceptEdits", "destination": "session" });
         assert_eq!(always_label(&mode).unwrap(), "dosya düzenlemelerini sormadan kabul et · bu oturum boyunca");
         assert!(always_label(&json!({ "type": "setMode", "mode": "bypassPermissions" })).is_none());
+    }
+
+    /// Ada kartı yalnız görünen komutu onaylatır: devamı varsa "…" ile bellidir (src/lib/notice-card.ts).
+    #[test]
+    fn hidden_command_lines_are_marked() {
+        assert_eq!(approval("Bash", &json!({ "command": "echo ok\nrm -rf x" })).1, "echo ok …");
+        assert_eq!(approval("Bash", &json!({ "command": "echo ok\n  \n" })).1, "echo ok");
     }
 
     #[test]

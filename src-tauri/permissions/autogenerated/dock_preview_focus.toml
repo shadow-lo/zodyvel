@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-preview-focus"
+description = "Enables the dock_preview_focus command without any pre-configured scope."
+commands.allow = ["dock_preview_focus"]
+
+[[permission]]
+identifier = "deny-dock-preview-focus"
+description = "Denies the dock_preview_focus command without any pre-configured scope."
+commands.deny = ["dock_preview_focus"]

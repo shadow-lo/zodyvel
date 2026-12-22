@@ -1,4 +1,4 @@
-// Claude kullanım özeti (Özellikler → Kullanım ve maliyet özeti): yerel takvim aralıkları, biçimler,
+// AI aracı kullanım özeti (Özellikler → Kullanım ve maliyet özeti): yerel takvim aralıkları, biçimler,
 // haftalık özet notu. Veriyi Rust okur (usage_summary); burada yalnız gün sınırları ve metin var.
 
 import type { Toast } from './notice';
@@ -154,7 +154,7 @@ export function demoUsage(): UsageSummary {
     added: Math.round(2140 * scale),
     removed: Math.round(860 * scale),
     projects: [
-      { name: 'Psrc', cost: 19.8 * scale, tokens: Math.round(26e6 * scale) },
+      { name: 'Demo', cost: 19.8 * scale, tokens: Math.round(26e6 * scale) },
       { name: 'zodyvel-site', cost: 7.1 * scale, tokens: Math.round(9e6 * scale) },
       { name: 'notlar', cost: 4.5 * scale, tokens: Math.round(6e6 * scale) },
     ],

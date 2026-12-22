@@ -67,8 +67,8 @@ export interface OpenInput {
 export function openTab({ on, last, ctx, activity, sourcesAt }: OpenInput): Tab {
   if (ctx.approvals.length) return ctx.hoverTab;
   if (last && ctx.tabs.includes(last)) return last;
-  // Saat düzeninde ana ekran her zaman Saat: kartları zaten en yeni etkinliği gösterir.
-  if (!on || ctx.hoverTab === 'clock') return ctx.hoverTab;
+  // Saat düzeninde ana ekran her zaman Saat, Kokpit'te Kokpit: kartları zaten en yeni etkinliği gösterir.
+  if (!on || ctx.hoverTab === 'clock' || ctx.hoverTab === 'cockpit') return ctx.hoverTab;
   const ai = Math.max(0, sourcesAt, ...ctx.agents.map(a => Math.max(a.statusSince, a.turnEndedAt ?? 0)));
   const music = ctx.music?.playing ? activity.music : 0;
   return recentTab({ ai, music, today: activity.today }, ctx.tabs, ctx.hoverTab);

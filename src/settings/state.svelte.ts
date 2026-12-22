@@ -5,7 +5,7 @@ import { call, callOrThrow } from '../lib/ipc';
 import { data, saveSettings } from '../lib/store.svelte';
 import type { Autostart, Inspection, Settings } from '../lib/types';
 
-export type Page = 'genel' | 'gorunum' | 'ada' | 'moduller' | 'ozellikler' | 'kaynaklar' | 'bildirim' | 'baglanti' | 'telefon' | 'kisayol' | 'baslangic' | 'hakkinda' | 'zody';
+export type Page = 'genel' | 'gorunum' | 'ada' | 'moduller' | 'ozellikler' | 'kaynaklar' | 'bildirim' | 'baglanti' | 'kisayol' | 'widget' | 'dock' | 'baslangic' | 'hakkinda' | 'zody' | 'isler';
 
 const PAGE_KEY = 'zodyvel.settings.page';
 function savedPage(): Page {
@@ -48,7 +48,7 @@ export async function update(change: (s: Settings) => void): Promise<void> {
   ui.saving = true;
   ui.failed = false;
   try {
-    await saveSettings(next);
+    ui.failed = !(await saveSettings(next));
   } catch {
     ui.failed = true;
   } finally {

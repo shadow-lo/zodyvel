@@ -138,13 +138,21 @@ pub fn sound_quiet() -> bool {
 }
 
 /// Kullanıcının seçtiği WAV dosyası: doğrulanır, ayar klasörüne kopyalanır, ayar güncellenir.
+/// Dosya ham gövdeyle gelir (JSON sayı dizisi değil; 2 MB → ~8 MB metin ana iş parçacığında çözülüyordu, 1-P1-10);
+/// tür ve ad başlıklarda (`zodyvel-kind`, yüzde kodlu `zodyvel-name`). Komut async: ana iş parçacığı beklemez.
 #[tauri::command]
-pub fn sound_upload(app: AppHandle, kind: String, name: String, bytes: Vec<u8>) -> Result<Settings, String> {
+pub async fn sound_upload(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Settings, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Dosya okunamadı.".into());
+    };
+    let header = |key: &str| request.headers().get(key).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let kind = header("zodyvel-kind").ok_or("Geçersiz ses türü.")?;
+    let name = header("zodyvel-name").and_then(|n| percent_decode(&n)).unwrap_or_else(|| "ses.wav".into());
     let cue = cue_arg(&kind)?;
     if bytes.len() > MAX_UPLOAD {
         return Err("Dosya çok büyük (en çok 2 MB). Kısa bir ses seç.".into());
     }
-    if !looks_like_wav(&bytes) {
+    if !looks_like_wav(bytes) {
         return Err("Yalnız WAV dosyası çalınabilir. MP3 ise önce WAV'a dönüştür.".into());
     }
     let path = custom_path(&app, cue).ok_or("Ayar klasörü bulunamadı.")?;
@@ -152,12 +160,30 @@ pub fn sound_upload(app: AppHandle, kind: String, name: String, bytes: Vec<u8>) 
         fs::create_dir_all(dir).map_err(|e| format!("Ses kaydedilemedi: {e}"))?;
     }
     let tmp = path.with_extension("wav.tmp");
-    fs::write(&tmp, &bytes).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| format!("Ses kaydedilemedi: {e}"))?;
+    fs::write(&tmp, bytes).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| format!("Ses kaydedilemedi: {e}"))?;
     let next = settings::modify(&app, |s| {
         s.sounds.custom.insert(cue.name().into(), name);
     })?;
     emit(&app, &next, cue);
     Ok(next)
+}
+
+/// `encodeURIComponent` çıktısını çözer; bozuksa `None`.
+fn percent_decode(text: &str) -> Option<String> {
+    let raw = text.as_bytes();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' {
+            let hex = std::str::from_utf8(raw.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Sustur kısayolu ve tepsi: ana anahtarı çevirir; adaya kısa bir bildirim için haber verir.
@@ -175,6 +201,13 @@ pub fn toggle(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn upload_name_is_percent_decoded() {
+        assert_eq!(super::percent_decode("%C3%A7an%20sesi.wav").as_deref(), Some("çan sesi.wav"));
+        assert_eq!(super::percent_decode("a%2").as_deref(), None);
+        assert_eq!(super::percent_decode("%FF").as_deref(), None);
+    }
+
     use super::*;
 
     #[test]

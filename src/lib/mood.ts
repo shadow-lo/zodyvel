@@ -28,7 +28,7 @@ export function moodFor(i: MoodInput): ZodyMood {
 export const QUIET_MS = 5 * 60_000;
 
 /**
- * Görünen durum. Claude Code, kullanıcı turu yarıda kesince ya da soruyu kendi penceresinde kapatınca
+ * Görünen durum. AI aracı, kullanıcı turu yarıda kesince ya da soruyu kendi penceresinde kapatınca
  * olay göndermez; oturum "çalışıyor"da takılı kalmasın. Bekleyen ya da bitmiş oturum SLEEP_MS boyunca
  * sessizse gezegeni uyur. Süren bir adım (komut, düzenleme) varsa uzun sürse de çalışıyor sayılır.
  */
@@ -71,4 +71,33 @@ export function pickLead<T extends { id: string; status: AgentStatus }>(agents: 
   if (chosen) return chosen;
   const rank: Record<AgentStatus, number> = { waiting_approval: 0, error: 1, running: 2, waiting_input: 3, done: 4 };
   return [...agents].sort((a, b) => rank[a.status] - rank[b.status])[0] ?? null;
+}
+
+// --- Yorgun Zody (G7) ---
+
+/** Bu kadar aralıksız AI çalışmasından sonra Zody yorulur (gözler yarı kapalı, durağan). */
+export const TIRED_MS = 3 * 60 * 60_000;
+/** Bu kadar boşluk seriyi bitirir: yorgunluk geçer, sonraki çalışma sıfırdan sayılır. */
+export const REST_MS = 15 * 60_000;
+
+/** Aralıksız çalışma serisi: başladığı an ve en son çalışırken görüldüğü an. */
+export interface WorkStreak {
+  from: number | null;
+  last: number | null;
+}
+
+export const NO_STREAK: WorkStreak = { from: null, last: null };
+
+/** Dakikalık tikte çağrılır. REST_MS'ten kısa duraklama seriyi bozmaz; daha uzunu yeni seri başlatır. */
+export function trackWork(s: WorkStreak, working: boolean, now: number): WorkStreak {
+  if (!working) return s;
+  if (s.from === null || s.last === null || now - s.last > REST_MS) return { from: now, last: now };
+  return { from: s.from, last: now };
+}
+
+/** Seri TIRED_MS'i geçtiyse ve son çalışmadan beri REST_MS dolmadıysa yorgun. */
+export function isTired(s: WorkStreak, working: boolean, now: number): boolean {
+  if (s.from === null || s.last === null) return false;
+  const last = working ? Math.max(s.last, now) : s.last;
+  return last - s.from >= TIRED_MS && now - last < REST_MS;
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Zody asistanı (Deneysel): bu bilgisayardaki resmi Claude Code, kendi girişinle. Zodyvel Claude'un kimlik
-  // bilgilerini okumaz, saklamaz, taşımaz; durum yalnız `claude --version` ve küçük bir deneme isteğiyle anlaşılır.
+  // Zody asistanı (Deneysel): bu bilgisayardaki resmi AI aracı, kendi girişinle. Zodyvel AI aracının kimlik
+  // bilgilerini okumaz, saklamaz, taşımaz; durum yalnız `ai --version` ve küçük bir deneme isteğiyle anlaşılır.
   // Kapalıyken hiçbir süreç açılmaz ve bellek tutulmaz; durum da yoklanmaz.
   import { onMount } from 'svelte';
   import { installLine, loginLine, MODEL_LABELS, parseLogin, type BrainStatus, type LoginState, type ModelPref } from '../../lib/brain';
@@ -9,6 +9,7 @@
   import { data } from '../../lib/store.svelte';
   import Icon from '../Icon.svelte';
   import { update } from '../state.svelte';
+  import type { RemoteInfo } from '../../lib/remote';
 
   const enabled = $derived(data.settings.modules.brain ?? false);
   const model = $derived((data.settings.brain?.model ?? 'auto') as ModelPref);
@@ -69,11 +70,37 @@
     void loadAccess();
   });
 
+  // Uzaktan Kontrol (Faz 14b): Erişim Orta + bu anahtar. Zodyvel yeniden açılınca anahtar kendiliğinden kapanır.
+  let remote = $state<RemoteInfo | null>(null);
+  let remoteError = $state('');
+  const loadRemote = async () => {
+    remote = enabled ? ((await call<RemoteInfo>('remote_info')) ?? null) : null;
+  };
+  onMount(() => {
+    void loadRemote();
+    return on('remote://info', () => void loadRemote());
+  });
+  $effect(() => {
+    void enabled;
+    void loadRemote();
+  });
+  async function setRemote(on: boolean) {
+    remoteError = '';
+    try {
+      remote = await callOrThrow<RemoteInfo>('remote_set_experimental', { on });
+      recent = (await auditRecent(30)) ?? [];
+    } catch (e) {
+      remoteError = String(e);
+      await loadRemote();
+    }
+  }
+
   async function pick(next: AccessLevel) {
     accessError = '';
     try {
       access = await accessSet(next);
       recent = (await auditRecent(30)) ?? [];
+      await loadRemote();
     } catch (e) {
       accessError = String(e);
     }
@@ -161,6 +188,26 @@
       {/each}
     </span>
   </div>
+
+  <label class="row">
+    <span class="ic"><Icon name="info" /></span>
+    <span class="tx">
+      <b>Uzaktan Kontrol <span class="tag">Deneysel</span></b>
+      <small>Onayladığın bir görev için Zody fareyi ve klavyeyi kullanır (ör. "YouTube'da şunu aç"). Erişim Orta olmalı. Zodyvel yeniden açılınca kendiliğinden kapanır; kapalıyken bilgisayar araçları hiç yüklenmez. Her görev ayrıca onay kartı ister; en çok 10 dk / 50 adım (karttan aşağı çekilir). Fare ya da klavyeye dokunursan durur; Ctrl+Alt+Z her yerde durdurur.</small>
+      {#if level !== 'mid'}<small class="st warn">Önce erişim seviyesini Orta yap.</small>{/if}
+      {#if remoteError}<small class="st bad">{remoteError}</small>{/if}
+    </span>
+    <input class="switch" type="checkbox" role="switch" aria-label="Uzaktan Kontrol" checked={remote?.experimental ?? false} disabled={!enabled || (level !== 'mid' && !remote?.experimental)} onchange={e => setRemote(e.currentTarget.checked)} />
+  </label>
+
+  <label class="row">
+    <span class="ic"><Icon name="info" /></span>
+    <span class="tx">
+      <b>Uygulama açarken onay iste</b>
+      <small>Açıkken ("Başlat menüsündeki uygulamayı aç") Zody her uygulama açışında onay kartı gösterir. Kapatırsan "Not Defteri'ni aç" gibi istekler kartsız açar. PowerShell, Komut İstemi, Terminal, Kayıt Defteri ve Görev Yöneticisi iki durumda da açılmaz. Erişim Orta gerekir.</small>
+    </span>
+    <input class="switch" type="checkbox" role="switch" aria-label="Uygulama açarken onay iste" checked={!(data.settings.brain?.appOpenNoConfirm ?? false)} disabled={!enabled} onchange={e => update(s => (s.brain = { model: s.brain?.model ?? 'auto', ...s.brain, appOpenNoConfirm: !e.currentTarget.checked }))} />
+  </label>
 
   <div class="row">
     <span class="ic"><Icon name="info" /></span>

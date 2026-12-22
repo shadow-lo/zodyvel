@@ -19,13 +19,16 @@ use crate::settings::IslandPrefs;
 use crate::win::{self, Hwnd, Rect};
 
 pub const LABEL: &str = "island";
-/// Pencerenin mantıksal boyutu (src/island/levels.ts WINDOW ile aynı; tests/screen.test.ts denetler).
-/// En büyük seviyeyi kapsar; pencere bölgesi adanın dışını keser.
-pub const WINDOW_W: f64 = 740.0;
-pub const WINDOW_H: f64 = 460.0;
-/// Boştaki siyah şerit (src/island/levels.ts NOTCH ile aynı).
-const NOTCH_W: f64 = 120.0;
-const NOTCH_H: f64 = 6.0;
+// Pencerenin mantıksal boyutu (WINDOW_W/H; en büyük seviyeyi kapsar, pencere bölgesi adanın dışını keser),
+// boştaki şerit (NOTCH_W/H) ve köşe yarıçapı kuralı (RADIUS_*): tek kaynak src/lib/geometry.json, arayüz
+// (src/island/levels.ts) aynı dosyayı okur; sabitleri build.rs üretir (DERIN 4.6).
+include!(concat!(env!("OUT_DIR"), "/geometry.rs"));
+
+/// Alt köşe yarıçapı (mantıksal piksel): ince şerit hafif, çentik yüksekliğin yarısı, açık ada en çok
+/// RADIUS_MAX. Arayüzdeki `radiusFor` ile aynı kural, aynı sayılar.
+pub fn radius_for(h: f64) -> f64 {
+    if h <= RADIUS_THIN_MAX_H { RADIUS_THIN } else { (h / 2.0).min(RADIUS_MAX) }
+}
 
 /// Ada boyutu yüzdesi (Ayarlar → Ada → Boyut). Pencere, pencere bölgesi ve bırakma penceresi bununla
 /// çarpılır; arayüz aynı oranda WebView2 yakınlaştırmasıyla büyür. Arayüzün kendi ölçüleri (levels.ts)
@@ -143,8 +146,23 @@ pub fn apply_region(hwnd: Hwnd, hit: HitRect) {
     let scale = scale(hwnd);
     // Şerit yalnız 6 px yüksek: alt köşeleri hafifçe yuvarlanır. Bildirimli çentik (seviye 0 ama
     // daha yüksek) ve açık ada için yarıçap arayüzdekiyle aynı.
-    let radius = if hit.h <= 10.0 { 3.0 } else { (hit.h / 2.0).min(22.0) };
+    // Bölge kenarı yumuşatılmaz: tam aynı yarıçap arayüzün yumuşak köşe piksellerini keser ve köşe (özellikle
+    // bildirimde) tırtıklı görünürdü. Küçük yarıçap köşede 2–3 px dışarıda kalır; tıklama yeri değişmez sayılır.
+    let radius = radius_for(hit.h) * 0.7;
     win::set_region(hwnd, hit.to_physical(scale), (radius * scale).round() as i32);
+}
+
+/// Bölgeyi ana iş parçacığında, **o anki** son alanla uygular. `island_update` de ana iş parçacığında
+/// çalıştığı için arka plandan istenen uygulama, araya giren yeni alanı eski alanla ezemez (derin analiz
+/// 1-H1-02: ada kesik görünüyor ya da bir kısmı tıklanmıyordu).
+pub fn apply_current_region(app: &AppHandle) {
+    let _ = app.run_on_main_thread(|| {
+        if let Some(shared) = SHARED.get()
+            && let (Some(hwnd), hit) = shared.with(|s| (s.hwnd, s.hit))
+        {
+            apply_region(hwnd, hit);
+        }
+    });
 }
 
 /// Animasyon bitince geçilecek alan ve kaç ms sonra.
@@ -188,7 +206,9 @@ pub fn island_update(
         return Err("Geçersiz ada geometrisi".into());
     }
     let hit = HitRect { x, y, w, h };
-    let (hwnd, wake_memory) = shared.with(|s| {
+    let (hwnd, wake_memory, opening) = shared.with(|s| {
+        // Ada camı: kapalıyken açılmaya başlıyor (bölge daha çentik boyunda).
+        let opening = s.level == 0 && level > 0;
         if s.level != level {
             s.level_since = Instant::now();
         }
@@ -199,18 +219,23 @@ pub fn island_update(
         if wake {
             s.memory_low = false;
         }
-        (s.hwnd, wake)
+        (s.hwnd, wake, opening)
     });
     if wake_memory {
         set_memory_low(&app, false);
     }
     if let Some(hwnd) = hwnd {
+        // Ada camının arka plan örneği, ada ekranı örtmeden önce (island_glass.rs).
+        if opening {
+            crate::island_glass::capture(hwnd);
+        }
         apply_region(hwnd, hit);
     }
     if level == 0 {
         set_typing(&app, &shared, false);
     }
     crate::shelf::catcher::level_changed(level);
+    crate::shortcuts::set_open(&app, level > 0);
     crate::osd::island_level(level);
     shared.wake();
     Ok(())
@@ -243,12 +268,17 @@ fn set_typing(app: &AppHandle, shared: &Shared, on: bool) {
 /// Sayaç da sıfırlanır: bekleme sırasında bakım turu belleği yeniden düşürmesin.
 #[tauri::command]
 pub fn island_prewarm(app: AppHandle, shared: State<'_, Shared>) {
+    prewarm(&app, &shared);
+}
+
+/// Bellek kısılmışsa WebView2'yi normale döndürür. Kısayol açılışı da adayı açmadan önce çağırır (1-P1-04).
+pub fn prewarm(app: &AppHandle, shared: &Shared) {
     let wake = shared.with(|s| {
         s.level_since = Instant::now();
         std::mem::take(&mut s.memory_low)
     });
     if wake {
-        set_memory_low(&app, false);
+        set_memory_low(app, false);
     }
 }
 
@@ -347,8 +377,9 @@ pub fn relayout(app: &AppHandle) -> Option<Rect> {
         let _ = move_to(&window, target);
     }
     sync_zoom(&window);
-    apply_region(hwnd, shared.with(|s| s.hit));
+    apply_current_region(app);
     crate::shelf::catcher::relayout();
+    crate::widgets::screens_changed(app);
     Some(monitor.rect)
 }
 
@@ -400,6 +431,15 @@ pub fn toggle_user_hidden(app: &AppHandle) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn geometry_comes_from_shared_file() {
+        // build.rs src/lib/geometry.json'dan üretir; arayüz testi (tests/screen.test.ts) aynı kuralı denetler.
+        assert_eq!((WINDOW_W, WINDOW_H, NOTCH_W, NOTCH_H), (740.0, 460.0, 120.0, 6.0));
+        assert_eq!(radius_for(NOTCH_H), 3.0, "ince şerit");
+        assert_eq!(radius_for(32.0), 16.0, "çentik: yüksekliğin yarısı");
+        assert_eq!(radius_for(190.0), 22.0, "açık ada: en çok 22");
+    }
 
     #[test]
     fn hit_rect_scales_with_dpi_and_island_size() {

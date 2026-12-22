@@ -26,6 +26,10 @@ fn target(key: &str) -> Result<HSTRING, String> {
 
 /// Yazar (varsa üstüne). Hata metninde değer geçmez.
 pub fn write(key: &str, value: &str) -> Result<(), String> {
+    // Kimlik Bilgisi Yöneticisi blob sınırı (CRED_MAX_CREDENTIAL_BLOB_SIZE): aşınca Windows anlaşılmaz hata verir (3-#13).
+    if value.len() > MAX_BLOB {
+        return Err(format!("Kayıt Windows'un sınırını aşıyor ({} / {MAX_BLOB} bayt).", value.len()));
+    }
     let target = target(key)?;
     let user = HSTRING::from(SERVICE);
     let mut blob = value.as_bytes().to_vec();
@@ -43,6 +47,9 @@ pub fn write(key: &str, value: &str) -> Result<(), String> {
     blob.fill(0);
     result.map_err(|e| format!("Bilgi Windows'a kaydedilemedi ({:#x}).", e.code().0))
 }
+
+/// Windows'un tek kayıt için izin verdiği en büyük gizli değer (5 × 512 bayt).
+pub const MAX_BLOB: usize = 5 * 512;
 
 /// Okur; yoksa `None`. Okunamayan kayıt da `None` sayılır (telefon kaydı için `read_checked`).
 pub fn read(key: &str) -> Option<String> {
@@ -62,6 +69,8 @@ pub fn read_checked(key: &str) -> Result<Option<String>, String> {
         let c = &*credential;
         let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
         let value = String::from_utf8(bytes.to_vec()).ok();
+        // Windows'un kopyası serbest bırakılmadan sıfırlanır (S1-07).
+        std::ptr::write_bytes(c.CredentialBlob, 0, c.CredentialBlobSize as usize);
         CredFree(credential as *const _);
         value
     };
@@ -72,8 +81,20 @@ pub fn read_checked(key: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// Kayıt var mı: değer kopyalanıp çözülmez, yalnız boyuna bakılır (S1-07).
 pub fn exists(key: &str) -> bool {
-    read(key).is_some()
+    let Ok(target) = target(key) else { return false };
+    let mut credential: *mut CREDENTIALW = std::ptr::null_mut();
+    if unsafe { CredReadW(&target, CRED_TYPE_GENERIC, None, &mut credential) }.is_err() {
+        return false;
+    }
+    unsafe {
+        let c = &*credential;
+        let present = c.CredentialBlobSize > 0;
+        std::ptr::write_bytes(c.CredentialBlob, 0, c.CredentialBlobSize as usize);
+        CredFree(credential as *const _);
+        present
+    }
 }
 
 /// Siler; zaten yoksa da başarılı.

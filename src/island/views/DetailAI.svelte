@@ -5,16 +5,15 @@
   // Başlık iki satır (sağda durum ve simge düğmeleri), bağlam küçük bir çubuk.
   import { tick, untrack } from 'svelte';
   import { byUrgency, categoryOf, contextHot, contextPercent, loopOf, modeBadge, rowStatus, statusTone, todoProgress } from '../../lib/agent-view';
-  import { duration, lineCounts, since, toolName, windowLabel } from '../../lib/format';
-  import { limitPill } from '../../lib/limits';
+  import { clock, duration, lineCounts, since, toolName, windowLabel } from '../../lib/format';
   import { agentMood, pickLead } from '../../lib/mood';
   import { defaultStep, stepVerb } from '../../lib/steps';
   import {
     data,
     editorPresent,
     focusSession,
+    limitChoice,
     openFolder,
-    planLimits,
     removeNote,
     requestDiff,
     sendNote,
@@ -22,10 +21,14 @@
     sessionContext,
     startTyping,
     stepContent,
+    watchSession,
+    withDetail,
     type IslandContext,
   } from '../../lib/store.svelte';
-  import type { AgentStep, PlanLimits, SessionContext, StepContent } from '../../lib/types';
+  import type { AgentStep, SessionContext, StepContent } from '../../lib/types';
   import ApprovalCard from '../parts/ApprovalCard.svelte';
+  import LimitCards from '../parts/LimitCards.svelte';
+  import { themeOf } from '../../lib/theme';
   import MarkdownView from '../parts/MarkdownView.svelte';
   import PlanReview from '../parts/PlanReview.svelte';
   import QuestionForm from '../parts/QuestionForm.svelte';
@@ -44,7 +47,12 @@
   let { ctx, onwrite }: Props = $props();
 
   const approval = $derived(ctx.approvals[0]);
-  const lead = $derived(approval ? (ctx.agents.find(a => a.id === approval.sessionId) ?? null) : pickLead(ctx.agents, data.selected));
+  const summary = $derived(approval ? (ctx.agents.find(a => a.id === approval.sessionId) ?? null) : pickLead(ctx.agents, data.selected));
+  // W4b (derin analiz 4.3): özet yalnız son adımları taşır; açık oturumun tam hâli Rust'tan ayrıca gelir.
+  const leadId = $derived(summary?.id ?? null);
+  $effect(() => watchSession(leadId));
+  $effect(() => () => watchSession(null));
+  const lead = $derived(summary ? withDetail(summary, data.detail) : null);
   const sessions = $derived(byUrgency(ctx.agents));
   const question = $derived(ctx.approvals.find(r => r.sessionId === lead?.id && r.kind === 'question'));
   const permissions = $derived(ctx.approvals.filter(r => r.sessionId === lead?.id && r.kind === 'permission'));
@@ -84,7 +92,9 @@
       data.detailTab = null;
       if (!lead.changed.length) return;
       tab = 'changed';
-      pickedId = lead.changed[0]!.step;
+      const want = data.detailStep;
+      data.detailStep = null;
+      pickedId = lead.changed.some(f => f.step === want) ? want : lead.changed[0]!.step;
     });
   });
   // Son "Tur tamamlandı" adımı seçiliyken ajanın son cevabı tam hâliyle gösterilir; tur bitmişse bu adım
@@ -169,7 +179,7 @@
   const loop = $derived(features.loopAlert && lead ? loopOf(lead.steps) : null);
 
   // Ajana not: çalışan oturumda "Sonra" tur biterken, "Şimdi" bir sonraki araç çağrısında iletilir.
-  // Boştaki oturum: tur sonunda bekleyen köprü varsa görev gönderilir (Claude uyanır); yoksa metin
+  // Boştaki oturum: tur sonunda bekleyen köprü varsa görev gönderilir (AI aracı uyanır); yoksa metin
   // panoya kopyalanır ve oturumun penceresi öne gelir (pencereye yazı enjekte edilmez).
   const notesOn = $derived(features.agentNotes);
   const idle = $derived(lead ? lead.status !== 'running' && lead.status !== 'waiting_approval' : false);
@@ -222,28 +232,10 @@
   const showUsage = $derived(usageOn && data.usageOpen && !question && !plan && !permissions.length);
   $effect(() => () => (data.usageOpen = false));
 
-  // Plan limiti hapı: ayrıntı açıkken dakikada bir köprünün küçük dosyasından okunur.
-  let limits = $state<PlanLimits | null>(null);
-  let limitsAt = $state(Date.now());
-  const limitOn = $derived(features.planLimit);
-  $effect(() => {
-    if (!limitOn) {
-      untrack(() => (limits = null));
-      return;
-    }
-    let live = true;
-    const load = () =>
-      void planLimits().then(l => {
-        if (live) [limits, limitsAt] = [l, Date.now()];
-      });
-    load();
-    const timer = setInterval(load, 60_000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  });
-  const pill = $derived(limitPill(limits, limitsAt));
+  // Z7: iki hesabın limit kartları (veri store'da, Rust klasör izleyicisinden; burada yoklama yok).
+  // Tarayıcı önizlemesinde (örnek veri) özellik kapalı olsa da örnek kartlar görünür.
+  const flat = $derived(themeOf(data.settings.appearance.layout).groups === 'flat');
+  const limitOn = $derived((features.planLimit || data.sampleAgents) && data.limits.length > 0);
 
   function pickFile(stepId: number) {
     pickedId = stepId;
@@ -254,7 +246,7 @@
   {#if !lead && usageOn}
     <section class="card main"><UsagePanel /></section>
   {:else if !lead}
-    <p class="none">Şu an etkin bir yapay zekâ oturumu yok.</p>
+    <div class="none-wrap"><p class="none">Şu an etkin bir yapay zekâ oturumu yok.</p>{#if limitOn}<div class="none-limits"><LimitCards row /></div>{/if}</div>
   {:else}
     <aside class="card side">
       <small class="label">Oturumlar</small>
@@ -270,14 +262,14 @@
             >
               <ToolZody tool={agent.tool} mood={agentMood(agent.status, agent.asleep)} size={26} num={agent.taskNo} />
               <span class="sn">
-                <b>{agent.project}</b>
+                <b>{#if agent.missed}<i class="missed" title="Onay süresi doldu, araçta bekliyor"></i>{/if}{agent.project}</b>
                 <small class="st">{#if categoryOf(agent)}{categoryOf(agent)} · {/if}{rowStatus(agent)}{agent.status === 'waiting_approval' ? ` · ${since(agent.statusSince)}` : ''}</small>
               </span>
             </button>
           </li>
         {/each}
       </ul>
-      {#if pill}<span class="limit {pill.tone}" title={pill.title}>{pill.text}</span>{/if}
+      {#if limitOn}<LimitCards slim={flat} />{/if}
       {#if usageOn}
         <button class="foot icon" class:on={showUsage} onclick={() => (data.usageOpen = !data.usageOpen)}
           ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>Kullanım</button
@@ -404,6 +396,13 @@
         {/if}
       {/if}
 
+      {#if lead.limit}
+        <p class="queued limit">
+          <span>{lead.limit.ready ? 'Limit yenilendi' : lead.limit.resetsAt ? `Plan limiti · yenilenme ${clock(lead.limit.resetsAt)}` : 'Plan limitine takıldı'}</span>
+          <button onclick={async () => (noteError = await limitChoice(lead, true))} title="Claude kaldığı yerden devam eder">Devam</button>
+          <button onclick={async () => (noteError = await limitChoice(lead, false))} title="Bekleme; Claude araçta kendi hâlinde kalır">Bırak</button>
+        </p>
+      {/if}
       {#if notesOn}
         {#each lead.notes as n (n.id)}
           <p class="queued">
@@ -449,7 +448,7 @@
 
 <style>
   .body {
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     padding: 0 10px 10px;
     display: flex;
     gap: 8px;
@@ -458,12 +457,21 @@
   .card {
     background: var(--glass);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: var(--card-r);
   }
   .none {
     margin: auto;
     color: var(--text-3);
+  }
+  .none-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .none-limits {
+    width: 360px;
+    margin: 0 auto 6px;
   }
   .side {
     width: 168px;
@@ -509,6 +517,15 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+  }
+  .missed {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--working);
+    vertical-align: 1px;
   }
   .sn b {
     font-size: var(--fs-12-5);
@@ -573,7 +590,7 @@
     text-overflow: ellipsis;
   }
   :global(:root) .ctx.hot {
-    color: var(--amber);
+    color: var(--text);
   }
   /* Sohbetin klasörü/projesi (Faz 7.1): ad satırının altında küçük çip. */
   .cat {
@@ -586,27 +603,27 @@
     border-radius: 999px;
     font-size: var(--fs-10-5);
     color: var(--text-2);
-    background: rgb(255 255 255 / 0.07);
+    background: var(--wa-7);
   }
   .mode {
     flex: none;
     padding: 1px 7px;
     border-radius: 999px;
     font-size: var(--fs-10-5);
-    color: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent-soft) 14%, transparent);
+    color: var(--text-2);
+    background: var(--wa-8);
   }
   .mode.auto {
-    color: var(--blue);
-    background: color-mix(in srgb, var(--blue) 14%, transparent);
+    color: var(--text-2);
+    background: var(--wa-8);
   }
   .mode.danger {
-    color: var(--red);
-    background: color-mix(in srgb, var(--red) 16%, transparent);
+    color: var(--text);
+    background: var(--wa-16);
   }
   .err {
     margin: 2px 12px;
-    color: var(--red);
+    color: var(--text-2);
     font-size: var(--fs-11-5);
   }
   .hint {
@@ -618,10 +635,8 @@
     margin: 6px 10px 0;
     padding: 10px 12px;
     border-radius: 12px;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 10%, transparent), rgb(255 255 255 / 0.03));
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--amber) 45%, transparent),
-      0 0 18px color-mix(in srgb, var(--amber) 14%, transparent);
+    background: var(--wa-4);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .tabs {
     display: flex;
@@ -642,8 +657,7 @@
   }
   .tabs button.on {
     color: var(--text);
-    border-bottom-color: var(--accent-soft);
-    box-shadow: 0 6px 10px -8px var(--accent-soft);
+    border-bottom-color: var(--text);
   }
   .tabs :global(.badge) {
     margin-left: auto;
@@ -656,8 +670,8 @@
     gap: 6px;
     border-radius: 9px;
     font-size: var(--fs-11-5);
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 12%, transparent);
+    color: var(--text);
+    background: var(--wa-10);
   }
   .loop code {
     min-width: 0;
@@ -806,8 +820,8 @@
     text-decoration: none;
   }
   .completed .box {
-    border-color: var(--green);
-    color: var(--green);
+    border-color: var(--text-2);
+    color: var(--text-2);
   }
   .in_progress .box {
     border-color: var(--blue);
@@ -826,8 +840,8 @@
     gap: 8px;
     border-radius: 9px;
     font-size: var(--fs-11-5);
-    color: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent-soft) 10%, transparent);
+    color: var(--text-2);
+    background: var(--wa-6);
   }
   .queued span {
     min-width: 0;
@@ -843,6 +857,9 @@
   .queued button {
     flex: none;
     color: var(--text-2);
+  }
+  .queued.limit button:first-of-type {
+    margin-left: auto;
   }
   .queued button:hover {
     color: var(--text);
@@ -909,8 +926,8 @@
     height: 30px;
     padding: 0 14px;
     border-radius: 9px;
-    background: var(--accent);
-    color: #fff;
+    background: var(--primary-bg);
+    color: var(--primary-ink);
     font-weight: 600;
     font-size: var(--fs-12);
   }
@@ -934,33 +951,11 @@
     background: var(--tone);
   }
   .ses.tone.sel {
-    background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 14%, transparent), rgb(255 255 255 / 0.04));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 26%, transparent);
-  }
-  .ses.tone::before {
-    box-shadow: 0 0 6px var(--tone);
+    background: var(--wa-6);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .ses.tone .st {
-    color: var(--tone);
-  }
-  .limit {
-    align-self: flex-start;
-    margin: 0 6px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: var(--fs-11);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
     color: var(--text-2);
-    background: var(--surface-2);
-  }
-  .limit.warn {
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 12%, transparent);
-  }
-  .limit.bad {
-    color: var(--red);
-    background: color-mix(in srgb, var(--red) 14%, transparent);
   }
   .foot.icon {
     display: flex;
@@ -1018,11 +1013,11 @@
   .meter i {
     display: block;
     height: 100%;
-    background: var(--accent-2);
+    background: var(--text-2);
     transform-origin: left;
   }
   .gauge.hot .meter i {
-    background: var(--amber);
+    background: var(--text);
   }
   .right {
     flex: none;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-controls-dark"
+description = "Enables the controls_dark command without any pre-configured scope."
+commands.allow = ["controls_dark"]
+
+[[permission]]
+identifier = "deny-controls-dark"
+description = "Denies the controls_dark command without any pre-configured scope."
+commands.deny = ["controls_dark"]

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
   import { lineCounts, toolName, windowLabel } from '../../lib/format';
   import { untrack, type Snippet } from 'svelte';
   import { answerApproval, data, focusSession, passToTool } from '../../lib/store.svelte';
@@ -19,11 +20,10 @@
   let { request, extra = 0, next, nav, onfile, onlater }: Props = $props();
 
   // Geri sayım yalnız adadan karar verilebilen kart ekrandayken saniyede bir güncellenir.
-  let now = $state(Date.now());
+  const now = $derived(seconds.now);
   $effect(() => {
     if (!request.expiresAt) return;
-    const timer = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(timer);
+    return tickSeconds();
   });
   const left = $derived(request.expiresAt ? Math.max(0, Math.ceil((request.expiresAt - now) / 1000)) : null);
 
@@ -143,7 +143,7 @@
     text-overflow: ellipsis;
   }
   .who b {
-    color: var(--amber);
+    color: var(--text);
     font-weight: 600;
   }
   .demo {
@@ -169,7 +169,7 @@
     color: var(--text-3);
   }
   .left.low {
-    color: var(--amber);
+    color: var(--text);
   }
   .action {
     margin: 0;
@@ -188,7 +188,7 @@
     display: block;
     padding: 6px 10px;
     border-radius: 9px;
-    background: rgb(0 0 0 / 0.5);
+    background: var(--ka-50);
     box-shadow: inset 0 0 0 1px var(--line);
     color: #e9ecf5;
     font-size: var(--fs-12);
@@ -246,7 +246,7 @@
     color: var(--text);
     font-weight: 600;
   }
-  /* Dar adada üç düğme sığmazsa taşmaz: yalnız "Her zaman izin ver" kısalır, yazı "…" ile biter (karar 9 Kasım 23:09). */
+  /* Dar adada üç düğme sığmazsa taşmaz: yalnız "Her zaman izin ver" kısalır, yazı "…" ile biter (9 Kasım 23:09). */
   .actions {
     display: flex;
     justify-content: flex-end;
@@ -285,27 +285,25 @@
     opacity: 0.6;
     cursor: default;
   }
-  /* Cam düğmeler; "İzin ver" parlak amber (T5). Parıltı durağan gölge, animasyon yok. */
+  /* Cam düğmeler; "İzin ver" tek beyaz ana düğme (sade B: renk yalnız renk alanında). */
   .deny {
     background: var(--glass);
     color: var(--text-2);
     box-shadow:
       inset 0 0 0 1px var(--line),
-      inset 0 1px 0 rgb(255 255 255 / 0.07);
+      inset 0 1px 0 var(--wa-7);
   }
   .deny:hover {
     color: var(--text);
     background: var(--surface-3);
   }
   .allow {
-    background: var(--amber-grad);
-    color: var(--on-amber);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.45),
-      0 0 16px color-mix(in srgb, var(--amber) 45%, transparent);
+    background: var(--primary-bg);
+    color: var(--primary-ink);
+    box-shadow: inset 0 0 0 1px var(--primary-line);
   }
   .allow:hover {
-    background: linear-gradient(180deg, #ffe8b4, var(--amber-hi));
+    background: var(--primary-bg-hover);
   }
   .native,
   .error {
@@ -315,7 +313,7 @@
     color: var(--text-2);
   }
   .error {
-    color: var(--red);
+    color: var(--text-2);
   }
   .later {
     flex: none;

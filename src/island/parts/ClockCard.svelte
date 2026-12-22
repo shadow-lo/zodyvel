@@ -29,7 +29,6 @@
   .clock {
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: 16px;
     display: flex;
     flex-direction: column;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Claude Code ve Codex bağlantısı. Hiçbir dosya önizleme ve açık onay olmadan değiştirilmez.
+  // AI aracı ve Codex bağlantısı. Hiçbir dosya önizleme ve açık onay olmadan değiştirilmez.
   import { onMount } from 'svelte';
   import { since } from '../../lib/format';
   import { callOrThrow, on } from '../../lib/ipc';
@@ -61,8 +61,8 @@
 
   onMount(() => {
     void refreshConnections();
-    const stop = on<AgentsSnapshot>('agents://snapshot', s => {
-      for (const item of ui.connections) item.lastEventAt = s.lastEvents[item.provider];
+    const stop = on<AgentsSnapshot['lastEvents']>('agents://last', last => {
+      for (const item of ui.connections) item.lastEventAt = last[item.provider];
     });
     const timer = setInterval(() => (now = Date.now()), 30_000);
     return () => {

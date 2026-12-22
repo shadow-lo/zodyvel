@@ -1,8 +1,8 @@
-//! Zody beyni (Faz 12, "Deneysel"). `Beyin` arayüzü ve ilk bağdaştırıcı: Claude aboneliği (claude.rs).
+//! Zody beyni (Faz 12, "Deneysel"). `Beyin` arayüzü ve ilk bağdaştırıcı: AI aracı aboneliği (abonelik.rs).
 //! Erişim Kapalıyken beyin hiçbir eylem yapmaz, yalnız konuşur ve önerir; Düşük/Orta seviyede yalnız Zodyvel araç sunucusunu kullanır. Modül kapalıyken
 //! süreç de bellek de yoktur; açıkken süreç yalnız istek gelince başlar ve 5 dk boşta kalınca kapanır.
 
-mod claude;
+mod abonelik;
 mod server;
 /// Yerel araç sunucusu çekirdeği (Faz 13a, saf JSON-RPC); bağlantı katmanı `server.rs` (Faz 13b).
 mod tools;
@@ -50,7 +50,7 @@ pub enum Giris {
     Belirsiz(String),
 }
 
-/// Bir yapay zekâ bağlantısı. İlk uygulayan: Claude aboneliği; API anahtarı bağdaştırıcısı sonra.
+/// Bir yapay zekâ bağlantısı. İlk uygulayan: AI aracı aboneliği; API anahtarı bağdaştırıcısı sonra.
 pub trait Beyin: Send {
     fn ad(&self) -> &'static str;
     /// Süreç şu an açık mı (bellek tutuyor mu).
@@ -88,7 +88,7 @@ fn kilit<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub fn init(app: &AppHandle, acik: bool) {
     let pid = Arc::new(AtomicU32::new(0));
-    let hub = BeyinHub { ic: Mutex::new(Ic { acik, ..Ic::default() }), beyin: Mutex::new(Box::new(claude::Claude::yeni(pid.clone()))), pid, iptal: AtomicBool::new(false), sunucu: Mutex::new(None) };
+    let hub = BeyinHub { ic: Mutex::new(Ic { acik, ..Ic::default() }), beyin: Mutex::new(Box::new(abonelik::Claude::yeni(pid.clone()))), pid, iptal: AtomicBool::new(false), sunucu: Mutex::new(None) };
     app.manage(Arc::new(hub));
 }
 
@@ -124,7 +124,8 @@ impl BeyinHub {
     }
 
     /// Seviye Kapalı değilse sunucuyu (gerekirse başlatıp) yeni tur için hazırlar ve bağlantıyı verir; Kapalıysa sunucuyu kapatır.
-    fn araclari_hazirla(&self, app: &AppHandle, istek: &str) -> Result<Option<server::Baglanti>, String> {
+    /// `ses`: istek sesle geldi (SES_PLANI §6 kural 5-6). Tur dış içerik gibi işaretlenir: Güvenli eylemler de kart ister.
+    fn araclari_hazirla(&self, app: &AppHandle, istek: &str, ses: bool) -> Result<Option<server::Baglanti>, String> {
         let seviye = crate::actions::access::erisim_seviyesi(app);
         if seviye == crate::actions::spec::Erisim::Kapali {
             self.sunucu_kapat();
@@ -135,7 +136,7 @@ impl BeyinHub {
             *s = Some(server::Sunucu::baslat(app)?);
         }
         let sunucu = s.as_ref().ok_or("Araç sunucusu hazır değil.")?;
-        sunucu.yeni_tur(istek);
+        sunucu.yeni_tur(istek, ses);
         Ok(Some(sunucu.baglanti(seviye)))
     }
     fn acik_mi(&self) -> bool {
@@ -193,7 +194,7 @@ fn hub(app: &AppHandle) -> Result<Arc<BeyinHub>, String> {
     app.try_state::<Arc<BeyinHub>>().map(|h| h.inner().clone()).ok_or_else(|| "Zody asistanı hazır değil.".to_owned())
 }
 
-/// Ayarlar sayfasının durumu: kurulu mu (`claude --version`), süreç açık mı. Kapalıyken süreç başlatılmaz.
+/// Ayarlar sayfasının durumu: kurulu mu (`ai --version`), süreç açık mı. Kapalıyken süreç başlatılmaz.
 #[tauri::command]
 pub async fn brain_status(app: AppHandle) -> Result<Durumu, String> {
     let hub = hub(&app)?;
@@ -230,7 +231,8 @@ pub async fn brain_check_login(app: AppHandle) -> Result<String, String> {
 
 /// Anlaşılmayan istek beyne gider. `model`: "fast" | "long".
 #[tauri::command]
-pub async fn brain_ask(app: AppHandle, text: String, model: String) -> Result<String, String> {
+pub async fn brain_ask(app: AppHandle, text: String, model: String, via: Option<String>) -> Result<String, String> {
+    let ses = via.as_deref() == Some("voice");
     let hub = hub(&app)?;
     if !hub.acik_mi() {
         return Err("Zody asistanı kapalı (Ayarlar → Zody asistanı).".into());
@@ -250,7 +252,7 @@ pub async fn brain_ask(app: AppHandle, text: String, model: String) -> Result<St
             return Err("Zody asistanı kapalı.".to_owned());
         }
         h.iptal.store(false, Ordering::SeqCst);
-        let araclar = h.araclari_hazirla(&app2, &metin)?;
+        let araclar = h.araclari_hazirla(&app2, &metin, ses)?;
         let sonuc = beyin.sor(&metin, model, araclar.as_ref(), &h.iptal);
         kilit(&h.ic).son = Some(Instant::now());
         sonuc
@@ -291,7 +293,7 @@ mod tests {
         assert_eq!(Model::oku("opus"), None);
     }
 
-    /// Kabul: Zodyvel Claude'un kimlik dosyalarına hiç erişmez. Beyin modülünün kaynağı taranır: dosya sistemi
+    /// Kabul: Zodyvel AI aracının kimlik dosyalarına hiç erişmez. Beyin modülünün kaynağı taranır: dosya sistemi
     /// arayüzü, kimlik dosyası adları ve anahtar/jeton değişkenleri hiçbir yerde geçmez (yasak sözcükler
     /// parçalı yazılır ki bu sınama kendini yakalamasın).
     #[test]
@@ -328,7 +330,7 @@ mod tests {
     fn modul_kapaliyken_surec_yok() {
         // Kapalı: istek hiç işlenmez, bağdaştırıcı süreç tutmaz.
         let pid = Arc::new(AtomicU32::new(0));
-        let hub = BeyinHub { ic: Mutex::new(Ic::default()), beyin: Mutex::new(Box::new(claude::Claude::yeni(pid.clone()))), pid, iptal: AtomicBool::new(false), sunucu: Mutex::new(None) };
+        let hub = BeyinHub { ic: Mutex::new(Ic::default()), beyin: Mutex::new(Box::new(abonelik::Claude::yeni(pid.clone()))), pid, iptal: AtomicBool::new(false), sunucu: Mutex::new(None) };
         assert!(!hub.acik_mi());
         assert!(kilit(&hub.sunucu).is_none(), "kapalıyken araç sunucusu da yok");
         assert!(!kilit(&hub.beyin).acik());

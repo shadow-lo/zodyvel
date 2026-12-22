@@ -1,5 +1,5 @@
 //! Zodyvel'in yerel araç sunucusunun bağlantı katmanı (Faz 13b). `tools.rs` JSON-RPC'yi işler; burası ona
-//! Claude Code'un konuşabileceği bir kapı açar: yalnız `127.0.0.1`, rastgele port, her başlatmada yeni rastgele
+//! AI aracının konuşabileceği bir kapı açar: yalnız `127.0.0.1`, rastgele port, her başlatmada yeni rastgele
 //! jeton (`Authorization: Bearer`). Tarayıcıdan gelen istekler (`Origin` başlığı) reddedilir.
 //!
 //! Sunucu yalnız Zody asistanı açık **ve** erişim seviyesi Kapalı değilken, ilk istekle başlar; asistan süreci kapanınca
@@ -9,7 +9,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -29,13 +29,22 @@ const BASLIK_EN_UZUN: usize = 16 * 1024;
 const SOKET_SURESI: Duration = Duration::from_secs(15);
 /// Araç sonucunun Zody'ye giden metin sınırı (karakter).
 const SONUC_EN_UZUN: usize = 6000;
+/// Aynı anda işlenen en çok bağlantı (W3): fazlası beklemeden kapatılır.
+const EN_COK_BAGLANTI: usize = 8;
 
-/// Claude Code'a verilen bağlantı bilgisi. Seviye de içindedir: seviye değişince süreç yeniden başlar ki araç listesi tazelensin.
+/// Sabit süreli karşılaştırma (W3): jetonun ne kadarının tuttuğu süreden anlaşılmasın.
+fn esit(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |f, (x, y)| f | (x ^ y)) == 0
+}
+
+/// AI aracına verilen bağlantı bilgisi. Seviye de içindedir: seviye değişince süreç yeniden başlar ki araç listesi tazelensin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Baglanti {
     pub url: String,
     pub jeton: String,
     pub seviye: Erisim,
+    /// Onaylı bir Uzaktan Kontrol görevi sürüyor (Faz 14a): başlayınca/bitince AI aracı yeniden başlar, araç listesi tazelenir.
+    pub uzaktan: bool,
 }
 
 impl Baglanti {
@@ -68,6 +77,7 @@ impl Sunucu {
         let adres = dinleyici.local_addr().map_err(|_| "Yerel araç sunucusu adresi okunamadı.".to_owned())?;
         let (jeton, dur, tur) = (rastgele_jeton(), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Tur::default())));
         let (app2, jeton2, dur2, tur2) = (app.clone(), jeton.clone(), dur.clone(), tur.clone());
+        let acik = Arc::new(AtomicUsize::new(0));
         std::thread::Builder::new()
             .name("zody-arac-sunucusu".into())
             .spawn(move || {
@@ -76,8 +86,19 @@ impl Sunucu {
                         break;
                     }
                     let Ok(akim) = akim else { continue };
-                    let (app, jeton, tur) = (app2.clone(), jeton2.clone(), tur2.clone());
-                    let _ = std::thread::Builder::new().name("zody-arac-baglanti".into()).spawn(move || baglanti_isle(&app, akim, &jeton, &tur));
+                    if acik.fetch_add(1, Ordering::SeqCst) >= EN_COK_BAGLANTI {
+                        acik.fetch_sub(1, Ordering::SeqCst);
+                        drop(akim);
+                        continue;
+                    }
+                    let (app, jeton, tur, say) = (app2.clone(), jeton2.clone(), tur2.clone(), acik.clone());
+                    let is = std::thread::Builder::new().name("zody-arac-baglanti".into()).spawn(move || {
+                        baglanti_isle(&app, akim, &jeton, &tur);
+                        say.fetch_sub(1, Ordering::SeqCst);
+                    });
+                    if is.is_err() {
+                        acik.fetch_sub(1, Ordering::SeqCst);
+                    }
                 }
             })
             .map_err(|_| "Yerel araç sunucusu başlatılamadı.".to_owned())?;
@@ -85,12 +106,15 @@ impl Sunucu {
     }
 
     pub fn baglanti(&self, seviye: Erisim) -> Baglanti {
-        Baglanti { url: format!("http://{}/mcp", self.adres), jeton: self.jeton.clone(), seviye }
+        Baglanti { url: format!("http://{}/mcp", self.adres), jeton: self.jeton.clone(), seviye, uzaktan: crate::remote::aktif() }
     }
 
     /// Yeni kullanıcı mesajı: sayaç, döngü kaydı ve dış içerik bayrağı sıfırlanır.
-    pub fn yeni_tur(&self, istek: &str) {
-        *kilit(&self.tur) = Tur::yeni(istek, false);
+    /// `ses`: sesle gelen istek dış içerik gibi sınırlanır (Güvenli eylemler de kart ister, SES_PLANI §6).
+    pub fn yeni_tur(&self, istek: &str, ses: bool) {
+        let mut tur = Tur::yeni(istek, ses);
+        tur.ses = ses;
+        *kilit(&self.tur) = tur;
     }
 
     /// Dinlemeyi bırakır: bayrak kalkar, bekleyen `accept` kendi kendine bağlanılarak uyandırılır.
@@ -160,7 +184,7 @@ pub fn yonlendir(istek: &Http, jeton: &str, isle: impl FnOnce(&Value) -> Option<
     if istek.origin {
         return http_yaniti(403, "Forbidden", None);
     }
-    if istek.jeton.as_deref() != Some(jeton) {
+    if !istek.jeton.as_deref().is_some_and(|j| esit(j, jeton)) {
         return http_yaniti(401, "Unauthorized", None);
     }
     if istek.yol != "/mcp" {
@@ -196,10 +220,21 @@ fn sonuc_metni(sonuc: Result<Outcome, String>) -> Result<String, String> {
 
 /// Bir JSON-RPC isteğini uygulamaya bağlar: seviye canlı okunur, çağrı onay hattına gider, dış içerik bayrağı işlenir.
 fn rpc(app: &AppHandle, tur: &Mutex<Tur>, istek: &Value) -> Option<Value> {
+    // Faz 14a: Uzaktan Kontrol araçları yalnız onaylı görev sürerken vardır ve kendi kapılarından geçer.
+    if let Some(v) = crate::remote::cagri_dene(app, istek) {
+        // Ekrandan gelen içerik dış içeriktir: kalan Güvenli eylemler bu turda kart ister.
+        kilit(tur).dis_icerik = true;
+        return Some(v);
+    }
     let seviye = access::erisim_seviyesi(app);
     let yanit = tools::isle(istek, seviye, &mut kilit(tur))?;
     Some(match yanit {
-        Yanit::Hemen(v) => v,
+        Yanit::Hemen(mut v) => {
+            if istek.get("method").and_then(Value::as_str) == Some("tools/list") {
+                crate::remote::listeye_ekle(&mut v);
+            }
+            v
+        }
         Yanit::Cagri { id, action, args } => {
             let sonuc = {
                 let t = kilit(tur);
@@ -278,11 +313,17 @@ mod tests {
 
     #[test]
     fn yapilandirma_jetonu_basliga_koyar() {
-        let b = Baglanti { url: "http://127.0.0.1:5/mcp".into(), jeton: "gizli".into(), seviye: Erisim::Dusuk };
+        let b = Baglanti { url: "http://127.0.0.1:5/mcp".into(), jeton: "gizli".into(), seviye: Erisim::Dusuk, uzaktan: false };
         let v: Value = serde_json::from_str(&b.yapilandirma()).unwrap();
         assert_eq!(v["mcpServers"]["zodyvel"]["url"], "http://127.0.0.1:5/mcp");
         assert_eq!(v["mcpServers"]["zodyvel"]["headers"]["Authorization"], "Bearer gizli");
         assert_eq!(v["mcpServers"]["zodyvel"]["type"], "http");
+    }
+
+    #[test]
+    fn sabit_sureli_esitlik() {
+        assert!(esit("abc", "abc"));
+        assert!(!esit("abc", "abd") && !esit("abc", "ab") && !esit("", "a"));
     }
 
     #[test]

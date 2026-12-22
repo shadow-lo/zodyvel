@@ -1,4 +1,4 @@
-//! Faz 13b eylemleri: tarayıcıda bağlantı/arama, yeni Claude sohbeti, uygulama açma/kapatma, izinli klasörde
+//! Faz 13b eylemleri: tarayıcıda bağlantı/arama, yeni AI aracı sohbeti, uygulama açma/kapatma, izinli klasörde
 //! dosya kopyalama/taşıma, etkin pencereye yazma ve mail taslağı. Eylem kaydı (`spec.rs`) sınıflandırır, onay
 //! merkezi (`mod.rs`) kapıdan geçirir; bu dosya yalnız işi yapar. Üst kısım saf (sınanır), alt kısım Windows'a bağlı.
 //!
@@ -59,7 +59,7 @@ pub fn arama_adresi(motor: &str, sorgu: &str) -> Result<String, String> {
     }
 }
 
-/// Yeni Claude sohbeti: claude.ai'yi sohbet metni hazır yazılı açar; gönder tuşuna kullanıcı basar.
+/// Yeni AI aracı sohbeti: sohbet sitesini sohbet metni hazır yazılı açar; gönder tuşuna kullanıcı basar.
 pub fn claude_sohbet_adresi(metin: &str) -> Result<String, String> {
     if metin.chars().any(|c| c.is_control() && c != '\n') {
         return Err("Sohbet metninde denetim karakteri olamaz.".into());
@@ -147,7 +147,26 @@ pub fn kapatma_yasak(exe: &str) -> bool {
     matches!(
         kucuk(exe).as_str(),
         "zodyvel" | "explorer" | "winlogon" | "csrss" | "dwm" | "lsass" | "services" | "smss" | "wininit" | "svchost" | "securityhealthsystray" | "taskmgr"
+            | "sihost" | "ctfmon" | "fontdrvhost" | "runtimebroker" | "startmenuexperiencehost" | "shellexperiencehost" | "searchhost" | "textinputhost" | "lockapp" | "logonui"
+            | "conhost" | "audiodg" | "spoolsv" | "msmpeng"
     )
+}
+
+fn exe_kok(exe: &str) -> String {
+    kucuk(exe).trim_end_matches(".exe").to_owned()
+}
+
+/// Mod kapatması için: süreç adı (`notepad.exe` ya da `notepad`) tam eşleşen pencerelere `WM_CLOSE`.
+/// Kapatılması yasak süreçlere dokunulmaz. Dönüş: kapan dediğimiz pencere sayısı.
+pub fn exe_pencerelerini_kapat(exe: &str) -> usize {
+    let ad = exe_kok(exe);
+    if ad.is_empty() || kapatma_yasak(&ad) { 0 } else { pencere::kapat_exe(&ad) }
+}
+
+/// Bu süreç adının görünür üst düzey penceresi var mı.
+pub fn exe_penceresi_var(exe: &str) -> bool {
+    let ad = exe_kok(exe);
+    !ad.is_empty() && pencere::pencere_var(&ad)
 }
 
 /// Etkin pencereye yazılmayan işlemler: kabuklar (satır sonu ve komut riski), şifre yöneticileri, güvenlik ve
@@ -235,11 +254,25 @@ fn dosya_yollari(app: &AppHandle, kaynak: &str, hedef: &str) -> Result<(PathBuf,
 
 fn hedef_yolu(kaynak: &Path, hedef: &Path) -> Result<PathBuf, String> {
     let ad = kaynak.file_name().and_then(|n| n.to_str()).ok_or("Dosya adı okunamadı.")?;
-    Ok(hedef.join(bos_ad(ad, |a| hedef.join(a).exists())))
+    // Yer tutucu `create_new` ile açılır: "yok" denetimi ile yazma arasında başka bir dosya gelse de
+    // üstüne yazılmaz (yarış güvenli). Kopyalama/taşıma yalnız bu kendi yer tutucumuzun yerini alır.
+    let ayrilan = std::cell::RefCell::new(None);
+    let secilen = bos_ad(ad, |a| match std::fs::OpenOptions::new().write(true).create_new(true).open(hedef.join(a)) {
+        Ok(_) => {
+            *ayrilan.borrow_mut() = Some(a.to_owned());
+            false
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => true,
+        // Başka hata (izin, sürücü yok): denemeyi bırak; aşağıdaki denetim hatayı döndürür.
+        Err(_) => false,
+    });
+    if ayrilan.into_inner().as_deref() != Some(secilen.as_str()) {
+        return Err("Hedef klasöre yazılamadı.".into());
+    }
+    Ok(hedef.join(secilen))
 }
 
 /// Tarayıcıda adres aç.
-#[tauri::command]
 pub fn web_open(url: String) -> Result<(), String> {
     if !adres_gecerli(&url) {
         return Err("Geçerli bir http(s) adresi değil.".into());
@@ -248,13 +281,11 @@ pub fn web_open(url: String) -> Result<(), String> {
 }
 
 /// Tarayıcıda arama aç ("şu videoyu aç" → YouTube araması).
-#[tauri::command]
 pub fn web_search(query: String, engine: Option<String>) -> Result<(), String> {
     ac(&arama_adresi(engine.as_deref().unwrap_or("google"), &query)?)
 }
 
-/// Yeni Claude sohbeti (metin hazır, göndermeyi kullanıcı yapar).
-#[tauri::command]
+/// Yeni AI aracı sohbeti (metin hazır, göndermeyi kullanıcı yapar).
 pub fn claude_chat(text: String) -> Result<(), String> {
     ac(&claude_sohbet_adresi(&text)?)
 }
@@ -286,16 +317,93 @@ fn baslat_menusu() -> Vec<(String, PathBuf)> {
 }
 
 /// Başlat menüsündeki bir uygulamayı adıyla aç (yalnız Başlat menüsü kısayolları; rastgele yol çalıştırılmaz).
-#[tauri::command]
 pub fn app_open(name: String) -> Result<String, String> {
     let liste = baslat_menusu();
-    let yol = uygulama_bul(&liste, &name)?;
-    ac(&yol.to_string_lossy())?;
-    Ok(yol.file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_owned())
+    match uygulama_bul(&liste, &name) {
+        Ok(yol) => {
+            let ad = yol.file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_owned();
+            acma_denetimi(&ad)?;
+            ac(&yol.to_string_lossy())?;
+            return Ok(ad);
+        }
+        Err(e) if !e.contains("bulunamadı") => return Err(e),
+        Err(_) => {}
+    }
+    // Windows 11'in Not Defteri, Hesap Makinesi gibi paketli (MSIX) uygulamalarının Başlat menüsünde .lnk kısayolu yoktur:
+    // Başlat'ın kendi uygulama listesinden (Get-StartApps) ada göre bulunur; açılan yalnız bu listedeki kimliktir.
+    let paketli = paketli_uygulamalar();
+    let (ad, kimlik) = paketli_bul(&paketli, &name)?;
+    acma_denetimi(&ad)?;
+    ac(&format!("shell:AppsFolder\\{kimlik}"))?;
+    Ok(ad)
+}
+
+/// Zody'nin açmadığı uygulamalar: kabuk ve sistem yönetim araçları (ekrana komut yazma yolu olmasın).
+pub fn acma_yasak(ad: &str) -> bool {
+    // "İ".to_lowercase() = "i" + birleşik nokta; noktasız karşılaştırılır.
+    let k = kucuk(ad).replace('̇', "");
+    [
+        "powershell", "komut istemi", "command prompt", "terminal", "kayıt defteri", "registry", "regedit", "pwsh", "wsl", "görev yöneticisi",
+        "task manager", "git bash", "ubuntu", "visual studio", "developer", "python", "node.js", "denetim masası", "control panel",
+    ]
+        .iter()
+        .any(|y| k.contains(y))
+        || k == "cmd"
+}
+
+fn acma_denetimi(ad: &str) -> Result<(), String> {
+    if acma_yasak(ad) { Err(format!("\"{ad}\" Zody tarafından açılmaz (kabuk ve sistem araçları).")) } else { Ok(()) }
+}
+
+/// Başlat'ın uygulama listesi: (görünen ad, uygulama kimliği). İstek anında bir kez okunur (PowerShell, ~1 sn).
+fn paketli_uygulamalar() -> Vec<(String, String)> {
+    use std::process::{Command, Stdio};
+    let mut c = Command::new(crate::win::system32(r"WindowsPowerShell\v1.0\powershell.exe"));
+    c.args(["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ForEach-Object { $_.Name + '|' + $_.AppID }"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    let Ok(cikti) = c.output() else { return Vec::new() };
+    paketli_ayristir(&String::from_utf8_lossy(&cikti.stdout))
+}
+
+/// `Ad|Kimlik` satırları; kimlikte yalnız güvenli karakterler (kabuk adresine girer) kabul edilir.
+pub fn paketli_ayristir(metin: &str) -> Vec<(String, String)> {
+    metin
+        .lines()
+        .filter_map(|s| {
+            let (ad, kimlik) = s.trim().rsplit_once('|')?;
+            let guvenli = !kimlik.is_empty() && kimlik.chars().all(|c| c.is_alphanumeric() || "._!-\\{}:".contains(c));
+            (guvenli && !ad.trim().is_empty()).then(|| (ad.trim().to_owned(), kimlik.to_owned()))
+        })
+        .collect()
+}
+
+/// Ada ya da kimliğe göre (ör. "notepad" → Microsoft.WindowsNotepad_…): tam ad, tek kısmi eşleşme; çoklu eşleşme reddedilir.
+pub fn paketli_bul(liste: &[(String, String)], istenen: &str) -> Result<(String, String), String> {
+    let ist = kucuk(istenen.trim_end_matches(".exe"));
+    if ist.chars().count() < 2 {
+        return Err("Uygulama adı çok kısa.".into());
+    }
+    if let Some((a, k)) = liste.iter().find(|(a, _)| kucuk(a) == ist) {
+        return Ok((a.clone(), k.clone()));
+    }
+    let kismi: Vec<&(String, String)> = liste.iter().filter(|(a, k)| kucuk(a).contains(&ist) || kucuk(k).contains(&ist)).collect();
+    match kismi.as_slice() {
+        [] => Err(format!("\"{istenen}\" Başlat menüsünde bulunamadı.")),
+        [(a, k)] => Ok((a.clone(), k.clone())),
+        coklu => {
+            let adlar: Vec<&str> = coklu.iter().take(4).map(|(a, _)| a.as_str()).collect();
+            Err(format!("\"{istenen}\" birden çok uygulamayla eşleşti ({}); tam adı söyle.", adlar.join(", ")))
+        }
+    }
 }
 
 /// Açık bir uygulamanın pencerelerini nazikçe kapatır (`WM_CLOSE`: kaydedilmemiş iş için uygulama kendisi sorar).
-#[tauri::command]
 pub fn app_close(name: String) -> Result<usize, String> {
     let ist = kucuk(name.trim().trim_end_matches(".exe"));
     if ist.chars().count() < 2 {
@@ -309,21 +417,26 @@ pub fn app_close(name: String) -> Result<usize, String> {
 }
 
 /// İzinli klasörde dosya kopyala (hedefte aynı ad varsa yeni ad alır; hiçbir şey ezilmez).
-#[tauri::command]
 pub fn files_copy(app: AppHandle, source: String, target_dir: String) -> Result<String, String> {
     let (kaynak, hedef) = dosya_yollari(&app, &source, &target_dir)?;
     let yol = hedef_yolu(&kaynak, &hedef)?;
-    std::fs::copy(&kaynak, &yol).map_err(|e| format!("Kopyalanamadı: {e}"))?;
+    if let Err(e) = std::fs::copy(&kaynak, &yol) {
+        let _ = std::fs::remove_file(&yol);
+        return Err(format!("Kopyalanamadı: {e}"));
+    }
     Ok(yol.to_string_lossy().into_owned())
 }
 
 /// İzinli klasörde dosya taşı. Aynı sürücüde yeniden adlandırma; başka sürücüde kopya + boyut doğrulaması + kaynağı kaldırma.
-#[tauri::command]
 pub fn files_move(app: AppHandle, source: String, target_dir: String) -> Result<String, String> {
     let (kaynak, hedef) = dosya_yollari(&app, &source, &target_dir)?;
     let yol = hedef_yolu(&kaynak, &hedef)?;
+    // `rename` yalnız kendi boş yer tutucumuzun yerini alır (hedef_yolu).
     if std::fs::rename(&kaynak, &yol).is_err() {
-        let boyut = std::fs::copy(&kaynak, &yol).map_err(|e| format!("Taşınamadı: {e}"))?;
+        let boyut = std::fs::copy(&kaynak, &yol).map_err(|e| {
+            let _ = std::fs::remove_file(&yol);
+            format!("Taşınamadı: {e}")
+        })?;
         if std::fs::metadata(&kaynak).map(|m| m.len()).ok() != Some(boyut) {
             return Err("Taşıma doğrulanamadı; kaynak yerinde bırakıldı.".into());
         }
@@ -333,7 +446,6 @@ pub fn files_move(app: AppHandle, source: String, target_dir: String) -> Result<
 }
 
 /// Etkin pencereye metin yaz (Unicode tuş vuruşları; Enter/sekme yok, kabuk ve şifre yöneticisi pencereleri hariç).
-#[tauri::command]
 pub fn window_type(text: String) -> Result<String, String> {
     if !yazi_gecerli(&text) || text.chars().count() > 1000 {
         return Err("Metin boş, çok uzun ya da denetim karakteri içeriyor.".into());
@@ -350,7 +462,6 @@ pub fn window_type(text: String) -> Result<String, String> {
 }
 
 /// Mail taslağı aç (gönderilmez).
-#[tauri::command]
 pub fn mail_draft(to: Option<String>, subject: String, body: String) -> Result<(), String> {
     ac(&mailto_adresi(to.as_deref(), &subject, &body)?)
 }
@@ -401,6 +512,8 @@ mod pencere {
         istenen: String,
         pencereler: Vec<HWND>,
         kendi: u32,
+        /// Yalnız süreç adıyla eşle (başlıkta geçmesi yetmez).
+        sadece_exe: bool,
     }
 
     unsafe extern "system" fn say(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -425,7 +538,7 @@ mod pencere {
             if exe.is_empty() || super::kapatma_yasak(&exe) {
                 return BOOL(1);
             }
-            if exe == ara.istenen || baslik.contains(&ara.istenen) {
+            if exe == ara.istenen || (!ara.sadece_exe && baslik.contains(&ara.istenen)) {
                 ara.pencereler.push(hwnd);
             }
         }
@@ -434,11 +547,29 @@ mod pencere {
 
     /// Eşleşen pencerelere `WM_CLOSE` gönderir; kaç pencereye gönderildiği döner.
     pub fn kapat(istenen: &str) -> usize {
-        let mut ara = Ara { istenen: istenen.to_owned(), pencereler: Vec::new(), kendi: std::process::id() };
+        kapat_ile(bul(istenen, false))
+    }
+
+    fn bul(istenen: &str, sadece_exe: bool) -> Vec<HWND> {
+        let mut ara = Ara { istenen: istenen.to_owned(), pencereler: Vec::new(), kendi: std::process::id(), sadece_exe };
         unsafe {
             let _ = EnumWindows(Some(say), LPARAM(&mut ara as *mut Ara as isize));
         }
-        ara.pencereler.iter().filter(|&&h| unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }).count()
+        ara.pencereler
+    }
+
+    fn kapat_ile(pencereler: Vec<HWND>) -> usize {
+        pencereler.iter().filter(|&&h| unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }).count()
+    }
+
+    /// Süreç adı (`.exe`'siz, küçük harf) tam eşleşen görünür pencerelere `WM_CLOSE` gönderir.
+    pub fn kapat_exe(exe: &str) -> usize {
+        kapat_ile(bul(exe, true))
+    }
+
+    /// Bu süreç adının görünür üst düzey penceresi var mı (ör. "Kaydedilsin mi?" sorusu açık).
+    pub fn pencere_var(exe: &str) -> bool {
+        !bul(exe, true).is_empty()
     }
 
     /// Unicode tuş vuruşları (aktif pencereye). Her UTF-16 birimi için bas + bırak.
@@ -523,6 +654,22 @@ mod tests {
     }
 
     #[test]
+    fn hedef_yer_tutucuyla_ayrilir() {
+        let dir = std::env::temp_dir().join(format!("zodyvel-hedef-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "eski").unwrap();
+        let kaynak = Path::new("C:/baska/a.txt");
+        let ilk = hedef_yolu(kaynak, &dir).unwrap();
+        assert_eq!(ilk, dir.join("a (kopya).txt"));
+        // Ayrılan ad artık dolu: ikinci istek onu ezmez.
+        assert_eq!(hedef_yolu(kaynak, &dir).unwrap(), dir.join("a (kopya 2).txt"));
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "eski");
+        assert!(hedef_yolu(kaynak, &dir.join("yok")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn uygulama_eslesmesi() {
         let l: Vec<(String, PathBuf)> = ["Discord", "Spotify", "Visual Studio Code", "Visual Studio Installer", "Notepad"]
             .iter()
@@ -563,5 +710,42 @@ mod tests {
             assert!(!yazma_yasak(e), "{e}");
         }
         assert!(yazi_gecerli("merhaba dünya") && !yazi_gecerli("a\nb") && !yazi_gecerli("a\tb") && !yazi_gecerli(""));
+    }
+}
+
+#[cfg(test)]
+mod paketli_testleri {
+    use super::*;
+
+    #[test]
+    fn paketli_satirlar_ve_guvenli_kimlik() {
+        let l = paketli_ayristir("Not Defteri|Microsoft.WindowsNotepad_8wekyb3d8bbwe!App
+Hesap Makinesi|Microsoft.WindowsCalculator_8wekyb3d8bbwe!App
+Kötü|x; calc
+
+Boş|
+");
+        assert_eq!(l.len(), 2, "boşluk/noktalı virgül içeren kimlik reddedilir");
+        assert_eq!(l[0].0, "Not Defteri");
+    }
+
+    #[test]
+    fn paketli_ada_ya_da_kimlige_gore_bulunur() {
+        let l = paketli_ayristir("Not Defteri|Microsoft.WindowsNotepad_8wekyb3d8bbwe!App
+Hesap Makinesi|Microsoft.WindowsCalculator_8wekyb3d8bbwe!App
+Not Alıcı|Foo.Notes!App");
+        assert_eq!(paketli_bul(&l, "Not Defteri").unwrap().0, "Not Defteri");
+        assert_eq!(paketli_bul(&l, "notepad").unwrap().0, "Not Defteri");
+        assert_eq!(paketli_bul(&l, "hesap").unwrap().0, "Hesap Makinesi");
+        assert!(paketli_bul(&l, "not").unwrap_err().contains("birden çok"));
+        assert!(paketli_bul(&l, "photoshop").unwrap_err().contains("bulunamadı"));
+    }
+
+    #[test]
+    fn kabuk_ve_sistem_araclari_acilmaz() {
+        for ad in ["Windows PowerShell", "Komut İstemi", "Terminal", "Kayıt Defteri Düzenleyicisi", "cmd", "Görev Yöneticisi", "Git Bash", "Ubuntu", "Visual Studio Code", "Python 3.12", "Developer PowerShell for VS 2022"] {
+            assert!(acma_yasak(ad), "{ad}");
+        }
+        assert!(!acma_yasak("Not Defteri") && !acma_yasak("Chrome"));
     }
 }

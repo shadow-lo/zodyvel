@@ -19,7 +19,7 @@ export type Intent =
   | { kind: 'pause' }
   | { kind: 'resume' }
   | { kind: 'focus'; on: boolean }
-  | { kind: 'todo'; text: string }
+  | { kind: 'todo'; text: string; tag?: string }
   | { kind: 'event'; title: string; date: string; time: string | null }
   | { kind: 'dark'; on: boolean }
   | { kind: 'radio'; radio: 'wifi' | 'bluetooth'; on: boolean }
@@ -210,10 +210,23 @@ function parseEvent(t: string, now: Date): Intent | null {
   return { kind: 'event', title: cap(title) || 'Etkinlik', date: date?.value ?? isoDate(now), time: time?.value ?? null };
 }
 
-function parseTodo(t: string): Intent | null {
-  if (!has(t, /\b(yapılacak\w*|listeye|listeme|görev listesi\w*)\b/) || !has(t, /\b(ekle|yaz)\w*/)) return null;
-  const text = strip(t, [], TODO_FILLER);
-  return text ? { kind: 'todo', text: cap(text) } : null;
+/** Z6: proje etiketi, büyük/küçük harfi korunsun diye ham metinden: "#Zodyvels" ya da "Zodyvels projesine".
+ *  `spans`: etiketin normalleşmiş hâli (iş metninden çıkarılır). */
+function todoTag(raw: string): { tag: string; spans: string[] } | null {
+  const hash = raw.match(/(?:^|\s)#([^\s#,;!?]+)/u);
+  if (hash) return { tag: hash[1]!.replace(/[.:]+$/, ''), spans: [normalize(`#${hash[1]}`)] };
+  const project = raw.match(/(\S+)\s+(projesine|projesinin|projesinde|projesi için|projesi|projeye)(?=\s|$)/iu);
+  if (project && !/^(bu|şu|o|bir|yeni)$/iu.test(project[1]!)) return { tag: project[1]!.replace(/['’].*$/u, ''), spans: [normalize(project[0])] };
+  return null;
+}
+
+function parseTodo(t: string, raw: string): Intent | null {
+  const prefix = has(t, /^(yapılacak|todo)\s*:/);
+  if (!prefix && (!has(t, /\b(yapılacak\w*|listeye|listeme|görev listesi\w*)\b/) || !has(t, /\b(ekle|yaz)\w*/))) return null;
+  const found = todoTag(raw);
+  const text = strip(t, found?.spans ?? [], TODO_FILLER).replace(/^[:\-\s]+/, '').trim();
+  if (!text) return null;
+  return found?.tag ? { kind: 'todo', text: cap(text), tag: found.tag } : { kind: 'todo', text: cap(text) };
 }
 
 /** Metni niyete çevirir. `now` tarih hesapları için (testlerde sabit). */
@@ -272,7 +285,7 @@ export function parse(raw: string, now = new Date()): Intent {
   }
 
   // Takvim ve yapılacaklar
-  const todo = parseTodo(t);
+  const todo = parseTodo(t, raw);
   if (todo) return todo;
   const event = parseEvent(t, now);
   if (event) return event;

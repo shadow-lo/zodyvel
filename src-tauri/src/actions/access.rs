@@ -56,13 +56,20 @@ pub fn access_get(app: AppHandle) -> Durum {
 /// Seviyeyi değiştirir. Yalnız arayüz çağırır; kaydı `spec`'te Internal. Düşürmek bekleyen kartları siler,
 /// yeniden seçmek acil durdurma geçersiz kılmasını kaldırır.
 #[tauri::command]
-pub fn access_set(app: AppHandle, level: String) -> Result<Durum, String> {
+pub fn access_set(app: AppHandle, window: tauri::WebviewWindow, level: String) -> Result<Durum, String> {
+    // Erişim seviyesi yalnız ayarlar penceresinden değişir (derin analiz 3-#12).
+    if window.label() != settings::WINDOW_LABEL {
+        return Err("Bu pencereden kullanılamaz.".into());
+    }
     let yeni = Erisim::parse(&level).ok_or("Bilinmeyen erişim seviyesi.")?;
     let eski = efektif(kayitli(&app), DURDU.load(Ordering::SeqCst));
     settings::modify(&app, |s| s.brain.access = yeni.as_str().to_owned())?;
     DURDU.store(false, Ordering::SeqCst);
     if yeni < eski {
         super::clear_pending(&app);
+    }
+    if yeni < Erisim::Orta {
+        crate::remote::bitir(&app, crate::remote::limits::Son::Acil);
     }
     super::kaydet_not(&app, yeni, "erişim seviyesi", &format!("Seviye: {}", yeni.as_str()), "kullanıcı", "ok");
     duyur(&app);
@@ -73,6 +80,7 @@ pub fn access_set(app: AppHandle, level: String) -> Result<Durum, String> {
 pub fn emergency_stop(app: &AppHandle) {
     DURDU.store(true, Ordering::SeqCst);
     super::clear_pending(app);
+    crate::remote::bitir(app, crate::remote::limits::Son::Acil);
     crate::brain::cancel(app);
     super::kaydet_not(app, Erisim::Kapali, "acil durdurma", "Tüm eylemler iptal edildi", "kullanıcı", "iptal");
     duyur(app);

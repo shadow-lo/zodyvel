@@ -79,6 +79,12 @@ class DirArgs {
 }
 
 @InvokeArg
+class SaveArgs {
+    var path: String = ""
+    var name: String = ""
+}
+
+@InvokeArg
 class EventsArgs {
     lateinit var channel: Channel
 }
@@ -351,21 +357,42 @@ class KeystorePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Bildirimden gelen İzin ver / Reddet: yalnız bu sürecin jetonunu taşıyan intent kabul edilir. Doğrulama ve imza Rust tarafında yapılır. */
     private fun handleIntent(intent: Intent?) {
+        if (Transfers.isShare(intent)) {
+            handleShare(intent)
+            return
+        }
         if (intent == null || intent.action != Notifier.ACTION_DECIDE) return
-        val ok = intent.getStringExtra(Notifier.X_NONCE) == Notifier.nonce
-        val id = intent.getStringExtra(Notifier.X_ID)
-        val allow = intent.getBooleanExtra(Notifier.X_ALLOW, false)
+        val d = Notifier.parseDecision(intent)
         // Yeniden teslimi (ekran döndürme vb.) önlemek için tüket.
         intent.action = null
         intent.data = null
         intent.removeExtra(Notifier.X_NONCE)
         intent.removeExtra(Notifier.X_ID)
-        if (!ok || id.isNullOrEmpty()) return
+        if (d == null) return
         val o = JSObject()
         o.put("k", "decide")
-        o.put("id", id)
-        o.put("allow", allow)
+        o.put("id", d.id)
+        o.put("allow", d.allow)
         emit(o)
+    }
+
+    /**
+     * G8b: paylaşım menüsünden ("Zodyvel'e gönder") gelen dosyalar. URI'ler ContentResolver akışıyla ÖZGÜN baytlarıyla
+     * `outbox`a kopyalanır (arka plan iş parçacığında) ve Rust'a `{"k":"share","files":[..],"rejected":[..]}` olarak bildirilir;
+     * gönderme yine uygulamada, cihaz kilidi doğrulamasıyla olur.
+     */
+    private fun handleShare(intent: Intent?) {
+        val ctx = activity.applicationContext
+        val rejected = org.json.JSONArray()
+        val uris = Transfers.takeShare(ctx, intent, rejected)
+        Thread {
+            val res = Transfers.stage(ctx, uris, Transfers.MAX_BYTES, rejected)
+            val o = JSObject()
+            o.put("k", "share")
+            o.put("files", res.getJSONArray("files"))
+            o.put("rejected", res.getJSONArray("rejected"))
+            emit(o)
+        }.start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -410,6 +437,56 @@ class KeystorePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: Exception) {
             invoke.reject("service_failed")
         }
+    }
+
+    /** G8b: Galeri/belge seçici (ACTION_OPEN_DOCUMENT, çoklu). Seçilenler özgün baytlarıyla `outbox`a kopyalanır. */
+    @Command
+    fun pick_files(invoke: Invoke) {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(invoke, i, "pickResult")
+    }
+
+    @app.tauri.annotation.ActivityCallback
+    fun pickResult(invoke: Invoke, result: androidx.activity.result.ActivityResult) {
+        val ctx = activity.applicationContext
+        val data = result.data
+        if (result.resultCode != Activity.RESULT_OK || data == null) {
+            invoke.resolve(JSObject().put("files", org.json.JSONArray()).put("rejected", org.json.JSONArray()))
+            return
+        }
+        val uris = ArrayList<Uri>()
+        data.clipData?.let { c -> for (n in 0 until c.itemCount) c.getItemAt(n).uri?.let { uris.add(it) } }
+        data.data?.let { if (!uris.contains(it)) uris.add(it) }
+        // Kopyalama ana iş parçacığını tutmasın.
+        Thread {
+            try {
+                val res = Transfers.stage(ctx, uris)
+                val o = JSObject()
+                o.put("files", res.getJSONArray("files"))
+                o.put("rejected", res.getJSONArray("rejected"))
+                invoke.resolve(o)
+            } catch (e: Exception) {
+                invoke.reject("pick_failed")
+            }
+        }.start()
+    }
+
+    /** G8b: gelen kutusundaki dosyayı Galeri/İndirilenler'e kopyalar (yalnız kullanıcı dokununca çağrılır). */
+    @Command
+    fun save_file(invoke: Invoke) {
+        val a = invoke.parseArgs(SaveArgs::class.java)
+        Thread {
+            try {
+                val where = Transfers.save(activity.applicationContext, java.io.File(a.path), a.name)
+                invoke.resolve(JSObject().put("where", where))
+            } catch (e: Exception) {
+                invoke.reject("save_failed")
+            }
+        }.start()
     }
 
     @Command

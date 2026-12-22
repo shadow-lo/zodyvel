@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-source-preview"
+description = "Enables the source_preview command without any pre-configured scope."
+commands.allow = ["source_preview"]
+
+[[permission]]
+identifier = "deny-source-preview"
+description = "Denies the source_preview command without any pre-configured scope."
+commands.deny = ["source_preview"]

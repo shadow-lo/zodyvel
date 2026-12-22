@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-editor-present"
+description = "Enables the agents_editor_present command without any pre-configured scope."
+commands.allow = ["agents_editor_present"]
+
+[[permission]]
+identifier = "deny-agents-editor-present"
+description = "Denies the agents_editor_present command without any pre-configured scope."
+commands.deny = ["agents_editor_present"]

@@ -8,9 +8,12 @@
 
 import { EXAMPLES, parse, type AskTopic, type Intent, type MusicOp, type TalkTopic } from './commands';
 import { toolName } from './format';
+import { matchJob, TEMPLATES, type JobPlan } from './job-match';
 import { plansOn } from './agenda';
 import { isoDate, timerLeft, whenLabel } from './today';
 import type { AgentSession, ApprovalRequest, Battery, NowPlaying, TodayData, VolumeState } from './types';
+import type { JobEffort, JobModel, MergeAsk } from './jobs';
+import { matchSaved, savedPlan, whenLabel as jobWhenLabel, type JobWhen, type SavedJob } from './small-jobs';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'error';
 /** Zody'nin sohbetteki hâli: maskotun ruh hâline ve küçük yazıya çevrilir. */
@@ -41,6 +44,58 @@ export interface ChatMessage {
   card?: Card;
   /** Dokununca yazılan öneriler. */
   chips?: string[];
+  /** J2 iş başlatma kartı: "şunu anladım" önerisi; iş yalnız kartın Başlat düğmesiyle açılır. */
+  job?: JobCard;
+  /** J5 fork ekleme onay kartı (Defter'den gelir); iş yalnız kartın Başlat düğmesiyle açılır. */
+  merge?: MergeCard;
+  /** J6 "bunu her pazartesi yap": iş yalnız kartın Kaydet düğmesiyle kaydedilir. */
+  save?: SaveCard;
+  /** J6 "Sıradaki adım" önerisi: tek tıkla yapılacaklara (yerel, geri alınabilir). */
+  todo?: TodoOffer;
+  /** J6 AI'sız kısa rapor satırları. */
+  lines?: string[];
+  /** N2 nöbet sorusu: İncele / Sonra. İnceleme yalnız İncele düğmesiyle başlar. */
+  watch?: WatchCard;
+}
+
+export interface WatchCard {
+  state: 'waiting' | 'started' | 'later' | 'failed';
+  jobId?: number;
+  note?: string;
+}
+
+export interface SaveCard {
+  plan: JobPlan;
+  model: JobModel;
+  effort: JobEffort;
+  when: JobWhen | null;
+  name: string;
+  state: 'waiting' | 'saved' | 'cancelled' | 'failed';
+  note?: string;
+}
+
+export interface TodoOffer {
+  text: string;
+  state: 'waiting' | 'added' | 'failed';
+}
+
+export interface MergeCard {
+  ask: MergeAsk;
+  state: 'waiting' | 'started' | 'cancelled' | 'failed';
+  jobId?: number;
+  note?: string;
+}
+
+export interface JobCard {
+  plan: JobPlan;
+  state: 'waiting' | 'started' | 'cancelled' | 'failed';
+  /** Başlayınca Defter'deki iş numarası. */
+  jobId?: number;
+  /** J6: başlarken seçilen model/effort ("bunu kaydet" bunlarla kaydeder). */
+  choice?: { model: JobModel; effort: JobEffort; repo: string; account?: 0 | 1 | 2; afterReset?: boolean };
+  note?: string;
+  /** S2: cümle sesle geldi. Kart duyulan sözü gösterir; iş yine yalnız Başlat düğmesiyle (fare/klavye) açılır. */
+  via?: 'voice';
 }
 
 /** Beynin gördüğü dünya: adanın zaten bildiği durum (ek okuma yapılmaz). */
@@ -55,6 +110,8 @@ export interface World {
   volume?: VolumeState | null;
   /** Kapalı modüller: Zody o konuda "kapalı" der. */
   modules: { agents: boolean; music: boolean; today: boolean; system: boolean; modes?: boolean; agenda?: boolean };
+  /** J6: kayıtlı işlerim ("haftalık raporu çalıştır"). */
+  saved?: readonly SavedJob[];
 }
 
 export interface Turn {
@@ -72,12 +129,14 @@ export interface Reply {
   chips?: string[];
   /** Onay kartının üstündeki cümle (adım onay isterse `text` yerine). */
   confirmText?: string;
+  /** J2: cevap bir iş önerisi; sohbete başlatma kartı düşer. */
+  job?: JobPlan;
 }
 
 /** Sohbet sağlayıcısı. `null`: anlamadım, sıradakine sor. */
 export interface Brain {
   id: string;
-  /** Ayrıntıda Zody'nin altında görünen ad ("Kurallar", ileride "Claude"). */
+  /** Ayrıntıda Zody'nin altında görünen ad ("Kurallar", ileride "AI aracı"). */
   label: string;
   reply(turn: Turn): Reply | null | Promise<Reply | null>;
 }
@@ -298,9 +357,11 @@ export function replyFor(intent: Intent, w: World, seed = 0): Reply | null {
       return intent.on
         ? { text: 'Çalışma modu odak döngüsüyle başladı: 25 dakika odak, sonra mola. Kolay gelsin!', mood: 'happy', steps: [{ action: 'today.focus_start' }] }
         : { text: 'Odak döngülü modu bitirdim.', steps: [{ action: 'today.focus_stop' }] };
-    case 'todo':
+    case 'todo': {
       if (todayOff) return todayOff;
-      return { text: `"${intent.text}" yapılacaklara eklendi.`, mood: 'happy', steps: [{ action: 'today.todo_add', args: { text: intent.text } }] };
+      const args = intent.tag ? { text: intent.text, tag: intent.tag } : { text: intent.text };
+      return { text: `"${intent.text}" yapılacaklara eklendi${intent.tag ? ` (#${intent.tag})` : ''}.`, mood: 'happy', steps: [{ action: 'today.todo_add', args }] };
+    }
     case 'event': {
       if (w.modules.agenda === false) return off('Ajanda modülü');
       const label = whenLabel({ id: 0, date: intent.date, time: intent.time, title: intent.title }, w.now);
@@ -340,6 +401,22 @@ export const rulesBrain: Brain = {
   id: 'rules',
   label: 'Kurallar',
   reply: turn => replyFor(parse(turn.text, turn.world.now), turn.world, turn.text.length),
+};
+
+/** J2 iş beyni: iş gibi cümleyi ("forkları incele", "iş: …") başlatma kartına çevirir. Hiçbir şey başlatmaz. */
+export const jobsBrain: Brain = {
+  id: 'jobs',
+  label: 'İşler',
+  reply: turn => {
+    const saved = matchSaved(turn.text, turn.world.saved ?? []);
+    if (saved) {
+      const when = saved.when ? ` (${jobWhenLabel(saved.when)} kayıtlı)` : '';
+      return { text: `Kayıtlı işin: ${saved.name}${when}. Bakıp başlatır mısın?`, mood: 'happy', job: savedPlan(saved) };
+    }
+    const plan = matchJob(turn.text);
+    if (!plan) return null;
+    return { text: `Şunu anladım: ${TEMPLATES[plan.template].name}. Bakıp başlatır mısın?`, mood: 'happy', job: plan };
+  },
 };
 
 /** Bu niyet okumadan önce ses düzeyini ister mi (sohbet katmanı controls.read yapar). */

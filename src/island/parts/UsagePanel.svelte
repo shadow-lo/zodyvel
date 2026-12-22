@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Claude kullanım özeti: bugün, bu hafta, geçen hafta; son 7 gün çubukları; bu haftanın projeleri ve
+  // AI aracı kullanım özeti: bugün, bu hafta, geçen hafta; son 7 gün çubukları; bu haftanın projeleri ve
   // modelleri; geçen haftanın çalışma özeti. Maliyet API liste fiyatıyla tahmindir (abonelikte ayrıca
   // ödenmez). Panel ekrandayken dakikada bir yenilenir; kapalıyken hiçbir şey okunmaz.
   import { data, watchUsage } from '../../lib/store.svelte';

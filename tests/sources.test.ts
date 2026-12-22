@@ -26,7 +26,7 @@ function src(id: 'mail' | 'github', urgency: number, badge: number, extra: Parti
   return { ...idleState(id, 'ok'), urgency, badge, ...extra };
 }
 
-function agent(id: string, status: AgentLite['status'], project = 'Psrc', tool = 'claude'): AgentLite {
+function agent(id: string, status: AgentLite['status'], project = 'Demo', tool = 'claude'): AgentLite {
   return { id, tool, project, status };
 }
 
@@ -84,7 +84,7 @@ describe('tiles', () => {
     });
     expect(t.map(x => x.id)).toEqual(['mail', 'github', 's:a', 's:b']);
     expect(t.map(x => x.count || x.note)).toEqual([3, 'CI ✕', 'çalışıyor', 'bekliyor']);
-    expect(t.map(x => x.label)).toEqual(['Mail', 'GitHub', 'Psrc', 'web']);
+    expect(t.map(x => x.label)).toEqual(['Mail', 'GitHub', 'Demo', 'web']);
     expect(t.find(x => x.id === 'github')?.tone).toBe('alert');
   });
 
@@ -92,7 +92,7 @@ describe('tiles', () => {
     const agents = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => agent(id, 'running'));
     const t = tiles({ agents, waiting: ['f'], sources: [], enabled: ['mail'] });
     expect(t.map(x => x.id)).toEqual(['mail', 's:a', 's:b', 's:c', 's:d', 'more']);
-    expect(t.map(x => x.label)).toEqual(['Mail', 'Psrc', 'Psrc 2', 'Psrc 3', 'Psrc 4', '+2 oturum']);
+    expect(t.map(x => x.label)).toEqual(['Mail', 'Demo', 'Demo 2', 'Demo 3', 'Demo 4', '+2 oturum']);
     expect(t[5]?.tone).toBe('attention');
     expect(tiles({ agents: agents.slice(0, 2), waiting: [], sources: [], enabled: [] }).map(x => x.kind)).toEqual(['claude', 'claude']);
   });

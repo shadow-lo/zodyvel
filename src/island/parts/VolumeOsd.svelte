@@ -34,7 +34,7 @@
     margin: 0 auto;
     background: var(--island);
     border-radius: 0 0 18px 18px;
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.05);
+    box-shadow: 0 0 0 1px var(--wa-5);
     color: #fff;
   }
   .i {
@@ -47,7 +47,7 @@
     width: 132px;
     height: 6px;
     border-radius: 6px;
-    background: rgb(255 255 255 / 0.13);
+    background: var(--wa-13);
     overflow: hidden;
   }
   .bar i {

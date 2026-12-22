@@ -71,9 +71,8 @@
       .slice(0, 2)
       .map(w => w[0]?.toLocaleUpperCase('tr-TR'))
       .join('') || '?';
-  // Gönderenin harf rozeti: addan türeyen sabit renk (her açılışta aynı).
-  const HUES = ['#e0779b', '#5b9cff', '#2ec4b6', '#c2410c', '#1f9d74', '#8b7cff', 'var(--red)', '#a16207', '#64748b'];
-  const hue = (s: string) => HUES[[...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
+  // Gönderenin harf rozeti: sade B'de renksiz (renk yalnız durumdan).
+  const hue = (_s: string) => 'var(--wa-12)';
   const CAT_ICON: Record<string, string> = {
     primary: 'M4 6.5h16v9.5a2 2 0 0 1-2 2H9l-4 3v-3.2A2 2 0 0 1 4 16z',
     updates: 'M12 8v5M12 16.5v.5M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17z',
@@ -189,7 +188,7 @@
 <style>
   .body {
     position: relative;
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     padding: 0 10px 10px;
     display: flex;
     flex-direction: column;
@@ -272,8 +271,8 @@
     min-width: 20px;
     padding: 0 6px;
     border-radius: 99px;
-    background: var(--red);
-    color: #fff;
+    background: var(--wa-16);
+    color: var(--text);
     font-size: var(--fs-10-5);
     font-weight: 700;
     text-align: center;
@@ -305,8 +304,8 @@
   }
   .btn.new {
     color: var(--text);
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
-    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: var(--wa-10);
+    border-color: var(--line-strong);
   }
   .btn:disabled {
     opacity: 0.5;
@@ -395,7 +394,6 @@
   .card {
     background: var(--glass), var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: 16px;
     min-width: 0;
     min-height: 0;
@@ -415,10 +413,10 @@
   .cat[data-k='promotions'] {
     --c2: #ffb08a;
   }
-  /* Acil Birincil: kart vurgu renginde (durağan degrade, animasyon yok). */
+  /* Acil Birincil (sade B): renksiz, yalnız daha açık zemin ve kenar. */
   .cat.hot {
-    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 10%, transparent) 70%), var(--surface);
-    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+    background: var(--wa-8);
+    border-color: var(--line-strong);
   }
   .ch {
     align-self: flex-start;
@@ -579,7 +577,7 @@
     color: var(--amber);
   }
   .link {
-    color: var(--accent-soft);
+    color: var(--text);
     text-decoration: underline;
   }
   .toast {
@@ -590,7 +588,7 @@
     margin: 0;
     padding: 4px 12px;
     border-radius: 99px;
-    background: rgb(0 0 0 / 0.85);
+    background: var(--ka-85);
     border: 1px solid var(--line-strong);
     font-size: var(--fs-11-5);
     color: var(--amber);

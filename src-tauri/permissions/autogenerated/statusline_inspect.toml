@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-statusline-inspect"
+description = "Enables the statusline_inspect command without any pre-configured scope."
+commands.allow = ["statusline_inspect"]
+
+[[permission]]
+identifier = "deny-statusline-inspect"
+description = "Denies the statusline_inspect command without any pre-configured scope."
+commands.deny = ["statusline_inspect"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-controls-outputs"
+description = "Enables the controls_outputs command without any pre-configured scope."
+commands.allow = ["controls_outputs"]
+
+[[permission]]
+identifier = "deny-controls-outputs"
+description = "Denies the controls_outputs command without any pre-configured scope."
+commands.deny = ["controls_outputs"]

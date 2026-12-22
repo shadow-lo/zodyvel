@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-power-menu"
+description = "Enables the dock_power_menu command without any pre-configured scope."
+commands.allow = ["dock_power_menu"]
+
+[[permission]]
+identifier = "deny-dock-power-menu"
+description = "Denies the dock_power_menu command without any pre-configured scope."
+commands.deny = ["dock_power_menu"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-decide"
+description = "Enables the agents_decide command without any pre-configured scope."
+commands.allow = ["agents_decide"]
+
+[[permission]]
+identifier = "deny-agents-decide"
+description = "Denies the agents_decide command without any pre-configured scope."
+commands.deny = ["agents_decide"]

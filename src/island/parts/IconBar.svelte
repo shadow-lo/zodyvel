@@ -1,433 +1,361 @@
 <script lang="ts">
-  // Üst simge çubuğu: yazı yok, yalnız simgeler. Hem minide hem ayrıntıda aynı yerde. Minide çubuğun boş
-  // yerine tıklamak ayrıntıyı açar (Ayarlar → Ada; kullanıcı imleci en üste atıp basar, düğme aramaz).
-  // Düzen (Faz 1 kararı T3): solda ses, ortada cam hap içinde sekmeler (sıra ve adlar sekme kaydından,
-  // lib/tabs.ts), sağda uygulama kısayolları + "+" (Faz 2b, Rust apps.rs), ardından ✎ ve ⚙.
-  import { tabDef, type Tab } from '../../lib/tabs';
-  import { data, openSettings, readControls, setVolume, unfoldApprovals, type IslandContext } from '../../lib/store.svelte';
-  import { hub, hubOn } from '../../lib/sources.svelte';
-  import { appHue, appIcon, appLetter, isWebApp, launchApp, pickApp, removeApp, restoreApp } from '../../lib/apps.svelte';
-  import { MAX_APPS, type AppShortcut } from '../../lib/types';
+  // Üst çubuk, Sade B Ü1 "iki kat" (Kullanıcı seçimi 30.11.2026; design/sade-B-ust-cubuk-karsilama.html): üst satırda
+  // solda yalnız gruplar (Zody · AI · Medya · Gün · Araçlar), sağda uygulama kısayolları (en çok 4, tek tık) ve
+  // dişli. Alt sayfalar yalnız ayrıntıda, ikinci ince satırda (levels.ts barFor); mini adada alt sayfa yok, gruba
+  // dokunmak ayrıntıyı açar. Ses düğmesi kalktı (Medya'da var). Renk yok: seçili grup beyaz yazı
+  // (ayrıntıda hafif zemin), dikkat isteyen grup küçük gri nokta. Sekme kimlikleri değişmedi (lib/tabs.ts).
+  //
+  // Z5 (design/zody-tema.html "Üst bar"): Zody ve Saat'te Zody · AI · Yapılacaklar · Medya · Gün · Araçlar; seçili
+  // grubun altında kayan hap gösterge (yalnız transform; konumu bar.ts ile bir sonraki ekrana taşınır, çubuk her
+  // sekmede yeniden kurulsa da gösterge eski yerinden kayar). Tekerlek ve ← → sırayla geçer (oncycle).
+  import { onMount, untrack } from 'svelte';
+  import { entryOf, locate, subsOf, subTitle, visibleGroups, wheelStep, type GroupId, type Sub } from '../../lib/groups';
+  import type { Tab } from '../../lib/tabs';
+  import type { AppShortcut } from '../../lib/types';
+  import { data, openSettings, unfoldApprovals, type IslandContext } from '../../lib/store.svelte';
+  import { hub } from '../../lib/sources.svelte';
+  import { away } from '../../lib/cockpit.svelte';
+  import { bar, barReach, IND_BASE } from '../bar';
+  import { WINDOW } from '../levels';
+  import BarApps from './BarApps.svelte';
 
   interface Props {
     ctx: IslandContext;
     tab: Tab;
-    detail: boolean;
-    ontab: (tab: Tab) => void;
-    /** Boş yere tıklama: ayrıntıyı aç. */
-    onopen?: () => void;
-    /** ✎ yazma sahnesi (özellik açıksa verilir). */
-    onwrite?: () => void;
-    /** Bir uygulama kısayolu açıldı (ada kapanabilir). */
+    /** AI ayrıntısında açık kaynak (GitHub ise Araçlar › GitHub seçili görünür). */
+    source?: string | null;
+    /** Alt sayfaya git: sekme, GitHub kaynağı ya da yazma sahnesi. */
+    onsub: (sub: Sub) => void;
+    /** Yazma sahnesi açılabilir mi (özellik açıksa). */
+    canWrite?: boolean;
+    /** Mini ada: alt satır yok; seçili gruba dokunmak da ayrıntıyı açar. */
+    mini?: boolean;
+    /** Ayrıntıda alt sayfa satırı (levels.ts barFor ile aynı karar: pencere boyu ona göre). */
+    subrow?: boolean;
+    /** Çubuğun sağındaki uygulama kısayolları (Uygulamalar sayfasında boş gelir). */
+    apps?: AppShortcut[];
     onlaunch?: () => void;
+    onmanage?: () => void;
+    /** Z5: sıradaki (1) ya da önceki (-1) gruba geç. */
+    oncycle?: (dir: 1 | -1) => void;
   }
-  let { ctx, tab, detail, ontab, onopen, onwrite, onlaunch }: Props = $props();
+  let { ctx, tab, source = null, onsub, canWrite = false, mini = false, subrow = false, apps = [], onlaunch = () => {}, onmanage = () => {}, oncycle }: Props = $props();
 
-  // Minide açık bölümün simgesine ikinci dokunuş ayrıntıyı açar.
-  function tapTab(id: Tab) {
-    if (!detail && tab === id && onopen) onopen();
-    else ontab(id);
-  }
-
-  const openable = $derived(!detail && !!onopen && data.settings.island.barOpen);
-  function onclick(event: MouseEvent) {
-    if (openable && !(event.target as Element).closest("button")) onopen?.();
-  }
-
-  // Kaynaklar düzeninde (Özellikler → Kaynaklar) AI sekmesinin adı "Kaynaklar".
-  const title = (id: Tab) => (id === 'ai' && hubOn() ? 'Kaynaklar' : tabDef(id).title);
-
-  // Uygulama kısayolları: tıklayınca açılır, ada kapanır (onlaunch). Hata kısa süre ipucunda görünür.
-  const apps = $derived(data.settings.apps ?? []);
-  let appError = $state<string | null>(null);
-  let errorTimer: ReturnType<typeof setTimeout> | undefined;
-  function showError(message: string | null) {
-    clearTimeout(errorTimer);
-    appError = message;
-    if (message) errorTimer = setTimeout(() => (appError = null), 4000);
-  }
-  async function open(app: AppShortcut) {
-    const error = await launchApp(app);
-    showError(error);
-    if (!error) onlaunch?.();
-  }
-  // Sağ tık (11.ek2): Kaldır / Ayarlarda düzenle; kaldırınca 4 sn "Geri al".
-  let menuApp = $state<AppShortcut | null>(null);
-  let undo = $state<{ app: AppShortcut; index: number } | null>(null);
-  let undoTimer: ReturnType<typeof setTimeout> | undefined;
-  function openMenu(event: MouseEvent, app: AppShortcut) {
-    event.preventDefault();
-    event.stopPropagation();
-    clearTimeout(undoTimer);
-    undo = null;
-    menuApp = app;
-  }
-  function remove(app: AppShortcut) {
-    const index = apps.findIndex(a => a.id === app.id);
-    removeApp(app.id);
-    menuApp = null;
-    undo = { app: $state.snapshot(app) as AppShortcut, index };
-    clearTimeout(undoTimer);
-    undoTimer = setTimeout(() => (undo = null), 4000);
-  }
-  function undoRemove() {
-    if (!undo) return;
-    restoreApp(undo.app, undo.index);
-    clearTimeout(undoTimer);
-    undo = null;
-  }
-  function editInSettings() {
-    menuApp = null;
-    openSettings();
-  }
-  // Menü açıkken başka yere basılırsa kapanır.
-  function outside(event: PointerEvent) {
-    if (menuApp && !(event.target as Element).closest('.pick')) menuApp = null;
-  }
-  async function add() {
-    showError(await pickApp());
-  }
-  // Kaynaklarda kırık CI kırmızı, okunmamış mail sarı nokta.
-  const sourceDot = $derived.by(() => {
-    if (!hubOn()) return undefined;
-    const live = hub.list.filter(s => s.status === 'ok');
-    return live.some(s => s.urgency >= 3) ? 'var(--red)' : live.some(s => s.badge > 0 && s.urgency >= 2) ? 'var(--amber)' : undefined;
+  const reach = $derived(barReach(ctx.tabs, canWrite));
+  const here = $derived(locate(tab, source, reach.layout, mini));
+  const groups = $derived(visibleGroups(reach));
+  const subs = $derived(subsOf(here.group, reach));
+  $effect(() => {
+    if (here.sub !== 'write') bar.last[here.group] = here.sub;
   });
-  // Ses: durum arka planda izlenmez; yalnız tıklanınca okunur ve sessize alınır / açılır.
-  let muted = $state<boolean | null>(null);
-  let volBusy = false;
-  async function toggleMute() {
-    if (volBusy) return;
-    volBusy = true;
-    try {
-      const now = muted ?? (await readControls())?.volume?.muted ?? false;
-      await setVolume({ muted: !now });
-      muted = !now;
-    } finally {
-      volBusy = false;
+
+  function go(group: GroupId) {
+    // Z5: ilk açılan alandayken Zody'ye dokunmak sohbeti açar (Zody'nin "ayrıntısı").
+    if (group === here.group && here.sub === 'home') {
+      if (subsOf('zody', reach).includes('zody')) onsub('zody');
+      return;
+    }
+    const sub = entryOf(group, reach, bar.last[group] ?? null);
+    // Aynı grupta zaten girişteyse bir şey yapma; Kokpit'te AI ayrıntısından Kokpit'e dokunmak ana ekrana döner.
+    if (group === here.group && !mini && sub === here.sub) return;
+    if (sub) {
+      const from = groups.findIndex(g => g.id === here.group);
+      const to = groups.findIndex(g => g.id === group);
+      bar.dir = from < 0 || to === from ? 0 : to > from ? 1 : -1;
+      onsub(sub);
     }
   }
 
-  // Simgedeki küçük nokta, o bölümde dikkat isteyen bir şey olduğunu söyler.
-  const dot = $derived<Partial<Record<Tab, string>>>({
-    ai: ctx.approvals.length || ctx.folded.length ? 'var(--amber)' : (sourceDot ?? (ctx.working ? 'var(--blue)' : undefined)),
-    music: ctx.music?.playing ? 'var(--coral)' : undefined,
-    today: ctx.timerDone?.meter ? 'var(--green)' : ctx.meters.some(m => m.endsAt !== null) ? 'var(--accent)' : undefined,
-    // Ajanda: haberi gelen plan sarı. Mail: okunmamış Birincil sarı (Kaynaklar'daki kuralla aynı).
-    agenda: ctx.eventDue ? 'var(--amber)' : undefined,
-    mail: hub.list.some(s => s.id === 'mail' && s.status === 'ok' && s.badge > 0) ? 'var(--amber)' : undefined,
-    // Açık mod: modun renginde nokta.
-    modes: ctx.modeDone ? 'var(--green)' : (ctx.modeDef?.color ?? undefined),
-    shelf: data.shelfDrag !== null ? 'var(--accent)' : undefined,
+  // ---- Z5 kayan gösterge (Z9'dan beri her temada) ----
+  let nav = $state<HTMLElement>();
+  const btns: Partial<Record<GroupId, HTMLButtonElement>> = {};
+  // Isıtılan (görünmeyen) kopya belleğe yazmaz, tuş dinlemez.
+  let live = false;
+  let ind = $state<{ x: number; w: number } | null>(null);
+  let glide = $state(false);
+
+  function measure(): { x: number; w: number } | null {
+    const el = btns[here.group];
+    // offsetLeft/Width düzen ölçüsüdür: açılış animasyonunun scale'i yanıltmaz.
+    return el && el.offsetWidth ? { x: el.offsetLeft, w: el.offsetWidth } : null;
+  }
+  // Ekran pencerede ortalı (mini 620, ayrıntı 720 px): bellekte pencereye göre yer tutulur ki mini → ayrıntı
+  // geçişinde gösterge çubuğun kaydığı kadar doğru yerden başlasın.
+  const shift = () => (WINDOW.w - (nav?.offsetWidth ?? WINDOW.w)) / 2;
+  const remember = (p: { x: number; w: number }) => (bar.ind = { x: p.x + shift(), w: p.w });
+
+  onMount(() => {
+    live = !nav?.closest('[inert]');
+    if (live && bar.ind) ind = { x: bar.ind.x - shift(), w: bar.ind.w };
   });
+
+  $effect(() => {
+    void here.group;
+    void groups.length;
+    const el = btns[here.group];
+    if (!el) return;
+    let raf = 0;
+    const same = (a: { x: number; w: number } | null, b: { x: number; w: number }) => !!a && a.x === b.x && a.w === b.w;
+    untrack(() => {
+      const next = measure();
+      if (!next) return;
+      if (live) remember(next);
+      if (!ind) ind = next;
+      else if (!same(ind, next))
+        // İlk kare eski yerde çizilsin, sonra kayarak yeni yere (iki kare bekleme: geçiş başlangıcı kesin boyansın).
+        raf = requestAnimationFrame(() => (raf = requestAnimationFrame(() => ((glide = true), (ind = next)))));
+    });
+    // Sayaç değişip sekme genişleyince gösterge uyar (yalnız seçili sekme izlenir).
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      // İlk bildirim gözlem başlarken gelir: kayma sürerken göstergeyi yerine atlatmasın.
+      if (first) return void (first = false);
+      const next = measure();
+      if (next && ind && !same(ind, next)) {
+        ind = next;
+        if (live) remember(next);
+      }
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  });
+
+  // ---- Z5 sırayla geçiş: tekerlek (çubuğun üstünde) ve ← → (ada odaktayken, yazı kutusu dışında) ----
+  let wheelAcc = 0;
+  let wheelLock = 0;
+  function onwheel(e: WheelEvent) {
+    if (!oncycle) return;
+    const now = performance.now();
+    if (now < wheelLock) return;
+    const step = wheelStep(wheelAcc, Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX);
+    wheelAcc = step.acc;
+    if (!step.dir) return;
+    // Bir adımda tek sekme: ada yeni boya açılırken gelen tekerlek artığı ikinci adımı atlatmasın.
+    wheelLock = now + 320;
+    oncycle(step.dir);
+  }
+  function onkeydown(e: KeyboardEvent) {
+    if (!live || !oncycle || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, [contenteditable], [role="slider"]')) return;
+    e.preventDefault();
+    oncycle(e.key === 'ArrowRight' ? 1 : -1);
+  }
+
+  // Yapılacaklar: açık iş sayısı (Bugün'deki listeyle aynı kaynak).
+  const todoLeft = $derived(ctx.today?.todos.filter(t => !t.done).length ?? 0);
+
+  // Dikkat isteyen alt sayfa: grup adında küçük gri nokta (renk yalnız durum sahnesinde).
+  const busy = $derived<Partial<Record<Sub, boolean>>>({
+    ai: ctx.approvals.length > 0 || ctx.folded.length > 0,
+    agenda: Boolean(ctx.eventDue),
+    mail: hub.list.some(s => s.id === 'mail' && s.status === 'ok' && s.badge > 0),
+    github: hub.list.some(s => s.id === 'github' && s.status === 'ok' && s.urgency >= 2),
+    meters: Boolean(ctx.timerDone?.meter),
+    modes: Boolean(ctx.modeDone),
+    shelf: data.shelfDrag !== null,
+  });
+  const groupBusy = (g: GroupId) => subsOf(g, reach).some(s => busy[s]);
+  // Gelenler (K4): okunmamış sayısı adın yanında (haptaki rozetle aynı kaynak). Yalnız sekme varken okunur.
+  const unread = $derived(ctx.tabs.includes('inbox') ? away() : 0);
 </script>
 
-<!-- Boş yer kısayolu yalnız fare için; klavye ve ekran okuyucu ayrıntıya kartın kendisinden gider. -->
-<svelte:window onpointerdown={outside} />
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<nav class="bar" class:openable aria-label="Ada bölümleri" {onclick}>
-  <button class="ico vol" class:off={muted} title={muted ? 'Sesi aç' : 'Sesi kapat'} aria-label={muted ? 'Sesi aç' : 'Sesi kapat'} aria-pressed={muted === true} onclick={toggleMute}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"
-      ><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" />{#if muted}<path d="M16 9.5l5 5M21 9.5l-5 5" />{:else}<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a8 8 0 0 1 0 11" />{/if}</svg
-    >
-  </button>
-  <span class="sp"></span>
-  <span class="tabs">
-  {#each ctx.tabs as id (id)}
-    <button class="ico" class:on={tab === id} title={title(id)} aria-label={title(id)} aria-pressed={tab === id} onclick={() => tapTab(id)}>
-      {#if id === 'ai'}
-        <!-- AI logo-sekmesi: Zody'nin ekranı ve iki gözü (maskotla aynı dil). -->
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="4.2" /><path class="eye" d="M9.4 10.4v3.2M14.6 10.4v3.2" /></svg>
-      {:else if id === 'clock'}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
-      {:else if id === 'music'}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></svg>
-      {:else if id === 'today'}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>
-      {:else if id === 'agenda'}
-        <!-- Ajanda: çizgili sayfa (Bugün'ün takviminden ayrı dursun). -->
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3" /><path d="M8 11h8M8 15h5M9 3v4M15 3v4" /></svg>
-      {:else if id === 'mail'}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="3" /><path d="M4.5 7.5l7.5 5.5 7.5-5.5" /></svg>
-      {:else if id === 'modes'}
-        <!-- Modlar: yarım ay ve ışın (bir durumdan ötekine geçiş). -->
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5A6.5 6.5 0 0 1 12 3.5z" /><path d="M17 3.5v3M15.5 5h3" /></svg>
-      {:else if id === 'zody'}
-        <!-- Konuşma balonunda Zody'nin iki gözü: sohbet sekmesi (AI'nın halkalı gezegeninden ayrı dursun). -->
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6c4.9 0 8.6 3.3 8.6 7.5s-3.7 7.5-8.6 7.5c-1 0-2-.1-2.9-.4L5 20.2l1-3.6c-1.6-1.4-2.6-3.3-2.6-5.5 0-4.2 3.7-7.5 8.6-7.5z" /><path class="eye" d="M9.4 10.2v1.6M14.6 10.2v1.6" /></svg>
-      {:else if id === 'shelf'}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.5 6 6h12l2 7.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z" /><path d="M4 13.5h4.5l1 2h5l1-2H20" /></svg>
-      {:else}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
-      {/if}
-      {#if dot[id]}<span class="dot" style:background={dot[id]} style:--glow={dot[id]}></span>{/if}
-    </button>
-  {/each}
-  </span>
-  <span class="sp"></span>
-  {#if detail}<span class="hint">Esc: kapat</span>{/if}
-  <!-- "Sonra ⌄" ile katlanan kartlar: istek beklemeye devam eder, buradan geri açılır. -->
-  {#if ctx.folded.length}
-    <button class="fold" onclick={() => (unfoldApprovals(), ontab('ai'))} title="Katlanan onay kartını geri aç">{ctx.folded.length} onay bekliyor · göster</button>
-  {/if}
-  <!-- Uygulama kısayolları (Faz 2b): kullanıcının eklediği en çok MAX_APPS uygulama ya da site. -->
-  <span class="apps">
-    {#if appError}<span class="app-error" role="status">{appError}</span>{/if}
-    {#if menuApp}
-      <span class="pick" role="menu" aria-label={`${menuApp.name} kısayolu`}>
-        <b>{menuApp.name}</b>
-        <button class="chip danger" role="menuitem" onclick={() => menuApp && remove(menuApp)}>Kaldır</button>
-        <button class="chip" role="menuitem" onclick={editInSettings}>Ayarlarda düzenle</button>
-      </span>
-    {:else if undo}
-      <span class="pick" role="status">
-        <b>{undo.app.name}</b> kaldırıldı
-        <button class="chip" onclick={undoRemove}>Geri al</button>
-      </span>
-    {:else}
-    {#each apps as app (app.id)}
-      {@const icon = appIcon(app)}
-      <button class="app" class:web={isWebApp(app)} style:--hue={appHue(app)} title={app.name} aria-label={`${app.name} aç`} onclick={() => open(app)} oncontextmenu={event => openMenu(event, app)}>
-        {#if icon}
-          <img src={icon} alt="" draggable="false" />
-        {:else if isWebApp(app)}
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.4 2.4 2.4 13.6 0 16M12 4c-2.4 2.4-2.4 13.6 0 16" /></svg>
-        {:else}
-          <b>{appLetter(app)}</b>
+<svelte:window {onkeydown} />
+
+<nav class="bar" class:detail={!mini} aria-label="Ada bölümleri" bind:this={nav}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="top" onwheel={oncycle ? onwheel : undefined}>
+    {#if ind}
+      <span class="ind" class:glide style:transform="translateX({ind.x}px) scaleX({ind.w / IND_BASE})" aria-hidden="true"></span>
+    {/if}
+    {#each groups as g (g.id)}
+      <button class="grp" class:on={here.group === g.id} aria-pressed={here.group === g.id} title={g.title} onclick={() => go(g.id)} bind:this={btns[g.id]}>
+        {#if g.id === 'zody'}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="4.2" /><path class="eye" d="M9.4 10.4v3.2M14.6 10.4v3.2" /></svg>
         {/if}
+        {g.title}
+        {#if g.id === 'inbox' && unread}<span class="cnt" aria-label="{unread} okunmamış">{unread}</span>{:else if g.id === 'todo' && todoLeft}<span class="cnt soft" aria-label="{todoLeft} açık iş">{todoLeft}</span>{:else if groupBusy(g.id)}<span class="dot" aria-label="yeni"></span>{/if}
       </button>
     {/each}
-    {#if apps.length < MAX_APPS}
-      <button class="slot" title="Uygulama kısayolu ekle (Ayarlar › Görünüm'den site de eklenir)" aria-label="Uygulama kısayolu ekle" onclick={add}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v10M7 12h10" /></svg>
-      </button>
+    <span class="sp"></span>
+    <!-- "Sonra ⌄" ile katlanan kartlar: istek beklemeye devam eder, buradan geri açılır. -->
+    {#if ctx.folded.length}
+      <button class="fold" onclick={() => (unfoldApprovals(), onsub('ai'))} title="Katlanan onay kartını geri aç">{ctx.folded.length} onay bekliyor</button>
     {/if}
+    {#if apps.length > 0}
+      <BarApps {apps} {onlaunch} {onmanage} />
+      <span class="sep" aria-hidden="true"></span>
     {/if}
-  </span>
-  {#if onwrite}
-    <button class="ico pen" title={data.settings.shortcuts.write ? `Yaz (${data.settings.shortcuts.write})` : 'Yaz'} aria-label="Yaz" onclick={onwrite}
-      ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></svg></button
-    >
+    <button class="ico" title="Ayarlar" aria-label="Ayarlar" onclick={openSettings}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"
+        ><circle cx="12" cy="12" r="3" /><path
+          d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+        /></svg
+      >
+    </button>
+  </div>
+  {#if subrow}
+    <div class="subrow">
+      {#each subs as s (s)}
+        <button class="sub" class:on={here.sub === s} aria-pressed={here.sub === s} onclick={() => here.sub !== s && onsub(s)}>{subTitle(s)}</button>
+      {/each}
+    </div>
   {/if}
-  <button class="ico" title="Ayarlar" aria-label="Ayarlar" onclick={openSettings}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"
-      ><circle cx="12" cy="12" r="3" /><path
-        d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
-      /></svg
-    >
-  </button>
 </nav>
 
 <style>
-  .bar {
+  .top {
+    position: relative;
     height: 36px;
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 0 12px;
+    padding: 0 12px 0 14px;
+    white-space: nowrap;
   }
-  /* Sekmeler cam hapta; seçili sekme hapın içinde ikinci, daha parlak hap. */
-  .tabs {
-    display: flex;
-    align-items: center;
-    gap: 1px;
-    padding: 2px;
-    border-radius: 12px;
-    background: var(--glass);
-    box-shadow:
-      inset 0 0 0 1px var(--line),
-      inset 0 1px 0 rgb(255 255 255 / 0.06);
-  }
-  .tabs .ico {
-    width: calc(var(--ico-w) - 4px);
-    height: calc(var(--ico-h) - 4px);
-  }
-  .openable {
-    cursor: pointer;
-  }
-  .ico {
+  .grp,
+  .sub {
     position: relative;
-    width: var(--ico-w);
-    height: var(--ico-h);
-    border-radius: 9px;
-    display: grid;
-    place-items: center;
+    height: 26px;
+    border-radius: 8px;
     color: var(--text-3);
-  }
-  .ico:hover {
-    color: var(--text-2);
-    background: rgb(255 255 255 / 0.04);
-  }
-  .ico.on {
-    color: var(--ico-on-fg);
-    background: var(--ico-on-bg);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.12),
-      0 0 12px color-mix(in srgb, var(--accent) 22%, transparent);
-  }
-  .vol.off {
-    color: var(--red);
-  }
-  .apps {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 4px;
-    margin-right: 4px;
   }
-  .slot {
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    display: grid;
-    place-items: center;
-    color: var(--text-3);
-    border: 1px dashed var(--line-strong);
+  .grp {
+    padding: 0 8px;
+    gap: 6px;
+    font-size: var(--fs-13);
+    font-weight: 600;
   }
-  .slot:hover {
+  .grp:hover,
+  .sub:hover {
     color: var(--text-2);
-    border-color: var(--text-3);
   }
-  /* Kısayol: yuvarlak kare içinde uygulamanın kendi simgesi; simge yoksa addan renk alan harf/küre. */
-  .app {
-    width: 26px;
+  .grp.on {
+    color: var(--text);
+  }
+  /* Z5 kayan gösterge: tek hap, seçili grubun altında; yalnız transform canlanır (Hareket ayarı .reduce-motion
+     ile süreyi sıfırlar). Genişlik IND_BASE (72 px) tabanından scaleX ile. */
+  .ind {
+    position: absolute;
+    left: 0;
+    top: 5px;
+    width: 72px;
     height: 26px;
     border-radius: 8px;
-    display: grid;
-    place-items: center;
-    overflow: hidden;
-    color: #fff;
-    background: hsl(var(--hue) 55% 42%);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.18),
-      inset 0 0 0 1px rgb(255 255 255 / 0.08);
-    transition: transform var(--t-fast) var(--spring);
+    background: var(--wa-9);
+    transform-origin: 0 50%;
+    pointer-events: none;
   }
-  .app:has(img) {
-    background: var(--glass);
+  .ind.glide {
+    transition: transform 420ms var(--spring);
   }
-  .app:hover {
-    transform: translateY(-1px) scale(1.06);
+  .cnt.soft {
+    color: var(--text);
+    background: var(--wa-12);
   }
-  .app:active {
-    transform: scale(0.94);
-  }
-  .app img {
-    width: 20px;
-    height: 20px;
-  }
-  .app b {
-    font-size: var(--fs-12);
-    font-weight: 650;
-  }
-  .app svg {
-    width: 15px;
-    height: 15px;
+  .grp svg {
+    width: 17px;
+    height: 17px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
-  }
-  .app-error {
-    max-width: 180px;
-    margin-right: 4px;
-    font-size: var(--fs-11);
-    color: var(--red);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .pick {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--fs-11);
-    color: var(--text-2);
-    white-space: nowrap;
-  }
-  .pick b {
-    max-width: 90px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--text-2);
-  }
-  .chip {
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: var(--fs-11);
-    color: var(--text-2);
-    background: var(--glass);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  .chip:hover {
-    color: var(--text);
-    background: rgb(255 255 255 / 0.08);
-  }
-  .chip.danger {
-    color: var(--red);
-  }
-  .slot svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
     stroke-linecap: round;
   }
+  .grp .eye {
+    stroke-width: 2.4;
+  }
+  /* Alt sayfa satırı: 28 px, renksiz yazılar; seçili beyaz ve altında ince çizgi. */
+  .subrow {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 22px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .sub {
+    height: 24px;
+    font-size: var(--fs-12);
+  }
+  .sub.on {
+    color: var(--text);
+  }
+  .sub.on::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--text);
+  }
+  .sep {
+    width: 1px;
+    height: 16px;
+    margin: 0 6px 0 8px;
+    background: var(--line-strong);
+    flex: none;
+  }
+  .cnt {
+    margin-left: 5px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 8px;
+    font: 600 10px/15px var(--num, inherit);
+    text-align: center;
+    color: var(--on-accent);
+    background: var(--st-done);
+    font-variant-numeric: tabular-nums;
+  }
+  .dot {
+    position: absolute;
+    top: 3px;
+    right: 1px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--text-2);
+  }
+  .sp {
+    flex: 1;
+  }
+  .ico {
+    width: 30px;
+    height: 28px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+    flex: none;
+  }
+  .ico:hover {
+    color: var(--text-2);
+  }
   .ico svg {
-    width: var(--ico-svg);
-    height: var(--ico-svg);
+    width: 17px;
+    height: 17px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .ico .eye {
-    stroke-width: 2.4;
-  }
-  .dot {
-    position: absolute;
-    top: 3px;
-    right: 5px;
-    width: var(--ico-dot);
-    height: var(--ico-dot);
-    border-radius: 50%;
-    box-shadow:
-      0 0 0 2px var(--island),
-      0 0 6px var(--glow);
-  }
-  .sp {
-    flex: 1;
-  }
-  .hint {
-    color: var(--text-3);
-    font-size: var(--fs-11);
-    margin-right: 6px;
-  }
   .fold {
-    position: relative;
-    margin-right: 6px;
-    padding: 3px 10px 3px 20px;
+    margin-right: 8px;
+    padding: 3px 10px;
     border-radius: 999px;
     font-size: var(--fs-11);
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 14%, transparent);
-  }
-  .fold::before {
-    content: '';
-    position: absolute;
-    left: 9px;
-    top: 50%;
-    width: 6px;
-    height: 6px;
-    margin-top: -3px;
-    border-radius: 50%;
-    background: var(--amber);
-    box-shadow: 0 0 6px var(--amber);
-  }
-  .fold:hover {
-    background: color-mix(in srgb, var(--amber) 24%, transparent);
-  }
-  .pen {
-    color: var(--accent-soft);
+    color: var(--text);
+    background: var(--wa-8);
+    flex: none;
   }
 </style>

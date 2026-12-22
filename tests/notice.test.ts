@@ -6,7 +6,7 @@ const request = (id: string, over: Partial<ApprovalRequest> = {}): ApprovalReque
   id,
   sessionId: 's',
   tool: 'claude',
-  project: 'Psrc',
+  project: 'Demo',
   kind: 'permission',
   action: 'Komut çalıştırmak istiyor',
   detail: 'pnpm test',
@@ -30,14 +30,14 @@ describe('çentik bildirimi', () => {
 
   it('onay isteği: Zody dikkat hâlinde, AI bölümünü açar', () => {
     const n = noticeFor({ approvals: [request('a')] });
-    expect(n).toMatchObject({ key: 'a', mood: 'attention', title: 'Onay bekleniyor', detail: 'Claude · Psrc', tab: 'ai', more: 0 });
+    expect(n).toMatchObject({ key: 'a', mood: 'attention', title: 'Onay bekleniyor', detail: 'Claude · Demo', tab: 'ai', more: 0 });
   });
 
   it('soru ve araçta beklenen istek ayrı yazılır', () => {
     expect(noticeFor({ approvals: [request('q', { kind: 'question' })] })?.title).toBe('Soru soruyor');
     expect(noticeFor({ approvals: [request('c', { tool: 'codex', actionable: false })] })).toMatchObject({
       title: 'Araçta onay bekliyor',
-      detail: 'Codex · Psrc',
+      detail: 'Codex · Demo',
     });
   });
 
@@ -47,15 +47,15 @@ describe('çentik bildirimi', () => {
   });
 
   it('kısa olay: bitti yeşil, hata kırmızı Zody; bekleyen istek önce gelir', () => {
-    const done: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'codex', project: 'Psrc', turnMs: 252_000, files: 3 };
-    expect(noticeFor({ approvals: [], flash: done })).toMatchObject({ mood: 'done', title: 'Bitti', detail: 'Codex · Psrc', tab: 'ai' });
+    const done: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'codex', project: 'Demo', turnMs: 252_000, files: 3 };
+    expect(noticeFor({ approvals: [], flash: done })).toMatchObject({ mood: 'done', title: 'Bitti', detail: 'Codex · Demo', tab: 'ai' });
     expect(noticeFor({ approvals: [], flash: { ...done, kind: 'error' } })).toMatchObject({ mood: 'error', title: 'Hata verdi' });
     expect(noticeFor({ approvals: [request('a')], flash: done })?.key).toBe('a');
   });
 
   it('Bitti düşük öncelikli notları iter: hatırlatma, odak aşaması, kısa not (Faz 7.2)', () => {
     const done: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Naber', turnMs: null, files: 0 };
-    const reminder = { key: 'r', tool: 'claude' as const, project: 'Psrc', minutes: 12 };
+    const reminder = { key: 'r', session: 's1', tool: 'claude' as const, project: 'Demo', minutes: 12 };
     const toast = { key: 't', mood: 'idle' as const, title: 'Sesler kapalı', detail: '', tab: 'pc' as const };
     expect(noticeFor({ approvals: [], flash: done, reminder })?.key).toBe('k');
     expect(noticeFor({ approvals: [], flash: done, toast })?.key).toBe('k');
@@ -64,7 +64,7 @@ describe('çentik bildirimi', () => {
 
   it('dolan zamanlayıcı Bugün bölümünü açar; istekten sonra, kısa olaydan önce gelir', () => {
     const timerDone = { key: 9, minutes: 25 };
-    const flash: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Psrc', turnMs: null, files: 0 };
+    const flash: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Demo', turnMs: null, files: 0 };
     expect(noticeFor({ approvals: [], flash, timerDone })).toMatchObject({ key: 'timer:9', mood: 'done', title: 'Zodymetre bitti · 25 dk', detail: 'Süre doldu', tab: 'today', finish: { kind: 'meter', minutes: 25 } });
     const meter = { id: 3, name: 'Okuma', color: '#2ec4b6', minutes: 25, rounds: 3, totalMs: 75 * 60_000 };
     expect(noticeFor({ approvals: [], timerDone: { key: 9, minutes: 25, meter } })).toMatchObject({
@@ -97,7 +97,7 @@ describe('çentik bildirimi', () => {
 });
 
 const session = (id: string, status: AgentStatus, over: Partial<AgentSession> = {}): AgentSession => ({
-  id, tool: 'claude', project: 'Psrc', status, step: '', startedAt: 0, lastSeen: 0, demo: false, steps: [], app: null,
+  id, tool: 'claude', project: 'Demo', status, step: '', startedAt: 0, lastSeen: 0, demo: false, steps: [], app: null,
   statusSince: 0, turnStartedAt: null, turnEndedAt: null, turnFiles: 0,
   changed: [], todos: [], lastReply: null, mode: null, folder: null, subagents: 0, notes: [], canNote: false, canTask: false,
   ...over,
@@ -107,7 +107,7 @@ describe('ajan olayları', () => {
   it("yalnız bitti/hata'ya yeni geçiş olay üretir", () => {
     const before = new Map<string, AgentStatus>([['a', 'running'], ['b', 'running'], ['c', 'done']]);
     const events = agentEvents(before, [session('a', 'done'), session('b', 'waiting_input'), session('c', 'done')], 7);
-    expect(events).toEqual([{ key: 'a:done:7', session: 'a', kind: 'done', tool: 'claude', project: 'Psrc', turnMs: null, files: 0 }]);
+    expect(events).toEqual([{ key: 'a:done:7', session: 'a', kind: 'done', tool: 'claude', project: 'Demo', turnMs: null, files: 0 }]);
     expect(agentEvents(new Map([['a', 'running']]), [session('a', 'error')], 1)[0]?.kind).toBe('error');
     // Kullanıcının durdurduğu tur (mini AI › Durdur) bitti bildirimi çıkarmaz (Faz 9).
     expect(agentEvents(new Map([['a', 'running']]), [session('a', 'done', { step: 'Durduruldu' })], 1)).toEqual([]);
@@ -122,18 +122,18 @@ const MIN = 60_000;
 
 describe('akıllı uyarılar', () => {
   it('bitti özeti: tur süresi başlıkta, dosya sayısı ayrıntıda; kapalıyken eski yazı', () => {
-    const done: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Psrc', turnMs: 252_000, files: 3 };
-    expect(noticeFor({ approvals: [], flash: done, doneSummary: true })).toMatchObject({ title: 'Bitti · 4 dk 12 sn', detail: 'Claude · Psrc · 3 dosya' });
-    expect(noticeFor({ approvals: [], flash: done })).toMatchObject({ title: 'Bitti', detail: 'Claude · Psrc' });
+    const done: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Demo', turnMs: 252_000, files: 3 };
+    expect(noticeFor({ approvals: [], flash: done, doneSummary: true })).toMatchObject({ title: 'Bitti · 4 dk 12 sn', detail: 'Claude · Demo · 3 dosya' });
+    expect(noticeFor({ approvals: [], flash: done })).toMatchObject({ title: 'Bitti', detail: 'Claude · Demo' });
     // Süre bilinmiyor, dosya değişmedi: yalnız bilinen yazılır.
     expect(noticeFor({ approvals: [], flash: { ...done, kind: 'error', turnMs: null, files: 0 }, doneSummary: true })).toMatchObject({
       title: 'Hata verdi',
-      detail: 'Claude · Psrc',
+      detail: 'Claude · Demo',
     });
   });
 
   it('dosya sayısı yazan Bitti bildirimi o oturumun Değişenler sekmesini açar', () => {
-    const done: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Psrc', turnMs: 1_000, files: 4 };
+    const done: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Demo', turnMs: 1_000, files: 4 };
     expect(noticeFor({ approvals: [], flash: done, doneSummary: true })?.open).toEqual({ session: 's1', section: 'changed' });
     // Dosya sayısı yazmıyorsa (özet kapalı ya da dosya yok) yalnız oturum seçilir.
     expect(noticeFor({ approvals: [], flash: done })?.open).toEqual({ session: 's1', section: null });
@@ -161,7 +161,7 @@ describe('akıllı uyarılar', () => {
     const waiting = { ...session('w', 'waiting_input'), statusSince: 0 };
     expect(dueReminder([waiting], 9 * MIN, 10, new Set())).toBeNull();
     const due = dueReminder([waiting], 12 * MIN, 10, new Set());
-    expect(due).toMatchObject({ key: 'w:0', minutes: 12, project: 'Psrc' });
+    expect(due).toMatchObject({ key: 'w:0', minutes: 12, project: 'Demo' });
     expect(dueReminder([waiting], 13 * MIN, 10, new Set(['w:0']))).toBeNull();
     // Yeni bekleme (durum yeniden başladı) yeni hatırlatmadır.
     expect(dueReminder([{ ...waiting, statusSince: 20 * MIN }], 31 * MIN, 10, new Set(['w:0']))?.key).toBe(`w:${20 * MIN}`);

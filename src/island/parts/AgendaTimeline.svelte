@@ -74,7 +74,7 @@
     {#if allDay.length}
       <span class="allday">
         Gün boyu:
-        {#each allDay as e (e.id)}<button class="chip" style:--k={e.color || 'var(--coral)'} onclick={() => onedit(e)}>{e.title}</button>{/each}
+        {#each allDay as e (e.id)}<button class="chip" style:--k={e.color || 'var(--text-3)'} onclick={() => onedit(e)}>{e.title}</button>{/each}
       </span>
     {/if}
     <span class="grow"></span>
@@ -105,7 +105,7 @@
           class:now={on}
           class:low={b.lane === 1}
           class:moving
-          style:--k={b.event.color || 'var(--accent)'}
+          style:--k={b.event.color || 'var(--text-3)'}
           style:left="{left + 1}px"
           style:width="{w}px"
           style:transform={moving && drag ? `translateX(${drag.dx}px)` : undefined}
@@ -166,7 +166,8 @@
   .chip {
     padding: 1px 8px;
     border-radius: 99px;
-    background: color-mix(in srgb, var(--k) 20%, transparent);
+    background: var(--wa-7);
+    box-shadow: inset 2px 0 0 var(--k);
     color: var(--text);
     font-size: var(--fs-11);
   }
@@ -201,13 +202,13 @@
     overflow: hidden;
     /* Saat çizgileri: her saatte ince dikey çizgi (durağan arka plan). */
     background:
-      repeating-linear-gradient(90deg, transparent 0 calc(var(--ph) - 1px), rgb(255 255 255 / 0.05) calc(var(--ph) - 1px) var(--ph)),
-      rgb(255 255 255 / 0.02);
+      repeating-linear-gradient(90deg, transparent 0 calc(var(--ph) - 1px), var(--wa-5) calc(var(--ph) - 1px) var(--ph)),
+      var(--wa-2);
   }
   .past {
     position: absolute;
     inset: 0 auto 0 0;
-    background: rgb(0 0 0 / 0.35);
+    background: var(--ka-35);
     pointer-events: none;
   }
   .blk {
@@ -222,8 +223,8 @@
     align-items: flex-start;
     justify-content: center;
     text-align: left;
-    background: color-mix(in srgb, var(--k) 22%, rgb(0 0 0 / 0.4));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 45%, transparent);
+    background: var(--wa-5);
+    box-shadow: inset 3px 0 0 var(--k);
     touch-action: none;
     user-select: none;
   }
@@ -231,25 +232,26 @@
     top: calc(50% + 3px);
   }
   .blk:hover {
-    background: color-mix(in srgb, var(--k) 32%, rgb(0 0 0 / 0.4));
+    background: var(--wa-9);
   }
-  /* Şu anki blok: kendi renginde parlar ve geçen kısmı dolu. */
+  /* Şu anki blok: ince beyaz çerçeve ve geçen kısmı dolu (parlama yok). */
   .blk.now {
     box-shadow:
-      inset 0 0 0 1.5px var(--k),
-      0 0 16px color-mix(in srgb, var(--k) 45%, transparent);
+      inset 3px 0 0 var(--k),
+      inset 0 0 0 1px var(--wa-35);
   }
   .blk.moving {
     z-index: 2;
     cursor: grabbing;
     box-shadow:
-      inset 0 0 0 1.5px var(--k),
-      0 6px 18px rgb(0 0 0 / 0.5);
+      inset 3px 0 0 var(--k),
+      inset 0 0 0 1px var(--line-strong),
+      0 6px 18px var(--ka-50);
   }
   .fill {
     position: absolute;
     inset: 0 auto 0 0;
-    background: color-mix(in srgb, var(--k) 38%, transparent);
+    background: var(--wa-7);
     pointer-events: none;
   }
   .blk b,
@@ -289,7 +291,6 @@
     bottom: 0;
     width: 2px;
     background: #fff;
-    box-shadow: 0 0 8px rgb(255 255 255 / 0.6);
     pointer-events: none;
     z-index: 1;
   }

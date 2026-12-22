@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-limit-dismiss"
+description = "Enables the agents_limit_dismiss command without any pre-configured scope."
+commands.allow = ["agents_limit_dismiss"]
+
+[[permission]]
+identifier = "deny-agents-limit-dismiss"
+description = "Denies the agents_limit_dismiss command without any pre-configured scope."
+commands.deny = ["agents_limit_dismiss"]

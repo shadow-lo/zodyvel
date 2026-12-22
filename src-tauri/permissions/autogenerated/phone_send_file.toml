@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-send-file"
+description = "Enables the phone_send_file command without any pre-configured scope."
+commands.allow = ["phone_send_file"]
+
+[[permission]]
+identifier = "deny-phone-send-file"
+description = "Denies the phone_send_file command without any pre-configured scope."
+commands.deny = ["phone_send_file"]

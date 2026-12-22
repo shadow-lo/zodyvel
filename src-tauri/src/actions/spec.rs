@@ -124,6 +124,10 @@ const ITEM: Arg = arg("itemId", "Öğe", Kind::Text { max: 400 });
 
 use Risk::{Confirm, Read, Safe};
 
+/// Yalnız onay kapısından çalışan, Tauri komutu olarak kayıtlı olmayan eylemler (derin analiz 3-#1).
+#[cfg_attr(not(test), allow(dead_code))]
+pub const GATED_ONLY: &[&str] = &["web_open", "web_search", "claude_chat", "app_open", "app_close", "files_copy", "files_move", "window_type", "mail_draft"];
+
 /// Tek kayıt: `main.rs`'teki her komut burada en az bir kez geçer (test bunu denetler).
 pub const ACTIONS: &[Action] = &[
     // Müzik
@@ -145,7 +149,7 @@ pub const ACTIONS: &[Action] = &[
     act("today.read", "today_snapshot", "Takvim, yapılacaklar, Zodymetreler ve modları oku", Read, &[]),
     act("today.event_add", "today_apply", "Takvime etkinlik ekle", Confirm, &[arg("title", "Başlık", TODAY_TEXT), arg("date", "Tarih", Kind::Date), opt("time", "Saat", Kind::Time)]),
     act("today.event_remove", "today_apply", "Takvimden etkinlik sil", Confirm, &[arg("id", "Etkinlik", ID)]),
-    act("today.todo_add", "today_apply", "Yapılacak ekle", Safe, &[arg("text", "Metin", TODAY_TEXT)]),
+    act("today.todo_add", "today_apply", "Yapılacak ekle (isteğe bağlı proje etiketi: git deposu adı)", Safe, &[arg("text", "Metin", TODAY_TEXT), opt("tag", "Proje", Kind::Text { max: 40 })]),
     act("today.todo_toggle", "today_apply", "Yapılacağı işaretle", Safe, &[arg("id", "Yapılacak", ID)]),
     act("today.todo_remove", "today_apply", "Yapılacağı sil", Confirm, &[arg("id", "Yapılacak", ID)]),
     act("today.timer_set", "today_apply", "Zodymetre süresini kur (ilk Zodymetre)", Safe, &[arg("minutes", "Dakika", Kind::Int { min: 1, max: 180 })]),
@@ -165,6 +169,8 @@ pub const ACTIONS: &[Action] = &[
     act("agents.note", "agents_note", "Ajana not bırak", Confirm, &[SESSION, arg("text", "Not", NOTE_TEXT), arg("now", "Hemen", Kind::Bool)]),
     act("agents.note_remove", "agents_note_remove", "Sıradaki notu geri al", Safe, &[SESSION, arg("id", "Not", ID)]),
     act("agents.task", "agents_task", "Boştaki ajana görev ver", Confirm, &[SESSION, arg("text", "Görev", NOTE_TEXT)]),
+    act("agents.limit_resume", "agents_limit_resume", "Limiti yenilenen oturumu sürdür", Confirm, &[SESSION]),
+    act("agents.limit_dismiss", "agents_limit_dismiss", "Limit bekleyişini bırak", Safe, &[SESSION]),
     // Kaynaklar (Mail, GitHub). Satır eylemleri aynı komuta gider; `plan` eylem adını ekler.
     act("sources.read", "sources_snapshot", "Mail ve GitHub kaynaklarını oku", Read, &[]),
     act("sources.open", "source_action", "Kaynaktaki öğeyi tarayıcıda aç", Safe, &[SOURCE, ITEM]),
@@ -179,7 +185,7 @@ pub const ACTIONS: &[Action] = &[
     act("settings.data_folder", "open_data_folder", "Veri klasörünü aç", Safe, &[]),
     act("startup.read", "autostart_get", "Windows ile başlama durumunu oku", Read, &[]),
     act("startup.set", "autostart_set", "Windows ile başlamayı aç/kapat", Confirm, &[arg("enabled", "Açık", Kind::Bool)]),
-    // Faz 13b. Düşük: tarayıcı ve Claude sohbeti (geri alınabilir, yalnız bir sayfa açar). Orta: kapsamlı işler, her biri kartlı.
+    // Faz 13b. Düşük: tarayıcı ve AI aracı sohbeti (geri alınabilir, yalnız bir sayfa açar). Orta: kapsamlı işler, her biri kartlı.
     act("web.open", "web_open", "Tarayıcıda bağlantı aç", Safe, &[arg("url", "Adres", Kind::Text { max: 2000 })]),
     act("web.search", "web_search", "Tarayıcıda ara (ör. YouTube'da video)", Safe, &[arg("query", "Aranan", Kind::Text { max: 300 }), opt("engine", "Nerede", Kind::Choice { options: &["youtube", "google"] })]),
     act("claude.chat", "claude_chat", "Yeni Claude sohbeti aç (metin hazır yazılır, göndermeyi sen yaparsın)", Safe, &[arg("text", "Sohbet metni", Kind::Text { max: 1500 })]),
@@ -190,13 +196,28 @@ pub const ACTIONS: &[Action] = &[
     act("window.type", "window_type", "Etkin pencereye metin yaz", Confirm, &[arg("text", "Metin", Kind::Text { max: 300 })]),
     act("mail.draft", "mail_draft", "Mail taslağı hazırla (gönderilmez)", Confirm, &[opt("to", "Kime", Kind::Text { max: 200 }), arg("subject", "Konu", Kind::Text { max: 200 }), arg("body", "Metin", Kind::Text { max: 800 })]),
     // Yalnız arayüz
+    internal("music_focus", "Çalan medyanın uygulamasına geç"),
     internal("brain_pick_folder", "Zody için izinli klasör seç"),
     internal("brain_status", "Zody asistanı durumu"),
     internal("brain_check_login", "Zody asistanı giriş denemesi"),
     internal("brain_ask", "Zody asistanına sor"),
     internal("brain_stop", "Zody asistanını durdur"),
+    internal("music_lyrics", "Çalan şarkının senkron sözlerini getir (LRCLIB)"),
+    internal("recall_list", "Dünden kalan oturumları listele"),
+    internal("recall_put", "Dünden kalan oturum kaydı yaz"),
     internal("access_get", "Erişim seviyesi durumu"),
     internal("access_set", "Erişim seviyesini değiştir (yalnız kullanıcı)"),
+    internal("remote_info", "Uzaktan Kontrol kullanılabilir mi"),
+    internal("remote_state", "Uzaktan Kontrol görev durumu"),
+    internal("remote_set_experimental", "Uzaktan Kontrol Deneysel anahtarı (yalnız kullanıcı)"),
+    internal("remote_candidates", "Uzaktan Kontrol izinli uygulama adayları"),
+    internal("remote_start", "Uzaktan Kontrol görevini başlat (yalnız onay kartı)"),
+    internal("remote_resume", "Uzaktan Kontrol: duraklamadan devam"),
+    internal("remote_allow_app", "Uzaktan Kontrol: liste dışı uygulamaya izin"),
+    internal("remote_confirm_card", "Uzaktan Kontrol: hassas ekranı onayla"),
+    internal("remote_remove_app", "Uzaktan Kontrol: izinli uygulamayı çıkar"),
+    internal("remote_stop", "Uzaktan Kontrol görevini durdur"),
+    internal("remote_startup_note", "Uzaktan Kontrol açılış notu"),
     internal("audit_recent", "Son eylemler (denetim kaydı)"),
     internal("audit_clear", "Denetim kaydını temizle"),
     internal("island_update", "Ada boyu ve konumu"),
@@ -204,6 +225,94 @@ pub const ACTIONS: &[Action] = &[
     internal("island_prewarm", "Ada ısıtma"),
     internal("island_pointer_inside", "İmleç adada mı"),
     internal("island_screens", "Ekran listesi"),
+    // Dock (dock/): yalnız dock, paneli, önizlemesi ve Ayarlar çağırır.
+    internal("dock_get", "Dock durumu"),
+    internal("dock_set", "Dock ayarı"),
+    internal("dock_start_menu", "Dock: Başlat menüsünü aç"),
+    internal("dock_pong", "Dock: canlılık yoklamasının yanıtı"),
+    internal("dock_power", "Dock: güç panelindeki seçim (kilitle, uyku, yeniden başlat, kapat)"),
+    internal("dock_zody_set", "Ada: dock'un Zody modülüne durum özeti"),
+    internal("dock_zody_get", "Dock: Zody modülünün son durumu"),
+    internal("dock_zody_open", "Dock: Zody modülünden adayı aç"),
+    internal("dock_search", "Dock: aramayı aç"),
+    internal("dock_tasks", "Dock: görev listesi"),
+    internal("dock_click", "Dock: simgeye tıkla"),
+    internal("dock_new", "Dock: uygulamanın yeni penceresi"),
+    internal("dock_close", "Dock: pencereyi kapat"),
+    internal("dock_pin", "Dock: uygulamayı sabitle"),
+    internal("dock_unpin", "Dock: sabiti kaldır"),
+    internal("dock_move", "Dock: simge sırala"),
+    internal("dock_icon", "Dock: simge getir"),
+    internal("dock_layout", "Dock: yerleşim"),
+    internal("dock_menu", "Dock: sağ tık menüsü"),
+    internal("dock_menu_get", "Dock: sağ tık menüsünün içeriği"),
+    internal("dock_menu_pick", "Dock: sağ tık menüsünden seçim"),
+    internal("dock_menu_close", "Dock: menüdeki pencereyi kapat"),
+    internal("dock_flyout", "Dock: panel aç"),
+    internal("dock_flyout_kind", "Dock: açık panel türü"),
+    internal("dock_flyout_hide", "Dock: paneli kapat"),
+    internal("dock_backdrop", "Dock: buzlu cam zemin"),
+    internal("dock_region", "Dock: pencereyi kapsüle kırp"),
+    internal("dock_windows_calendar", "Dock: Windows takvimini aç"),
+    internal("dock_preview_show", "Dock: pencere önizlemesini aç"),
+    internal("dock_preview_hover", "Dock: fare önizlemeye girdi/çıktı"),
+    internal("dock_preview_slots", "Dock: önizleme görüntü yuvaları"),
+    internal("dock_preview_focus", "Dock: önizlemedeki pencereyi öne getir"),
+    internal("dock_preview_close", "Dock: önizlemedeki pencereyi kapat"),
+    internal("dock_preview_hide", "Dock: önizlemeyi kapat"),
+    internal("dock_preview_state", "Dock: önizleme içeriği"),
+    internal("dock_flyout_fit", "Dock: paneli içeriğine göre boyla"),
+    internal("weather_get", "Dock: hava kartı (Open-Meteo, 30 dk önbellek)"),
+    internal("notifs_status", "Dock: bildirim izni durumu"),
+    internal("notifs_request_access", "Dock: bildirim izni iste"),
+    internal("notifs_list", "Dock: bildirimleri listele"),
+    internal("notifs_remove", "Dock: bildirimi kapat"),
+    internal("notifs_clear", "Dock: bütün bildirimleri temizle"),
+    internal("notifs_open", "Dock: bildirimin uygulamasını aç"),
+    internal("notifs_icon", "Dock: bildirim uygulamasının simgesi"),
+    internal("win_notes_apps", "Ayarlar: bildirim gönderen uygulamalar (Ada'da göstermek için seçim listesi)"),
+    internal("mixer_list", "Dock: uygulama seslerini listele"),
+    internal("mixer_level", "Dock: uygulamanın ses düzeyi"),
+    internal("mixer_mute", "Dock: uygulamayı sessize al"),
+    internal("mixer_icon", "Dock: uygulamanın simgesi"),
+    internal("apps_import_windows", "Dock: Windows görev çubuğu sabitlerini içe aktar"),
+    internal("dock_reveal", "Dock: kenara çekilmiş dock'u çıkar"),
+    internal("dock_shape", "Dock: pencere biçimi"),
+    internal("dock_tray_list", "Dock: tepsi simgeleri"),
+    internal("dock_tray_click", "Dock: tepsi simgesine tıkla"),
+    internal("dock_badges", "Dock: bildirim rozetleri"),
+    internal("island_glass", "Ada: buzlu cam açık mı"),
+    internal("island_shot", "Ada: cam için arkadaki ekranın küçük örneği"),
+    internal("ask_hide", "Sor çubuğunu gizle"),
+    internal("ask_size", "Sor çubuğu boyu"),
+    internal("ask_send", "Sor çubuğundan soru gönder"),
+    internal("ask_decide", "Sor çubuğu onay kararı"),
+    internal("ask_island", "Sor çubuğundan adaya geç"),
+    internal("water_get", "Su kaydı durumu"),
+    internal("water_days", "Son günlerin su kaydı"),
+    internal("water_log", "Su kaydı ekle"),
+    internal("widgets_region", "Masaüstü widget tıklama bölgesi"),
+    internal("widgets_edit", "Widget ve Dock düzenleme kipini aç/kapat"),
+    internal("widgets_editing", "Widget: düzenleme kipi açık mı"),
+    internal("dock_editing", "Dock: karo düzenleme kipi açık mı"),
+    internal("dock_tiles", "Dock: karoların sırası ve ayarları"),
+    internal("dock_ai_focus", "Dock: ilgi isteyen AI oturumunun penceresini öne getir"),
+    internal("widgets_agents", "Widget: AI durumu özeti"),
+    internal("widgets_drawer_hidden", "Widget çekmecesi kapandı"),
+    internal("widgets_drawer_view", "Widget çekmecesi: hangi kenarda ve hangi widget'la açık"),
+    internal("widgets_screens", "Widget: ekranların yeri ve ölçeği"),
+    internal("widgets_map", "Ayarlar: ekran modeli için ekranlar ve çentiğin durabileceği alan"),
+    internal("widgets_notch_live", "Ayarlar: modelde sürüklenen çentiğin geçici yeri (kaydetmez)"),
+    internal("widgets_drag", "Widget: sürükleme sırasında bütün yüzeyi aç"),
+    internal("widgets_layout", "Widget: yer, boyut ve liste kaydı"),
+    internal("widgets_note", "Widget: not metnini kaydet"),
+    internal("widgets_typing", "Widget: yazı kutusu için geçici odak"),
+    internal("widgets_open", "Widget: adada ilgili sekmeyi aç"),
+    internal("widgets_nobet", "Widget: GitHub nöbetinin bildikleri (ağ isteği yok)"),
+    internal("widgets_weather", "Widget: hava durumu (yalnız modül açık + şehir seçiliyse Open-Meteo)"),
+    internal("weather_set_city", "Hava durumu şehrini kaydet (Open-Meteo geocoding)"),
+    internal("controls_screenshot", "Ekran görüntüsü al"),
+    internal("controls_screenshot_open", "Ekran görüntüsünü aç"),
     internal("update_settings", "Ayarları yaz"),
     internal("update_check", "Güncelleme denetle"),
     internal("update_state", "Güncelleme durumu"),
@@ -222,11 +331,22 @@ pub const ACTIONS: &[Action] = &[
     internal("modes_pick_app", "Mod için uygulama seç"),
     internal("apps_add", "Uygulama kısayolu ekle"),
     internal("apps_icon", "Kısayol simgesi"),
+    // F6 arama çubuğu: kullanıcının kendi seçimi, Zody çağırmaz (Özellikler kapalıyken komutlar reddeder).
+    internal("launcher_apps", "Arama çubuğu: Başlat menüsü uygulamaları"),
+    internal("launcher_open", "Arama çubuğu: uygulamayı aç"),
+    internal("launcher_icon", "Arama çubuğu: uygulama simgesi"),
+    internal("launcher_release", "Arama çubuğu: dizini bırak"),
+    internal("launcher_web", "Arama çubuğu: tarayıcıda ara"),
+    internal("launcher_url", "Arama çubuğu: adresi aç"),
     internal("power_present", "Pil var mı"),
     internal("report_info", "Hata raporu bilgisi"),
     internal("report_debug", "Hata ayıklama günlüğü"),
     internal("report_mark", "Ölçüm damgası"),
     internal("system_watch", "Sistem ölçümü sıklığı"),
+    internal("widgets_system", "Widget: sistem kartı görünürlüğü (ölçümü başlatır/durdurur)"),
+    internal("system_quiet", "Windows bildirim istemiyor mu (dürtmeler)"),
+    internal("input_away", "Kullanıcı masada değil mi (bildirim kartının süresi)"),
+    internal("input_back", "Kullanıcı masaya dönünce tamamlanır"),
     internal("usage_summary", "Kullanım özeti"),
     internal("usage_session", "Oturum kullanımı"),
     internal("shelf_drag_out", "Raftan sürükle"),
@@ -240,9 +360,13 @@ pub const ACTIONS: &[Action] = &[
     internal("phone_revoke", "Eşli telefonu kaldır"),
     internal("phone_revoke_all", "Tüm eşli telefonları kaldır"),
     internal("phone_retry", "Telefon köprüsünü yeniden dene"),
+    internal("phone_send_file", "Dosyayı telefona gönder"),
+    internal("phone_xfer_cancel", "Telefon dosya aktarımını iptal et"),
     internal("agents_answer", "Ajanın sorusunu yanıtla"),
     internal("agents_pass", "Kararı terminale bırak"),
     internal("agents_step", "Adım ayrıntısı"),
+    internal("agents_watch", "Açık oturumun ayrıntısı"),
+    internal("zody_state_now", "Zody durumu"),
     internal("agents_request_diff", "Değişiklik farkı"),
     internal("agents_demo", "Ajan örneği"),
     internal("agents_editor_present", "VS Code kurulu mu"),
@@ -251,13 +375,44 @@ pub const ACTIONS: &[Action] = &[
     internal("connections_apply", "Bağlantıyı kur"),
     internal("statusline_inspect", "Durum satırı köprüsünü denetle"),
     internal("statusline_prepare", "Durum satırı önizlemesi"),
-    internal("plan_limits", "Claude plan limitleri"),
+    internal("plan_accounts", "Claude limit kartları (iki hesap)"),
+    internal("plan_usage_open", "claude.ai kullanım sayfasını tarayıcıda aç"),
     internal("list_recent_projects", "Son proje klasörleri"),
     internal("list_closed_sessions", "Kapanmış oturumlar"),
     internal("pick_folder", "Klasör seç"),
     internal("start_task", "Yeni görev başlat"),
     internal("resume_session", "Kapanmış oturuma devam et"),
     internal("task_stop", "Zodyvel'in başlattığı görevi durdur"),
+    internal("jobs_start", "Zody'ye iş ver"),
+    internal("jobs_list", "Defter listesi"),
+    internal("jobs_chips", "İşlerim şeridi"),
+    internal("jobs_get", "Defter'den iş aç"),
+    internal("jobs_stop", "Zody'nin işini durdur"),
+    internal("jobs_pin", "Defter'de sabitle"),
+    internal("jobs_delete", "Defter'den sil"),
+    internal("jobs_clear", "Defter'i boşalt"),
+    internal("jobs_fork_link", "Forku GitHub'da aç"),
+    internal("jobs_merge_ask", "Forkları projeye ekleme onayı iste"),
+    internal("jobs_merge_start", "Forkları ayrı dalda hazırla (onay kartı)"),
+    internal("jobs_merge_show", "Hazırlanan dalı göster"),
+    internal("jobs_merge_apply", "Hazırlanan dalı ana dala al"),
+    internal("jobs_merge_pr", "Hazırlanan dalı gönder, PR sayfasını aç"),
+    internal("jobs_merge_drop", "Hazırlanan daldan vazgeç"),
+    internal("jobs_pick_folder", "İş için klasör seç"),
+    internal("zody_github_status", "Zody GitHub durumu"),
+    internal("zody_github_enable", "Zody GitHub erişimini aç/kapa"),
+    internal("zody_github_check", "Zody GitHub bağlantısını dene"),
+    internal("zody_github_token_save", "Salt okuma token kaydet"),
+    internal("zody_github_token_forget", "Salt okuma tokenı sil"),
+    internal("zody_github_repos", "GitHub depolarım"),
+    internal("zody_github_repo_stats", "Kısa durum raporu için depo sayıları"),
+    internal("zody_watch_enable", "Zody'nin nöbetini aç/kapa"),
+    internal("zody_watch_review", "Nöbetin bulduğu yeni forkları incele"),
+    internal("zody_watch_auto_review", "Yeni fork bulununca sormadan incele"),
+    internal("zody_watch_checks", "Nöbetin neye baktığı"),
+    internal("jobs_saved_list", "Kayıtlı işlerim"),
+    internal("jobs_saved_save", "İşi kaydet (onay kartı)"),
+    internal("jobs_saved_remove", "Kayıtlı işi sil"),
     internal("source_connect", "Kaynağı bağla (gizli bilgi)"),
     internal("source_disconnect", "Kaynak bağlantısını kaldır"),
     internal("source_open_link", "Kurulum yardım bağlantısını aç"),
@@ -270,6 +425,7 @@ pub const ACTIONS: &[Action] = &[
     internal("git_open_folder", "Depo klasörünü aç"),
     internal("git_pick_folder", "Depo klasörü seç"),
     internal("git_desktop_repos", "GitHub Desktop depoları"),
+    internal("sites_status", "İzlenen sitelerin son durumu"),
 ];
 
 pub fn find(name: &str) -> Option<&'static Action> {
@@ -525,7 +681,10 @@ mod tests {
             );
         }
         for action in ACTIONS {
-            assert!(commands.iter().any(|c| c == action.command), "`{}` main.rs'te kayıtlı değil", action.command);
+            let gated = GATED_ONLY.contains(&action.command);
+            assert!(gated || commands.iter().any(|c| c == action.command), "`{}` main.rs'te kayıtlı değil", action.command);
+            // Ham eylem komutları arayüze açılmaz: yalnız onay kapısından (actions_request/actions_decide) çalışır.
+            assert!(!gated || !commands.iter().any(|c| c == action.command), "`{}` onaysız Tauri komutu olarak kayıtlı", action.command);
         }
     }
 
@@ -650,13 +809,14 @@ mod tests {
         assert_eq!(describe(find("system.task_manager").unwrap(), &Map::new()), "Görev Yöneticisi'ni aç");
     }
 
-    /// Faz 13b: tarayıcı ve Claude sohbeti Düşük'te onaysız; kapsamlı işler Orta'da ve her seferinde kartlı.
+    /// Faz 13b: tarayıcı ve AI aracı sohbeti Düşük'te onaysız; kapsamlı işler Orta'da ve her seferinde kartlı.
     #[test]
     fn faz_13b_eylemleri_sinifli() {
         for ad in ["web.open", "web.search", "claude.chat"] {
             let a = find(ad).expect(ad);
             assert_eq!((a.risk, a.min_level), (Risk::Safe, Some(Erisim::Dusuk)), "{ad}");
         }
+        // app.open varsayılan kartlıdır; "Uygulama açarken onay iste" kapatılırsa kart atlanır (actions::kart_gerekir_mi).
         for ad in ["app.open", "app.close", "files.copy", "files.move", "window.type", "mail.draft"] {
             let a = find(ad).expect(ad);
             assert_eq!((a.risk, a.min_level), (Risk::Confirm, Some(Erisim::Orta)), "{ad}");

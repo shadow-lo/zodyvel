@@ -12,7 +12,7 @@ const repo = (name: string, extra: Partial<RepoView> = {}): RepoView => ({
   behind: 0,
   files: [],
   more: 0,
-  slug: `ornek/${name.toLowerCase()}`,
+  slug: `shadow/${name.toLowerCase()}`,
   error: null,
   ...extra,
 });
@@ -40,14 +40,14 @@ describe('yerel git', () => {
 
   it('onay kartı: dal, dosya sayısı, gizlilik ve uyarılar', () => {
     const r = repo('Zodyvel', { files: [file('a.ts'), file('.env', 'untracked', { sensitive: true }), file('big.bin', 'untracked', { big: true })], ahead: 1 });
-    const pub = [line('ornek/zodyvel', false)];
+    const pub = [line('shadow/zodyvel', false)];
     const commit = askFor(r, ['a.ts'], false, pub);
     expect(commit).toEqual({ kind: 'commit', text: 'Zodyvel · main: 1 dosya commitlensin mi?', warnings: [] });
     const all = askFor(r, ['a.ts', '.env', 'big.bin'], true, pub);
     expect(all.text).toBe('Zodyvel · main: 3 dosya commitlenip GitHub’a (herkese açık depo) gönderilsin mi?');
     expect(all.warnings).toHaveLength(3);
     expect(all.warnings[0]).toContain('.env');
-    const push = askFor(r, [], true, [line('ornek/zodyvel', true)]);
+    const push = askFor(r, [], true, [line('shadow/zodyvel', true)]);
     expect(push).toEqual({ kind: 'push', text: 'Zodyvel · main: 1 commit GitHub’a (gizli depo) gönderilsin mi?', warnings: [] });
     expect(askFor(r, [], true, undefined).text).toBe('Zodyvel · main: 1 commit GitHub’a gönderilsin mi?');
     expect(visibility(repo('b', { slug: null }), pub)).toBeNull();
@@ -61,16 +61,16 @@ describe('yerel git', () => {
   });
 
   it('GitHub listesi: en yeni önde, klonlular işaretli', () => {
-    const rows = remoteRows([line('Ornek/Api', true, 1), line('ornek/zodyvel', false, 5)], [repo('Zodyvel')]);
+    const rows = remoteRows([line('Shadow/Api', true, 1), line('shadow/zodyvel', false, 5)], [repo('Zodyvel')]);
     expect(rows.map(r => [r.slug, r.cloned])).toEqual([
-      ['ornek/zodyvel', true],
-      ['Ornek/Api', false],
+      ['shadow/zodyvel', true],
+      ['Shadow/Api', false],
     ]);
   });
 
   it('GitHub Desktop klasörleri: aynı üstte iki depo üst klasör olur, eklenmiş klasörün altı atlanır', () => {
-    const found = ['C:\\work\\Api', 'C:\\work\\Psrc', 'D:\\Oyun\\Barinak', 'C:\\Users\\a\\Kod\\x', 'E:\\Eski\\y'];
-    expect(foldersFrom(found, ['c:\\users\\a\\kod'])).toEqual(['C:\\work', 'D:\\Oyun\\Barinak', 'E:\\Eski\\y']);
+    const found = ['C:\\work\\Api', 'C:\\work\\Demo', 'D:\\Oyun\\Shelter', 'C:\\Users\\a\\Kod\\x', 'E:\\Eski\\y'];
+    expect(foldersFrom(found, ['c:\\users\\a\\kod'])).toEqual(['C:\\work', 'D:\\Oyun\\Shelter', 'E:\\Eski\\y']);
     expect(foldersFrom(['C:\\work\\Api'], ['C:\\work\\'])).toEqual([]);
   });
 

@@ -1,9 +1,9 @@
-//! zodyvel-hook.exe — Claude Code / Codex hook köprüsü.
+//! zodyvel-hook.exe — AI aracı / Codex hook köprüsü.
 //!
-//! Kullanım (ayar dosyasına Zodyvel yazar): `zodyvel-hook.exe --zodyvel-hook-v1 --provider claude --mode interactive`
-//! Durum satırı kipi (`--zodyvel-statusline-v1`): Claude plan limitlerini yazar, önceki durum satırını çalıştırır (`status.rs`).
+//! Kullanım (ayar dosyasına Zodyvel yazar): `zodyvel-hook.exe --zodyvel-hook-v1 --provider ai --mode interactive`
+//! Durum satırı kipi (`--zodyvel-statusline-v1`): AI aracı plan limitlerini yazar, önceki durum satırını çalıştırır (`status.rs`).
 //! 0 ile çıkar; karar yoksa stdout'a hiçbir şey yazmaz (araç normal akışına döner). Tek istisna
-//! `--await-task`: adadan görev gelince 2 ile çıkıp Claude'u uyandırır.
+//! `--await-task`: adadan görev gelince 2 ile çıkıp AI aracını uyandırır.
 
 // GUI alt sistemi: araç bu süreci başlattığında konsol penceresi açılmaz; stdin/stdout yine
 // aracın verdiği borulardan çalışır.
@@ -20,13 +20,14 @@ use std::{env, process, thread};
 
 use serde_json::{Map, Value};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Security::{EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows::Win32::Storage::FileSystem::FlushFileBuffers;
 use windows::Win32::System::Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::core::{HSTRING, PWSTR};
-use zodyvel_hook::{AWAIT_FLAG, AWAIT_TIMEOUT_SECS, Decision, MARKER, Mode, Provider};
+use zodyvel_hook::{AWAIT_FLAG, AWAIT_TIMEOUT_SECS, Decision, LIMIT_FLAG, LIMIT_TIMEOUT_SECS, MARKER, Mode, Provider};
 
 const MAX_INPUT: u64 = 8 * 1024 * 1024;
 const ERROR_PIPE_BUSY: i32 = 231;
@@ -59,6 +60,9 @@ fn run() -> Option<()> {
     let json = input.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&input);
     let payload: Value = serde_json::from_slice(json).ok()?;
     let event = payload.get("hook_event_name")?.as_str()?;
+    if args.iter().any(|a| a == LIMIT_FLAG) {
+        return await_limit(provider, mode, &payload, event);
+    }
     if args.iter().any(|a| a == AWAIT_FLAG) {
         return await_task(provider, mode, &payload, event);
     }
@@ -117,7 +121,7 @@ fn run() -> Option<()> {
 }
 
 /// Tur sonunda arka planda adadan görev bekler (`asyncRewake`). Görev gelirse stderr'e yazar ve 2 ile
-/// çıkar: Claude uyanıp görevi okur. Yeni tur başlarsa ya da süre dolarsa Zodyvel bağlantıyı boş
+/// çıkar: AI aracı uyanıp görevi okur. Yeni tur başlarsa ya da süre dolarsa Zodyvel bağlantıyı boş
 /// yanıtla kapatır, köprü 0 ile çıkar.
 fn await_task(provider: Provider, mode: Mode, payload: &Value, event: &str) -> Option<()> {
     if provider != Provider::Claude || mode != Mode::Interactive || event != "Stop" {
@@ -143,6 +147,39 @@ fn await_task(provider: Provider, mode: Mode, payload: &Value, event: &str) -> O
     process::exit(2);
 }
 
+/// L1: limite takılan tur. Zodyvel limit yenilenince (Otomatik kipte ya da kullanıcı "Devam" deyince) not
+/// döner; köprü sabit bir devam metniyle 2 ile çıkar. Zodyvel yoksa ya da karar gelmezse sessizce 0.
+fn await_limit(provider: Provider, mode: Mode, payload: &Value, event: &str) -> Option<()> {
+    if provider != Provider::Claude || mode != Mode::Interactive || event != "StopFailure" {
+        return None;
+    }
+    if payload.get("error").and_then(Value::as_str) != Some("rate_limit") {
+        return None;
+    }
+    let mut pipe = connect()?;
+    if !server_is_zodyvel(&pipe) {
+        return None;
+    }
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(LIMIT_TIMEOUT_SECS + 60));
+        process::exit(0);
+    });
+    let home = env::var("USERPROFILE").unwrap_or_default();
+    let dir = zodyvel_hook::limits::config_dir(env::var("CLAUDE_CONFIG_DIR").ok().as_deref(), &home);
+    let mut extra = Map::new();
+    extra.insert("zodyvel_await".to_owned(), Value::Bool(true));
+    extra.insert("zodyvel_limit".to_owned(), Value::Bool(true));
+    extra.insert("zodyvel_account".to_owned(), Value::String(zodyvel_hook::limits::account_key(&dir)));
+    pipe.write_all(zodyvel_hook::envelope(provider, mode, payload, extra).as_bytes()).ok()?;
+    let mut line = String::new();
+    BufReader::new(pipe).read_line(&mut line).ok()?;
+    let Some(Decision::Note(_)) = zodyvel_hook::parse_reply(&line) else { return None };
+    let mut stderr = std::io::stderr().lock();
+    stderr.write_all(zodyvel_hook::resume_message().as_bytes()).ok()?;
+    stderr.flush().ok()?;
+    process::exit(2);
+}
+
 fn arg_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
 }
@@ -161,8 +198,39 @@ fn connect() -> Option<File> {
     None
 }
 
-/// Pipe'ın karşısındaki süreç gerçekten Zodyvel mi? Başka bir süreç aynı adla pipe açıp
-/// sahte "onay" vermesin diye kontrol edilir.
+/// Zodyvel'in son açılışta yazdığı tam exe yolu (köprüyle aynı klasörde).
+fn expected_server_path() -> String {
+    env::current_exe()
+        .ok()
+        .and_then(|exe| std::fs::read_to_string(exe.with_file_name(zodyvel_hook::SERVER_MARKER)).ok())
+        .map(|s| s.chars().take(1024).collect())
+        .unwrap_or_default()
+}
+
+/// Sürecin belirteç kullanıcısı (SID baytları).
+fn process_user_sid(process: HANDLE) -> Option<Vec<u8>> {
+    let mut token = HANDLE::default();
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) }.ok()?;
+    let mut buf = vec![0u8; 256];
+    let mut len = 0u32;
+    let ok = unsafe { GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr().cast()), buf.len() as u32, &mut len) }.is_ok();
+    let _ = unsafe { CloseHandle(token) };
+    if !ok {
+        return None;
+    }
+    buf.truncate(len as usize);
+    Some(buf)
+}
+
+/// İki belirteç kullanıcısı aynı mı.
+fn same_user(a: &[u8], b: &[u8]) -> bool {
+    let sid = |buf: &[u8]| unsafe { (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid };
+    a.len() >= size_of::<TOKEN_USER>() && b.len() >= size_of::<TOKEN_USER>() && unsafe { EqualSid(sid(a), sid(b)) }.is_ok()
+}
+
+/// Pipe'ın karşısındaki süreç gerçekten Zodyvel mi? Başka bir süreç (başka kullanıcınınki dahil; pipe adları
+/// bilgisayar geneli) aynı adla pipe açıp sahte "onay" vermesin diye: süreç aynı Windows kullanıcısında
+/// çalışmalı ve tam yolu Zodyvel'in yazdığı yolla aynı olmalı (W3, DERIN 3.5).
 fn server_is_zodyvel(pipe: &File) -> bool {
     let handle = HANDLE(pipe.as_raw_handle());
     let mut pid = 0u32;
@@ -173,10 +241,13 @@ fn server_is_zodyvel(pipe: &File) -> bool {
     let mut buffer = [0u16; 1024];
     let mut len = buffer.len() as u32;
     let ok = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut len) }.is_ok();
+    let server_user = process_user_sid(process);
     let _ = unsafe { CloseHandle(process) };
     if !ok {
         return false;
     }
+    let own_user = process_user_sid(unsafe { GetCurrentProcess() });
+    let user_ok = matches!((&server_user, &own_user), (Some(a), Some(b)) if same_user(a, b));
     let path = String::from_utf16_lossy(&buffer[..len as usize]);
-    path.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("zodyvel.exe"))
+    user_ok && zodyvel_hook::server_path_matches(&path, &expected_server_path())
 }

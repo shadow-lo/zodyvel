@@ -1,28 +1,30 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
   import { clock } from '../../lib/format';
-  import { data, musicControl, musicSeek } from '../../lib/store.svelte';
+  import { data, musicControl, musicFocus, musicSeek } from '../../lib/store.svelte';
   import type { NowPlaying } from '../../lib/types';
   import Vinyl from './Vinyl.svelte';
 
   interface Props {
     music: NowPlaying;
-    /** large: mini oynatıcı · bar: Kontroller ekranının altındaki şerit */
-    variant?: 'large' | 'bar';
+    /** large: büyük kapak · side: Medya tek sayfasının sol sütunu (R3) · bar: ince şerit */
+    variant?: 'large' | 'side' | 'bar';
     /** Sanatçı ve uygulamanın yanında gösterilecek ek bilgi (ör. ses çıkışı). */
     extra?: string | null;
+    /** Yalnız side: başlık ile çizgi/düğmeler arasındaki boşluğa konan içerik (şarkı sözleri). */
+    lyrics?: Snippet;
   }
-  let { music, variant = 'large', extra = null }: Props = $props();
+  let { music, variant = 'large', extra = null, lyrics }: Props = $props();
 
   const SKIP_MS = 10_000;
 
   // Uygulamalar konumu seyrek bildirir; çalarken son ölçümden ileri sayılır.
   // Sayaç yalnız kart ekrandayken ve müzik çalarken saniyede bir çalışır.
-  let now = $state(Date.now());
+  const now = $derived(seconds.now);
   $effect(() => {
     if (!music.playing || music.durationMs <= 0) return;
-    now = Date.now();
-    const timer = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(timer);
+    return tickSeconds();
   });
   const position = $derived(
     Math.min(music.durationMs, music.positionMs + (music.playing ? Math.max(0, now - music.updatedAt) : 0)),
@@ -33,13 +35,19 @@
   const progress = $derived(scrub ?? (music.durationMs > 0 ? position / music.durationMs : 0));
   const shown = $derived(scrub === null ? position : scrub * music.durationMs);
   // Kapak boyu base.css'teki --art-large / --art-bar jetonlarından (Yeni görünümde biraz büyük).
-  const art = $derived(variant === 'bar' ? 56 : 96);
+  const art = $derived(variant === 'bar' ? 56 : variant === 'side' ? 84 : 168);
   // Sığmayan başlık: yalnız kartın üzerine gelince ölçülür ve (Yeni görünümde) yavaşça kayar; boşta iş yok.
   let titleEl: HTMLElement | undefined = $state();
   let overflow = $state(0);
   function measureTitle() {
     overflow = titleEl ? Math.max(0, titleEl.scrollWidth - titleEl.clientWidth) : 0;
   }
+  // Z4: başlık değişince bir kez ölçülür ki uzun başlık "…" yerine sağ kenarda solsun (eskiz). Döngü yok.
+  $effect(() => {
+    void music.title;
+    if (titleEl) requestAnimationFrame(measureTitle);
+  });
+  const goTitle = $derived(music.app ? `${music.app} penceresine geç` : 'Çalan uygulamaya geç');
   const subtitle = $derived([music.artist, music.app, extra].filter(Boolean).join(' · '));
 
   function fraction(event: PointerEvent): number {
@@ -115,33 +123,39 @@
   {/if}
 {/snippet}
 
-<section class="music {variant}" aria-label="Çalan müzik" onpointerenter={measureTitle}>
-  <div class="art">
+<section class="music {variant}" class:withlyr={variant === 'side' && !!lyrics} aria-label="Çalan müzik" onpointerenter={measureTitle}>
+  <!-- Kapak ve başlık: tıklayınca medyanın çaldığı açık uygulamaya / sekmeye geçer (ayrı düğme yok). -->
+  <button class="art go" title={goTitle} aria-label={goTitle} onclick={musicFocus}>
     {#if data.artUrl}
       <img src={data.artUrl} alt="" draggable="false" />
     {:else}
-      <Vinyl playing={music.playing} size={Math.round(art * 0.62)} />
+      <!-- Sade B: plak dönmez (sürekli animasyon yok). -->
+      <Vinyl playing={false} size={Math.round(art * 0.62)} />
     {/if}
-  </div>
+  </button>
   <div class="info">
     <div class="titles">
-      <span
-        class="title"
+      <button
+        class="title go"
         class:long={overflow > 0}
-        title={music.title}
+        title={`${music.title}\n${goTitle}`}
         bind:this={titleEl}
+        onclick={musicFocus}
         style:--shift="-{overflow + 12}px"
-        style:--run="{Math.max(2.5, overflow / 28)}s"><span class="run">{music.title}</span></span
+        style:--run="{Math.max(2.5, overflow / 28)}s"><span class="run">{music.title}</span></button
       >
-      <span class="artist">{subtitle}</span>
+      <span class="artist">{#if variant !== 'bar'}<span class="eq" class:on={music.playing} aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i></span>{/if}{subtitle}</span>
     </div>
     {@render timeline()}
-    {#if variant === 'large'}
+    {#if variant !== 'bar'}
       {@render buttons()}
     {/if}
   </div>
   {#if variant === 'bar'}
     {@render buttons()}
+  {/if}
+  {#if variant === 'side' && lyrics}
+    <div class="lyr-slot" data-no-open>{@render lyrics()}</div>
   {/if}
 </section>
 
@@ -165,6 +179,85 @@
     overflow: hidden;
     background: var(--cover-fallback);
   }
+  .large .art {
+    width: 168px;
+    height: 168px;
+    border-radius: 20px;
+    box-shadow: 0 18px 40px -12px var(--ka-70);
+  }
+  .large {
+    gap: 26px;
+  }
+  .large .info {
+    gap: 10px;
+  }
+  .large .title {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .large .artist {
+    font-size: var(--fs-14);
+    margin-top: 2px;
+  }
+  .large .controls {
+    justify-content: flex-start;
+  }
+  /* R3: Medya sol sütunu. Kapak + başlık üstte, çizgi ve düğmeler tam genişlikte altta (.info kutusu yok sayılır). */
+  .side {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-areas: 'art titles' 'seek seek' 'ctl ctl';
+    gap: 8px 14px;
+  }
+  .side .info {
+    display: contents;
+  }
+  /* Sözler: kart sol sütunu doldurur; boşluk sözlere gider, çizgi ve düğmeler alta iner. */
+  .side.withlyr {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'art titles' 'lyr lyr' 'seek seek' 'ctl ctl';
+  }
+  .lyr-slot {
+    grid-area: lyr;
+    min-height: 0;
+  }
+  .side .art {
+    grid-area: art;
+    width: 84px;
+    height: 84px;
+    border-radius: 16px;
+    box-shadow: 0 12px 28px -12px var(--ka-70);
+  }
+  .side .titles {
+    grid-area: titles;
+  }
+  .side .title {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+  .side .artist {
+    font-size: var(--fs-12-5);
+    margin-top: 3px;
+  }
+  .side .seek {
+    grid-area: seek;
+  }
+  .side .controls {
+    grid-area: ctl;
+  }
+  .side .controls .play {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+  .side .controls .play svg {
+    width: 16px;
+    height: 16px;
+  }
   .bar .art {
     width: var(--art-bar);
     height: var(--art-bar);
@@ -173,6 +266,32 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: opacity 0.15s ease;
+  }
+  /* Kapak ve başlık düğme: görünüş aynı, yalnız fareyle gelince belli olur. */
+  .go {
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .title.go {
+    background: none;
+    min-width: 0;
+  }
+  .art.go:hover img {
+    opacity: 0.82;
+  }
+  .title.go:hover .run {
+    text-decoration: underline;
+    text-decoration-color: var(--text-3);
+    text-underline-offset: 3px;
+  }
+  .go:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .info {
     flex: 1;
@@ -195,6 +314,10 @@
   .bar .title {
     font-size: var(--fs-13-5);
   }
+  .title.long {
+    text-overflow: clip;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+  }
   /* Yeni görünüm: sığmayan başlık üzerine gelince kenarları solarak kayar (yalnız transform, yalnız hover). */
   :global(:root) .music:hover .title.long {
     text-overflow: clip;
@@ -206,7 +329,8 @@
   }
   @media (prefers-reduced-motion: no-preference) {
     :global(:root) .music:hover .title.long .run {
-      animation: marquee var(--run) ease-in-out 0.5s infinite alternate;
+      /* Bir kez gidip döner (sonsuz döngü yok, 4-O2); yeniden kaydırmak için fare çıkıp gelir. */
+      animation: marquee var(--run) ease-in-out 0.5s 2 alternate;
     }
   }
   @keyframes marquee {
@@ -225,6 +349,43 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Z4: sanatçının yanında ekolayzer (MusicStrip ile aynı dil). Çalarken döner (Ayarlar › Ada › Ses çubukları), duraklatılınca düz çizgiye iner. */
+  .eq {
+    display: inline-flex;
+    gap: 2px;
+    align-items: flex-end;
+    height: 11px;
+    margin-right: 8px;
+    vertical-align: -1px;
+  }
+  .eq i {
+    width: 2px;
+    height: 11px;
+    border-radius: 1px;
+    background: var(--st-music);
+    transform-origin: 50% 100%;
+    transform: scaleY(0.18);
+    transition: transform 0.3s ease, opacity 0.3s ease;
+    opacity: 0.55;
+  }
+  .eq.on i {
+    opacity: 1;
+    transform: scaleY(calc(0.45 + var(--i) * 0.15));
+  }
+  :global(.island[data-eq='on']) .eq.on i {
+    animation: card-eq 900ms ease-in-out calc(var(--i) * -170ms) infinite alternate;
+  }
+  :global(.island[data-eq='on'] .warm) .eq.on i {
+    animation: none;
+  }
+  @keyframes card-eq {
+    from {
+      transform: scaleY(0.25);
+    }
+    to {
+      transform: scaleY(1);
+    }
   }
   .seek {
     display: flex;
@@ -259,26 +420,11 @@
     height: 8px;
     overflow: hidden;
   }
-  /* Dalga 24 px'lik tekrar eden bir desen: çizelge ne kadar uzun olursa olsun düğmeye kadar uzanır.
-     Çalarken bir desen boyu sola kayar (yalnız transform; sağdaki fazlalık sayesinde boşluk kalmaz). */
+  /* Sade B: dolu kısım düz beyaz çizgi; dalga ve akış animasyonu yok. */
   .wave {
     position: absolute;
-    inset: 0 -24px 0 0;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8'%3E%3Cpath d='M0 4Q6 0 12 4T24 4' fill='none' stroke='%23ff8f7a' stroke-width='1.8'/%3E%3C/svg%3E") left center / 24px 8px repeat-x;
-  }
-  .track:not(.playing) .wave {
-    background: linear-gradient(var(--coral), var(--coral)) left center / 100% 2px no-repeat;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    /* Sürekli animasyonlar saniyede ~12 adımla: değişmeyen kareler çizilmez (bkz. Vinyl.svelte). */
-    .playing .wave {
-      animation: flow 1.4s steps(17) infinite;
-    }
-  }
-  @keyframes flow {
-    to {
-      transform: translateX(-24px);
-    }
+    inset: 0;
+    background: linear-gradient(var(--text), var(--text)) left center / 100% 2px no-repeat;
   }
   .knob {
     position: absolute;
@@ -287,7 +433,7 @@
     height: 8px;
     margin: -4px 0 0 -4px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--knob);
     transition: transform var(--t-fast);
   }
   .track.seekable:hover .knob,
@@ -333,21 +479,21 @@
   .controls .play {
     width: 42px;
     margin: 0 4px;
-    background: var(--coral);
-    color: #2b0f08;
+    background: var(--primary-bg);
+    color: var(--primary-ink);
   }
   .controls .play:hover:not(:disabled) {
-    color: #2b0f08;
-    background: #ffa594;
+    color: var(--primary-ink);
+    background: var(--primary-bg-hover);
   }
-  /* Yeni görünüm: oynat düğmesi kapağın rengini alır (Kapaktan renk kapalıysa ya da kapak yoksa mercan). */
-  :global(:root) .controls .play {
-    background: var(--cover, var(--coral));
-    color: var(--cover-ink, #2b0f08);
+  .large .controls .play {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
   }
-  :global(:root) .controls .play:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cover, var(--coral)) 80%, #fff);
-    color: var(--cover-ink, #2b0f08);
+  .large .controls .play svg {
+    width: 18px;
+    height: 18px;
   }
   .bar .controls {
     flex: none;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mixer-list"
+description = "Enables the mixer_list command without any pre-configured scope."
+commands.allow = ["mixer_list"]
+
+[[permission]]
+identifier = "deny-mixer-list"
+description = "Denies the mixer_list command without any pre-configured scope."
+commands.deny = ["mixer_list"]

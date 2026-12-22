@@ -6,6 +6,7 @@
 
 const NAMED: Record<number, string> = {
   8: 'Backspace',
+  9: 'Tab',
   13: 'Enter',
   32: 'Space',
   33: 'PageUp',

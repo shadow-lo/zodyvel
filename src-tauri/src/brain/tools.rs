@@ -1,5 +1,5 @@
 //! Zodyvel'in kendi yerel araç sunucusu (MCP, JSON-RPC) çekirdeği (Faz 13a). Saf ve süreç içi: bu modül
-//! hiçbir ağ/boru dinleyicisi açmaz, hiçbir şey çalıştırmaz ve bellek tutmaz; Claude Code'a bağlama `server.rs`'te (Faz 13b). Araç listesi `actions::spec::ACTIONS`'tan **o anki erişim seviyesine göre** üretilir (Internal
+//! hiçbir ağ/boru dinleyicisi açmaz, hiçbir şey çalıştırmaz ve bellek tutmaz; AI aracına bağlama `server.rs`'te (Faz 13b). Araç listesi `actions::spec::ACTIONS`'tan **o anki erişim seviyesine göre** üretilir (Internal
 //! eylemler hiçbir seviyede çıkmaz: ayar/seviye değiştirme ve kendi kartını onaylama listede yoktur).
 //! `tools/call` yalnız `rules::hazirla` kapısından geçer; geçerse çağıran `actions::arac_calistir` ile
 //! normal onay hattına (doğrula → planla → Read/Safe çalış, Confirm kart, 2 dk iptal) sokar.

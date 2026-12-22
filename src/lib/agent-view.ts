@@ -1,7 +1,12 @@
 // AI panelinin saf hesapları: yapılacaklar ilerlemesi, izin kipi rozeti, döngü uyarısı, oturum sırası.
 
 import { since } from './format';
-import type { AgentSession, AgentStatus, AgentStep, AgentTodo } from './types';
+import type { AgentSession, AgentStatus, AgentStep, AgentTodo, ChangedFile } from './types';
+
+/** G2 düzenleme şeridi: turda en son değişen dosyalar, en yenisi başta. */
+export function recentEdits(changed: ChangedFile[], n = 2): ChangedFile[] {
+  return [...changed].sort((a, b) => b.step - a.step).slice(0, n);
+}
 
 /** Yapılacaklar ilerlemesi: biten / toplam ve sürmekte olan iş. Liste yoksa null. */
 export function todoProgress(todos: AgentTodo[]): { done: number; total: number; current: AgentTodo | null } | null {
@@ -110,8 +115,8 @@ export function rowStatus(agent: Pick<AgentSession, 'status' | 'todos' | 'status
   }
 }
 
-/** Ayrı gösterilecek kategori (Faz 7.1): sohbetin kendi adı varsa klasör/proje adı ("Ödev"). Ad zaten
- * klasör adıysa (aynı klasördeki ikinci oturumun "Ödev 2"si dahil) tekrar yazılmaz. */
+/** Ayrı gösterilecek kategori (Faz 7.1): sohbetin kendi adı varsa klasör/proje adı ("İlker"). Ad zaten
+ * klasör adıysa (aynı klasördeki ikinci oturumun "İlker 2"si dahil) tekrar yazılmaz. */
 export function categoryOf(agent: { project: string; category?: string }): string | null {
   const category = agent.category?.trim();
   if (!category) return null;

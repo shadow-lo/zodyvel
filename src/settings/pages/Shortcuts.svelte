@@ -14,12 +14,16 @@
     { id: 'approve', icon: 'ai', title: 'Onayla', text: 'Yalnız adada bir onay kartı görünürken; diğer zamanlarda tuşlar uygulamalara gider.' },
     { id: 'deny', icon: 'ai', title: 'Reddet', text: 'Onayla ile aynı kural: yalnız kart görünürken.' },
     { id: 'mute', icon: 'sound', title: 'Sesleri kapat / aç', text: 'Her yerden; ada kısa bir notla durumu gösterir.' },
-    { id: 'write', icon: 'ai', title: 'Yazma sahnesi', text: 'Her yerden; açık oturuma ya da yeni göreve yazarsın. Yalnız Yeni görünümde, Özellikler → Yazma sahnesi açıkken.' },
-    { id: 'approval', icon: 'ai', title: 'Onaya git', text: 'Her yerden; bekleyen onay ya da soru kartını adada açar (katladığın kart da gelir). Yalnız Yeni görünümde, Özellikler → Onaya/terminale git açıkken.' },
+    { id: 'write', icon: 'ai', title: 'Yazma sahnesi', text: 'Her yerden; açık oturuma ya da yeni göreve yazarsın. Yalnız Yeni görünümde, Zody ve AI → Yazma sahnesi açıkken.' },
+    { id: 'approval', icon: 'ai', title: 'Onaya git', text: 'Her yerden; bekleyen onay ya da soru kartını adada açar (katladığın kart da gelir). Yalnız Yeni görünümde, Zody ve AI → Onaya/terminale git açıkken.' },
     { id: 'terminal', icon: 'ai', title: 'Terminale git', text: 'Her yerden; onay bekleyen ya da seni bekleyen oturumun penceresini öne getirir, yoksa seçili oturumunkini. Onaya git ile aynı kural.' },
     { id: 'stop', icon: 'ai', title: 'Acil durdur', text: 'Her yerden; Zody eylem kartlarını siler, çalışan isteğini iptal eder ve erişim seviyesini bu oturum için Kapalı yapar. Seviyeyi Zody asistanı sayfasından yeniden seçersin.' },
+    { id: 'search', icon: 'spark', title: 'Arama çubuğu', text: 'Her yerden; hesap, uygulama, Zodyvel ayarı ya da web araması; Tab ile Zody. Yalnız Zody ve AI → Arama çubuğu açıkken. Alt+Boşluk, Win+Boşluk ve Ctrl+Alt+Boşluk önerilmez (PowerToys Run, giriş dili, Claude hızlı giriş).' },
+    { id: 'ask', icon: 'spark', title: "Zody'ye sor", text: "Her yerden; adayı açmadan ekranın üstünde tek satır: hesap orada yapılır, sayaç, yapılacak ve sorular Zody'ye gider. Yalnız Zody ve AI → Zody'ye sor açıkken." },
+    { id: 'widgets', icon: 'island', title: "Widget çekmecesi", text: "Widget'lar ekranın sağından kayarak gelir. Fare çekilince, Esc'e basınca ya da tekrar basınca geri gider. Yalnız widget'ların yeri “Kenardaki çentikte” iken." },
+    { id: 'tabs', icon: 'island', title: 'Sekmeler arası geç', text: 'Yalnız ada açıkken: üst çubukta sıradaki sekmeye geçer, Shift ile öncekine. Ada kapalıyken tuşlar uygulamalara gider. Üst çubukta fare tekerleği de aynı işi görür.' },
   ];
-  let status = $state<Record<ShortcutAction, ShortcutStatus>>({ toggle: 'off', approve: 'off', deny: 'off', mute: 'off', write: 'off', approval: 'off', terminal: 'off', stop: 'off' });
+  let status = $state<Record<ShortcutAction, ShortcutStatus>>({ toggle: 'off', approve: 'off', deny: 'off', mute: 'off', write: 'off', approval: 'off', terminal: 'off', stop: 'off', search: 'off', tabs: 'off', ask: 'off', widgets: 'off' });
   let recording = $state<ShortcutAction | null>(null);
   let hint = $state<string | null>(null);
 

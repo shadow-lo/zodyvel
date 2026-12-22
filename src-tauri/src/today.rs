@@ -1,6 +1,7 @@
 //! Bugün modülü: Zodyvel içindeki takvim (etkinlikler adadan eklenir), yapılacaklar, Zodymetreler ve Modlar.
 //!
-//! Veri ayarların yanında yerel bir dosyada (`today.json`); dış hesap ya da bağlantı yok.
+//! Veri ayarların yanında yerel, DPAPI ile şifreli bir dosyada (`today.dat`, W6a; eski `today.json` bir kez taşınıp
+//! silinir); dış hesap ya da bağlantı yok. Yapılacaklar ayrı şifreli dosyada (`todos.dat`, Z6, `vault`).
 //! Zodymetreler (en çok 3, adlı ve renkli zamanlayıcılar; K8) Rust'ta işler, ada kapalıyken de sürer:
 //! iş parçacığı en yakın bitiş anına kadar uyur (yoklama yok); bitince arayüze haber verilir ve ayar
 //! açıksa Windows'un hatırlatma sesi çalar. Modlar (`modes`, Faz 5a) aynı depoda ve aynı iş parçacığında:
@@ -13,9 +14,11 @@
 mod agenda;
 mod focus;
 mod modes;
+mod vault;
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -32,6 +35,8 @@ use modes::{MAX_MODES, default_modes};
 const MAX_EVENTS: usize = 500;
 const MAX_TODOS: usize = 200;
 const MAX_TEXT: usize = 120;
+/// Proje etiketinin en uzun hâli (git deposu adları bundan kısa).
+const TAG_MAX: usize = 40;
 const MAX_MINUTES: u32 = 180;
 /// "+N dk" düğmesinin en çok ekleyebileceği süre.
 const MAX_ADD_MINUTES: u32 = 60;
@@ -75,6 +80,9 @@ pub struct Todo {
     pub id: u64,
     pub text: String,
     pub done: bool,
+    /// Z6 (S3 kararı): proje etiketi (git deposu adı); boş: etiketsiz. Eski dosyalarda yok.
+    #[serde(default)]
+    pub tag: String,
 }
 
 /// Zodymetre (K8): adlı, süreli, renkli zamanlayıcı; aynı anda en çok üç tane. Bugünkü tek zamanlayıcının
@@ -259,9 +267,25 @@ pub enum Op {
     RemoveEvent { id: u64 },
     /// "Döngü" / "Bugünü her güne uygula": o günün tekrarsız planları her gün tekrarlansın ya da bıraksın.
     LoopDay { date: String, on: bool },
-    AddTodo { text: String },
+    /// `tag`: proje etiketi (Z6); yoksa ya da boşsa etiketsiz.
+    AddTodo {
+        text: String,
+        #[serde(default)]
+        tag: Option<String>,
+    },
     ToggleTodo { id: u64 },
     RemoveTodo { id: u64 },
+    /// Etiketi değiştirir (boş: etiketi kaldırır).
+    TagTodo {
+        id: u64,
+        #[serde(default)]
+        tag: Option<String>,
+    },
+    /// Bitenleri siler; `tag` verilirse yalnız o etikettekileri ("" etiketsizler).
+    ClearDone {
+        #[serde(default)]
+        tag: Option<String>,
+    },
     /// Zodymetre komutları. `id` yoksa ilk Zodymetre (Zody sohbeti ve eylem kaydı böyle çağırır).
     TimerSet {
         #[serde(default)]
@@ -340,6 +364,19 @@ fn clean_text(text: &str) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
+/// Proje etiketi: baştaki `#` ve boşluklar atılır, en çok `TAG_MAX` karakter, denetim karakteri yok. Listede
+/// büyük/küçük harf farkıyla aynı etiket varsa onun yazımı kullanılır (sohbetten gelen "zodyvels" →
+/// "Zodyvels"), böylece süzgeçte tek etiket görünür.
+fn todo_tag(todos: &[Todo], raw: &str) -> String {
+    let tag: String = raw.trim().trim_start_matches('#').trim().chars().filter(|c| !c.is_control()).take(TAG_MAX).collect();
+    let tag = tag.trim().to_owned();
+    if tag.is_empty() {
+        return tag;
+    }
+    let lower = tag.to_lowercase();
+    todos.iter().find(|t| !t.tag.is_empty() && t.tag.to_lowercase() == lower).map_or(tag, |t| t.tag.clone())
+}
+
 fn valid_minutes(minutes: u32) -> Result<u32, String> {
     if (1..=MAX_MINUTES).contains(&minutes) { Ok(minutes) } else { Err("Geçersiz süre.".into()) }
 }
@@ -393,13 +430,14 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
             }
             agenda::loop_day(&mut today.events, &date, on);
         }
-        Op::AddTodo { text } => {
+        Op::AddTodo { text, tag } => {
             if today.todos.len() >= MAX_TODOS {
                 return Err("Çok fazla iş var.".into());
             }
             let text = clean_text(&text)?;
+            let tag = todo_tag(&today.todos, tag.as_deref().unwrap_or(""));
             today.next_id += 1;
-            today.todos.push(Todo { id: today.next_id, text, done: false });
+            today.todos.push(Todo { id: today.next_id, text, done: false, tag });
         }
         Op::ToggleTodo { id } => {
             if let Some(todo) = today.todos.iter_mut().find(|t| t.id == id) {
@@ -407,6 +445,12 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
             }
         }
         Op::RemoveTodo { id } => today.todos.retain(|t| t.id != id),
+        Op::TagTodo { id, tag } => {
+            let tag = todo_tag(&today.todos, tag.as_deref().unwrap_or(""));
+            let todo = today.todos.iter_mut().find(|t| t.id == id).ok_or("İş bulunamadı.")?;
+            todo.tag = tag;
+        }
+        Op::ClearDone { tag } => today.todos.retain(|t| !t.done || tag.as_deref().is_some_and(|tag| t.tag != tag)),
         Op::TimerSet { id, minutes } => {
             let minutes = valid_minutes(minutes)?;
             let meter = today.meter_mut(id)?;
@@ -541,6 +585,11 @@ pub fn freeze(today: &mut Today, now: u64) -> bool {
 pub struct TodayHub {
     app: AppHandle,
     path: PathBuf,
+    /// Yapılacaklar ayrı ve DPAPI ile şifreli dosyada (`vault`, Z6); `today.dat`'a yazılmaz.
+    todos_path: PathBuf,
+    /// Yapılacaklar bellekte mi. Bugün modülü kapalıyken liste bellekte tutulmaz (`false`) ve şifreli dosyaya
+    /// dokunulmaz: Ajanda kaydı boş listeyle dosyanın üstüne yazamaz.
+    todos_on: AtomicBool,
     data: Mutex<Today>,
     worker: Mutex<Option<thread::Thread>>,
 }
@@ -551,18 +600,44 @@ impl TodayHub {
     }
 
     fn save(&self, today: &Today) {
-        let write = || -> std::io::Result<()> {
-            if let Some(dir) = self.path.parent() {
-                fs::create_dir_all(dir)?;
-            }
-            // Önce geçici dosya, sonra yer değiştirme: yarım kalmış dosya oluşmaz.
-            let tmp = self.path.with_extension("json.tmp");
-            fs::write(&tmp, serde_json::to_vec_pretty(today)?)?;
-            fs::rename(&tmp, &self.path)
-        };
-        if let Err(error) = write() {
+        // W6a: Bugün dosyası (ajanda, Zodymetre, modlar) DPAPI ile şifreli; yapılacaklar ayrı dosyada.
+        let mut rest = today.clone();
+        rest.todos = Vec::new();
+        if let Err(error) = crate::store::write(TODAY_KIND, &self.path, &rest) {
             debuglog::line(format!("today: kaydedilemedi {error}"));
         }
+        if self.todos_on.load(Ordering::Relaxed)
+            && let Err(error) = vault::write(&self.todos_path, &today.todos)
+        {
+            debuglog::line(format!("today: yapılacaklar kaydedilemedi {error}"));
+        }
+    }
+
+    /// Şifreli dosyadan yükler. Açılamayan dosya (bozuk ya da başka Windows hesabının) silinmez, kenara
+    /// alınır (`todos.dat.bad`) ve liste boş başlar.
+    fn load_todos(&self, today: &mut Today) {
+        today.todos = match vault::read(&self.todos_path) {
+            vault::Read::Ok(todos) => todos,
+            vault::Read::Missing => Vec::new(),
+            vault::Read::Bad => {
+                debuglog::line("today: yapılacaklar dosyası açılamadı, kenara alındı");
+                let _ = fs::rename(&self.todos_path, self.todos_path.with_extension("dat.bad"));
+                Vec::new()
+            }
+        };
+        today.todos.truncate(MAX_TODOS);
+        // Kimlikler today.json'daki sayaçla çakışmasın (yedekten dönen dosya).
+        today.next_id = today.next_id.max(today.todos.iter().map(|t| t.id).max().unwrap_or(0));
+        self.todos_on.store(true, Ordering::Relaxed);
+    }
+
+    /// Modül kapanınca: liste kaydedilir (açıksa) ve bellekten atılır.
+    fn drop_todos(&self, today: &mut Today) -> bool {
+        if !self.todos_on.swap(false, Ordering::Relaxed) {
+            return false;
+        }
+        today.todos = Vec::new();
+        true
     }
 
     fn wake(&self) {
@@ -572,10 +647,34 @@ impl TodayHub {
     }
 }
 
+/// `today.dat` türü (W6a, `crate::store`).
+const TODAY_KIND: crate::store::Kind = crate::store::Kind { magic: b"ZVD1", entropy: b"Zodyvel.today.v1" };
+
+/// Şifreli Bugün dosyası; yoksa eski `today.json` bir kez taşınıp silinir. Açılamayan dosya kenara alınır.
+fn load_today(path: &std::path::Path) -> (Today, bool) {
+    let legacy = path.with_file_name("today.json");
+    if let Some(today) = crate::store::migrate_plain::<Today>(TODAY_KIND, path, &legacy) {
+        return (today, false);
+    }
+    match crate::store::read::<Today>(TODAY_KIND, path) {
+        crate::store::Read::Ok(today) => (today, false),
+        crate::store::Read::Missing => {
+            // Taşınamadıysa (şifreleme hatası) eski düz dosya okunur; silinmemiştir.
+            let today = fs::read(&legacy).ok().and_then(|b| serde_json::from_slice::<Today>(&b).ok()).unwrap_or_default();
+            (today, false)
+        }
+        crate::store::Read::Bad => {
+            debuglog::line("today: Bugün dosyası açılamadı, kenara alındı");
+            crate::store::set_aside(path);
+            (Today::default(), true)
+        }
+    }
+}
+
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
-    let path = app.path().app_config_dir()?.join("today.json");
-    let mut today = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Today>(&bytes).ok()).unwrap_or_default();
-    let migrated = today.migrate();
+    let path = app.path().app_config_dir()?.join("today.dat");
+    let (mut today, reset) = load_today(&path);
+    let migrated = today.migrate() || reset;
     let now = now_ms();
     // Zodyvel kapalıyken dolmuş Zodymetre sessizce "doldu" olur (geç gelen ses anlamsız); süresi geçmiş
     // mod da sessizce biter (kapattığı uygulamalar sorulmaz).
@@ -594,9 +693,37 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     if !settings.modules.modes {
         today.mode = None;
     }
-    let hub = Arc::new(TodayHub { app: app.clone(), path, data: Mutex::new(today), worker: Mutex::new(None) });
-    if migrated {
-        hub.save(&hub.lock().clone());
+    // Z6: eski today.json'daki düz yapılacaklar bir kez şifreli dosyaya taşınır (şifreli dosya yoksa) ve
+    // today.json onlarsız yeniden yazılır. Modül kapalı olsa da taşınır: düz metin diskte kalmasın.
+    let legacy = std::mem::take(&mut today.todos);
+    let todos_path = path.with_file_name("todos.dat");
+    let hub = Arc::new(TodayHub {
+        app: app.clone(),
+        path,
+        todos_path,
+        todos_on: AtomicBool::new(false),
+        data: Mutex::new(today),
+        worker: Mutex::new(None),
+    });
+    {
+        let mut today = hub.lock();
+        let mut dirty = migrated;
+        if !legacy.is_empty() {
+            dirty = true;
+            if matches!(vault::read(&hub.todos_path), vault::Read::Missing)
+                && let Err(error) = vault::write(&hub.todos_path, &legacy)
+            {
+                // Şifrelenemezse düz liste silinmez: today.json olduğu gibi kalır.
+                debuglog::line(format!("today: yapılacaklar taşınamadı {error}"));
+                dirty = false;
+            }
+        }
+        if settings.modules.today {
+            hub.load_todos(&mut today);
+        }
+        if dirty {
+            hub.save(&today);
+        }
     }
     app.manage(hub.clone());
     let worker_hub = hub.clone();
@@ -617,6 +744,7 @@ fn changed(app: &AppHandle, hub: &TodayHub, edit: impl FnOnce(&mut Today) -> boo
     };
     if let Some(snapshot) = snapshot {
         let _ = app.emit("today://changed", &snapshot);
+        crate::widgets::data_changed();
         crate::phone::notify_agenda(app);
     }
 }
@@ -625,8 +753,22 @@ fn changed(app: &AppHandle, hub: &TodayHub, edit: impl FnOnce(&mut Today) -> boo
 /// iki modül de kapalıysa süresiz uyur, açılınca hatırlatmaları yeniden hesaplar.
 pub fn set_enabled(app: &AppHandle, on: bool) {
     let Some(hub) = app.try_state::<Arc<TodayHub>>() else { return };
-    if !on {
+    if on {
+        changed(app, &hub, |today| {
+            hub.load_todos(today);
+            true
+        });
+    } else {
         changed(app, &hub, |today| freeze(today, now_ms()));
+        // Kayıttan sonra: liste bellekten atılır, arayüz boş liste görür.
+        let snapshot = {
+            let mut today = hub.lock();
+            hub.drop_todos(&mut today).then(|| today.clone())
+        };
+        if let Some(snapshot) = snapshot {
+            let _ = app.emit("today://changed", &snapshot);
+            crate::widgets::data_changed();
+        }
     }
     hub.wake();
 }
@@ -640,6 +782,30 @@ pub fn set_modes_enabled(app: &AppHandle, on: bool) {
     hub.wake();
 }
 
+/// Ajanda açılıp kapanınca Bugün iş parçacığı uyanır (üçü de kapalıyken süresiz uyur; denetim D4).
+pub fn wake(app: &AppHandle) {
+    if let Some(hub) = app.try_state::<Arc<TodayHub>>() {
+        hub.wake();
+    }
+}
+
+/// Widget çentiğinin Kısayollar'ı için: bitmemiş iş sayısı ve öndeki Zodymetre'nin (bitiş anı, duruyorsa kalan ms).
+pub fn glance(app: &AppHandle) -> (usize, Option<(Option<u64>, u64)>) {
+    let Some(hub) = app.try_state::<Arc<TodayHub>>() else { return (0, None) };
+    let today = hub.lock();
+    (today.todos.iter().filter(|t| !t.done).count(), lead_meter(&today.meters).map(|m| (m.ends_at, m.left_ms)))
+}
+
+/// src/lib/today.ts `leadMeter` ile aynı: en yakın biten çalışan, yoksa yarıda duraklatılmış, yoksa ilki.
+fn lead_meter(meters: &[Meter]) -> Option<&Meter> {
+    meters
+        .iter()
+        .filter(|m| m.ends_at.is_some())
+        .min_by_key(|m| m.ends_at)
+        .or_else(|| meters.iter().find(|m| m.left_ms > 0 && m.left_ms < m.full()))
+        .or_else(|| meters.first())
+}
+
 /// Açık mod Zody'yi susturuyor mu (sound.rs her seste sorar; kilit kısa).
 pub fn quiet(app: &AppHandle) -> bool {
     let Some(hub) = app.try_state::<Arc<TodayHub>>() else { return false };
@@ -647,7 +813,7 @@ pub fn quiet(app: &AppHandle) -> bool {
     today.active_mode().is_some_and(|m| m.quiet)
 }
 
-fn local_day() -> String {
+pub fn local_day() -> String {
     let (y, mo, d, ..) = crate::win::local_time();
     format!("{y:04}-{mo:02}-{d:02}")
 }
@@ -666,7 +832,8 @@ mod effects {
     fn quiet_command(program: &str) -> Command {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let mut cmd = Command::new(program);
+        // W3: sistem aracı tam yoluyla (uygulama klasöründeki aynı adlı exe değil).
+        let mut cmd = Command::new(crate::win::system32(&format!("{program}.exe")));
         cmd.creation_flags(CREATE_NO_WINDOW);
         cmd
     }
@@ -682,13 +849,35 @@ mod effects {
         out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains(&format!("\"{}\"", exe.to_ascii_lowercase())))
     }
 
-    /// Önce kibarca (pencereye kapan der), 2 sn sonra hâlâ açıksa (tepsiye saklananlar) zorla.
-    fn close(exe: &str) {
-        let _ = quiet_command("taskkill").args(["/IM", exe, "/T"]).output();
-        thread::sleep(Duration::from_secs(2));
-        if running(exe) {
-            let _ = quiet_command("taskkill").args(["/F", "/IM", exe, "/T"]).output();
+    /// Kibar kapatmayı en çok bu kadar bekler ("Kaydedilsin mi?" sorusuna yanıt süresi dahil).
+    const CLOSE_WAIT: Duration = Duration::from_secs(10);
+
+    /// Önce pencerelerine `WM_CLOSE`; en çok 10 sn bekler. Süreç hâlâ açıksa:
+    /// - görünür penceresi kaldıysa (kaydedilmemiş iş sorusu olabilir) dokunulmaz, `false` döner;
+    /// - penceresi yoksa (tepsiye saklanan) zorla kapatılır, alt süreçlerine dokunulmadan (`/T` yok).
+    ///
+    /// Dönüş: kapandı mı.
+    fn close(exe: &str) -> bool {
+        let lower = exe.to_ascii_lowercase();
+        if crate::actions::ops::kapatma_yasak(lower.trim_end_matches(".exe")) {
+            return true;
         }
+        crate::actions::ops::exe_pencerelerini_kapat(exe);
+        let step = Duration::from_millis(500);
+        let mut waited = Duration::ZERO;
+        while waited < CLOSE_WAIT {
+            thread::sleep(step);
+            waited += step;
+            if !running(exe) {
+                return true;
+            }
+        }
+        if crate::actions::ops::exe_penceresi_var(exe) {
+            debuglog::line(format!("modlar: {exe} kapanmadı (açık pencere var), zorlanmadı"));
+            return false;
+        }
+        let _ = quiet_command("taskkill").args(["/F", "/IM", exe]).output();
+        true
     }
 
     fn open(app: &AppRef) {
@@ -703,19 +892,25 @@ mod effects {
             crate::media::set_playing(&hub.app, false);
         }
         thread::spawn(move || {
-            let closed: Vec<AppRef> = def.close_apps.iter().filter(|a| running(a.exe())).cloned().collect();
+            let targets: Vec<AppRef> = def.close_apps.iter().filter(|a| running(a.exe())).cloned().collect();
             for app in &def.open_apps {
                 open(app);
             }
-            for app in &closed {
-                close(app.exe());
-            }
-            if closed.is_empty() {
+            // Hepsi aynı anda kapatılır; bekleme süresi uygulama başına toplanmaz.
+            let results: Vec<bool> = thread::scope(|s| {
+                let handles: Vec<_> = targets.iter().map(|app| s.spawn(move || close(app.exe()))).collect();
+                handles.into_iter().map(|h| h.join().unwrap_or(false)).collect()
+            });
+            let (closed, left): (Vec<_>, Vec<_>) = targets.into_iter().zip(results).partition(|(_, ok)| *ok);
+            let closed: Vec<AppRef> = closed.into_iter().map(|(a, _)| a).collect();
+            let left_open: Vec<String> = left.into_iter().map(|(a, _)| a.name).collect();
+            if closed.is_empty() && left_open.is_empty() {
                 return;
             }
             super::changed(&hub.app, &hub, |today| match today.mode.as_mut().filter(|r| r.id == def.id) {
                 Some(run) => {
                     run.closed = closed;
+                    run.left_open = left_open;
                     true
                 }
                 None => false,
@@ -853,6 +1048,7 @@ fn run(hub: Arc<TodayHub>) {
         reminded = local;
         if let Some(today) = snapshot {
             let _ = hub.app.emit("today://changed", &today);
+            crate::widgets::data_changed();
             crate::phone::notify_agenda(&hub.app);
         }
         for (done, sound_on) in meters_done {
@@ -933,6 +1129,7 @@ pub fn today_apply(hub: State<'_, Arc<TodayHub>>, op: Op) -> Result<Today, Strin
     };
     hub.wake();
     let _ = hub.app.emit("today://changed", &snapshot);
+    crate::widgets::data_changed();
     crate::phone::notify_agenda(&hub.app);
     if let Some(def) = started {
         effects::on_start(hub.inner().clone(), def);
@@ -970,6 +1167,9 @@ mod tests {
         assert!(matches!(op(r#"{"op":"editEvent","id":2,"plan":{"date":"2026-10-14","time":"14:00","title":"x","minutes":30}}"#), Op::EditEvent { id: 2, .. }));
         assert!(matches!(op(r#"{"op":"loopDay","date":"2026-10-14","on":true}"#), Op::LoopDay { on: true, .. }));
         assert!(matches!(op(r#"{"op":"toggleTodo","id":3}"#), Op::ToggleTodo { id: 3 }));
+        assert!(matches!(op(r#"{"op":"addTodo","text":"x"}"#), Op::AddTodo { tag: None, .. }));
+        assert!(matches!(op(r#"{"op":"addTodo","text":"x","tag":"Zodyvels"}"#), Op::AddTodo { tag: Some(_), .. }));
+        assert!(matches!(op(r#"{"op":"clearDone"}"#), Op::ClearDone { tag: None }));
     }
 
     #[test]
@@ -1042,13 +1242,48 @@ mod tests {
     #[test]
     fn todos_add_toggle_remove() {
         let mut t = Today::default();
-        apply(&mut t, Op::AddTodo { text: "Market".into() }, 0).unwrap();
+        apply(&mut t, Op::AddTodo { text: "Market".into(), tag: None }, 0).unwrap();
         let id = t.todos[0].id;
+        assert_eq!(t.todos[0].tag, "");
         apply(&mut t, Op::ToggleTodo { id }, 0).unwrap();
         assert!(t.todos[0].done);
-        assert!(apply(&mut t, Op::AddTodo { text: "x".repeat(121) }, 0).is_err());
+        assert!(apply(&mut t, Op::AddTodo { text: "x".repeat(121), tag: None }, 0).is_err());
         apply(&mut t, Op::RemoveTodo { id }, 0).unwrap();
         assert!(t.todos.is_empty());
+    }
+
+    #[test]
+    fn todo_tags_are_cleaned_reused_and_filter_clear_done() {
+        let mut t = Today::default();
+        apply(&mut t, Op::AddTodo { text: "Plan".into(), tag: Some(" #Zodyvels ".into()) }, 0).unwrap();
+        // Sohbetten küçük harfle gelen etiket var olanın yazımını alır.
+        apply(&mut t, Op::AddTodo { text: "Test".into(), tag: Some("zodyvels".into()) }, 0).unwrap();
+        apply(&mut t, Op::AddTodo { text: "Süt".into(), tag: Some("   ".into()) }, 0).unwrap();
+        apply(&mut t, Op::AddTodo { text: "Uzun".into(), tag: Some("a".repeat(60)) }, 0).unwrap();
+        let tags: Vec<&str> = t.todos.iter().map(|x| x.tag.as_str()).collect();
+        assert_eq!(&tags[..3], ["Zodyvels", "Zodyvels", ""]);
+        assert_eq!(tags[3].chars().count(), TAG_MAX);
+        let (plan, test, milk) = (t.todos[0].id, t.todos[1].id, t.todos[2].id);
+        apply(&mut t, Op::TagTodo { id: milk, tag: Some("Ev".into()) }, 0).unwrap();
+        assert_eq!(t.todos[2].tag, "Ev");
+        assert!(apply(&mut t, Op::TagTodo { id: 999, tag: None }, 0).is_err());
+        for id in [plan, test, milk] {
+            apply(&mut t, Op::ToggleTodo { id }, 0).unwrap();
+        }
+        // Süzgeçteyken yalnız o etiketin bitenleri silinir.
+        apply(&mut t, Op::ClearDone { tag: Some("Zodyvels".into()) }, 0).unwrap();
+        assert_eq!(t.todos.iter().map(|x| x.id).collect::<Vec<_>>(), [milk, t.todos[1].id]);
+        apply(&mut t, Op::ClearDone { tag: None }, 0).unwrap();
+        assert_eq!(t.todos.len(), 1);
+        assert!(!t.todos[0].done);
+    }
+
+    #[test]
+    fn old_todos_without_tag_still_parse() {
+        // Eski dosya: etiketsiz yapılacaklar okunur (taşıma init'te).
+        let old: Today = serde_json::from_str(r#"{"todos":[{"id":3,"text":"Eski","done":true}],"nextId":3}"#).unwrap();
+        assert_eq!(old.todos[0].tag, "");
+        assert!(old.todos[0].done);
     }
 
     fn meters(t: &Today) -> Vec<(u64, Option<u64>, u64)> {

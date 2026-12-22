@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-edit"
+description = "Enables the widgets_edit command without any pre-configured scope."
+commands.allow = ["widgets_edit"]
+
+[[permission]]
+identifier = "deny-widgets-edit"
+description = "Denies the widgets_edit command without any pre-configured scope."
+commands.deny = ["widgets_edit"]

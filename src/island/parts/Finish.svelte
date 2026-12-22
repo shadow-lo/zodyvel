@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fadeText } from '../../lib/fade-text';
   // Bitiş bildirimi (Faz 4; eskiz design/eskiz-paket2.html §9): Zodymetre dolunca çentik büyür, halka
   // tamamlanır ve içinden 8 küçük parça bir kez dağılır (~900 ms, yalnız transform/opacity; sonra parçalar
   // DOM'dan kalkar). Konfeti değil: farklı biçim, açı ve uzaklıkta az sayıda parça. Mod Bitişi (Faz 5a) aynı
@@ -22,22 +23,24 @@
   // [açı°, uzaklık px, boy px, köşe, renk]
   const PIECES: [number, number, number, string, string][] = [
     [12, 34, 6, '50%', 'var(--k)'],
-    [58, 27, 4, '1px', '#fff'],
-    [101, 38, 7, '50%', '#ffd98a'],
+    [58, 27, 4, '1px', 'var(--accent-soft)'],
+    [101, 38, 7, '50%', 'var(--amber)'],
     [148, 25, 5, '1.5px', 'var(--k)'],
-    [196, 36, 4, '50%', '#c9c1ff'],
+    [196, 36, 4, '50%', 'var(--accent-soft)'],
     [237, 30, 6, '1.5px', 'var(--k)'],
-    [283, 39, 5, '50%', '#fff'],
+    [283, 39, 5, '50%', 'var(--accent-soft)'],
     [326, 26, 4, '1px', 'var(--k)'],
   ];
   let burst = $state(true);
   onMount(() => {
-    if (reduce) return void (burst = false);
+    // Bekleyen sonuç (F2) sakin gelir: parça dağılmaz.
+    if (reduce || notice.finish?.kind === 'result') return void (burst = false);
     const timer = setTimeout(() => (burst = false), BURST_MS + 100);
     return () => clearTimeout(timer);
   });
   const fin = $derived(notice.finish);
   const mode = $derived(fin?.kind === 'mode' ? fin : null);
+  const result = $derived(fin?.kind === 'result' ? fin : null);
   // Zodymetre yeşil (eskiz §9), mod kendi renginde.
   const k = $derived(mode ? mode.color : 'var(--green)');
   // Ek yazmamak için (Discord'u, Steam'i…) düğme kısa; hangi uygulamalar olduğu açıklama satırında.
@@ -46,7 +49,7 @@
 
 <div class="fin" style:--k={k}>
   <span class="gl" aria-hidden="true"></span>
-  <button class="hit" onclick={onopen} aria-label={mode ? 'Modlar\'ı aç' : 'Bugün\'ü aç'}></button>
+  <button class="hit" onclick={onopen} aria-label={result ? 'Değişenleri aç' : mode ? 'Modlar\'ı aç' : 'Bugün\'ü aç'}></button>
   <span class="burst">
     <Ring ratio={1} size={50} stroke={4} color="var(--k)" />
     {#if mode}
@@ -61,18 +64,21 @@
     {/if}
   </span>
   <span class="txt">
-    <small>{mode ? 'Mod' : 'Zodymetre'}</small>
+    <small>{result ? `Sonuç${notice.more > 0 ? ` · ${notice.more} daha` : ''}` : mode ? 'Mod' : 'Zodymetre'}</small>
     <b>{notice.title}</b>
-    <span class="dt">{notice.detail}</span>
+    <span class="dt" use:fadeText={notice.detail}>{notice.detail}</span>
     <span class="btns">
-      {#if mode}
+      {#if result}
+        <button class="btn" onclick={() => onaction('dismiss')} title="Yalnız bildirimi kapatır; dosyalara dokunulmaz">Vazgeç</button>
+        <button class="btn ok" onclick={() => onaction('apply')} title="İşlendi say ve bildirimi kapat">Uygula</button>
+      {:else if mode}
         {#if mode.reopen.length}<button class="btn" onclick={() => onaction('reopen')}>{reopenLabel}</button>{/if}
         <button class="btn" onclick={() => onaction('break')}>Mola ver · 5 dk</button>
       {:else}
         <button class="btn" onclick={() => onaction('add')}>+5 dk</button>
         <button class="btn" onclick={() => onaction('again')}>Yeniden</button>
       {/if}
-      <button class="btn ok" onclick={() => onaction('ok')}>Tamam</button>
+      {#if !result}<button class="btn ok" onclick={() => onaction('ok')}>Tamam</button>{/if}
     </span>
   </span>
   <span class="frame" aria-hidden="true"></span>
@@ -197,14 +203,14 @@
     border-radius: 10px;
     color: var(--text);
     background: var(--surface-2);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+    box-shadow: inset 0 1px 0 var(--wa-8);
   }
   .btn:hover {
     background: var(--surface-3);
   }
   .btn.ok {
     background: linear-gradient(180deg, color-mix(in srgb, var(--k) 55%, #fff), var(--k));
-    color: #04140b;
+    color: var(--on-green);
     font-weight: 650;
     box-shadow: 0 0 14px color-mix(in srgb, var(--k) 45%, transparent);
   }

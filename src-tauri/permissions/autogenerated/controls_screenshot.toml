@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-controls-screenshot"
+description = "Enables the controls_screenshot command without any pre-configured scope."
+commands.allow = ["controls_screenshot"]
+
+[[permission]]
+identifier = "deny-controls-screenshot"
+description = "Denies the controls_screenshot command without any pre-configured scope."
+commands.deny = ["controls_screenshot"]

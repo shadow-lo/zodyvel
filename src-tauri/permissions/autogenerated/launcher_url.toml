@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-launcher-url"
+description = "Enables the launcher_url command without any pre-configured scope."
+commands.allow = ["launcher_url"]
+
+[[permission]]
+identifier = "deny-launcher-url"
+description = "Denies the launcher_url command without any pre-configured scope."
+commands.deny = ["launcher_url"]

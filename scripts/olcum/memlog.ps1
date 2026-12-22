@@ -1,4 +1,7 @@
-param([int]$Seconds = 60, [int]$IntervalMs = 1000)
+param([int]$Seconds = 60, [int]$IntervalMs = 1000, [string]$LogFile = '')
+# Her satırda ayrıca toplam CPU yüzdesi (süreç ağacı, mantıksal çekirdek sayısına bölünmüş) ve tür bazında CPU.
+# -LogFile verilirse her satır zaman damgasıyla o dosyaya da eklenir.
+# Gün boyu saatlik kullanım: memlog.ps1 -Seconds 86400 -IntervalMs 3600000 -LogFile md\bellek-gun-boyu.md
 # Zodyvel süreç ağacının özel belleğini süreç türüne göre (ana, WebView2 tarayıcı/gpu/renderer/utility)
 # aralıklarla yazar; yanında ada penceresinin bölge boyutu (hangi seviyede olduğu).
 Add-Type @'
@@ -41,13 +44,27 @@ function Region {
   $script:box
 }
 $order = 'ana', 'tarayici', 'gpu-process', 'renderer', 'utility', 'crashpad-handler'
+$cores = [Environment]::ProcessorCount
 $start = Get-Date
+# Aralık ortalaması: süreç ağacının toplam işlemci süresi farkı (tek anlık örnek seyrek aralıkta yanıltır).
+function CpuSeconds { [double](Get-Process -Id $ids -ErrorAction SilentlyContinue | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum }
+$prevCpu = CpuSeconds
+$prevAt = Get-Date
 while (((Get-Date) - $start).TotalSeconds -lt $Seconds) {
   $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $ids -contains [int]$_.IDProcess }
   $sum = @{}
-  foreach ($p in $perf) { $k = $kind[[int]$p.IDProcess]; $sum[$k] = $sum[$k] + $p.WorkingSetPrivate / 1MB }
+  $cpu = @{}
+  foreach ($p in $perf) { $k = $kind[[int]$p.IDProcess]; $sum[$k] = $sum[$k] + $p.WorkingSetPrivate / 1MB; $cpu[$k] = $cpu[$k] + $p.PercentProcessorTime / $cores }
+  $cpuTotal = ($cpu.Values | Measure-Object -Sum).Sum
   $total = ($sum.Values | Measure-Object -Sum).Sum
-  $parts = ($order | Where-Object { $sum.ContainsKey($_) } | ForEach-Object { '{0} {1:N0}' -f $_, $sum[$_] }) -join ' | '
-  '{0,5:N1}s  {1,-8} toplam {2,6:N1} MB  ({3})' -f ((Get-Date) - $start).TotalSeconds, (Region), $total, $parts
+  $parts = ($order | Where-Object { $sum.ContainsKey($_) } | ForEach-Object { '{0} {1:N0} (cpu {2:N1}%)' -f $_, $sum[$_], $cpu[$_] }) -join ' | '
+  $nowCpu = CpuSeconds
+  $now = Get-Date
+  $avg = [Math]::Max(0, ($nowCpu - $prevCpu) / [Math]::Max(1, ($now - $prevAt).TotalSeconds) / $cores * 100)
+  $prevCpu = $nowCpu
+  $prevAt = $now
+  $line = '{0,5:N1}s  {1,-8} toplam {2,6:N1} MB  cpu {3:N1}%  ort {5:N2}%  ({4})' -f ((Get-Date) - $start).TotalSeconds, (Region), $total, $cpuTotal, $parts, $avg
+  $line
+  if ($LogFile) { Add-Content -LiteralPath $LogFile -Value ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $line) -Encoding UTF8 }
   Start-Sleep -Milliseconds $IntervalMs
 }

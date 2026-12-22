@@ -1,13 +1,17 @@
 <script lang="ts">
-  // Tanıtım turu (ilk açılışta, ya da Ayarlar → Ada → "Turu yeniden göster"): mini boyutunda dört-beş kısa adım.
-  // Maskot ilk adımda selam verir (greet), her adımda kısa bir tepki verir.
+  // Tanıtım turu, Sade B K2 "tek sahne" (Kullanıcı seçimi 30.11.2026; design/sade-B-ust-cubuk-karsilama.html): ilk
+  // açılışta ya da Ayarlar → Ada → "Turu yeniden göster". Mini adanın sahne düzeninde üç adım: solda büyük Zody
+  // (adıma göre göz), küçük üst satır, büyük başlık, tek cümle; altta ince 3 parçalı çizgi, "Atla" ve beyaz
+  // "İleri". Renk alanı yalnız onay adımında (sarı), çünkü anlatılan şey o renk. Mor düğme yok.
+  // Hareket yalnız adım değişince bir kez (opacity/transform); boşta hiçbir şey kıpırdamaz.
   import { Mascot } from '../../mascot';
   import { tourSteps } from '../../lib/peek';
   import { data } from '../../lib/store.svelte';
+  import { themeOf } from '../../lib/theme';
 
   let { onclose }: { onclose: () => void } = $props();
 
-  const steps = $derived(tourSteps(data.settings.shortcuts, data.settings.features));
+  const steps = $derived(tourSteps(data.settings.shortcuts, themeOf(data.settings.appearance.layout).groups === 'flat'));
   let at = $state(0);
   const current = $derived(steps[at] ?? steps[0]!);
   const last = $derived(at === steps.length - 1);
@@ -15,68 +19,95 @@
 </script>
 
 <div class="welcome">
-  <div class="stage">
-    {#key at}
-      <span class="hero" class:first={at === 0}><Mascot mood={current.mood} size={64} alive greet={at === 0} /></span>
-    {/key}
-  </div>
-  <div class="body">
+  <div class="field" class:on={current.field === 'approval'} aria-hidden="true"></div>
+  <div class="scene">
+    <span class="hero" class:first={at === 0}>
+      <Mascot
+        mood={current.mood}
+        size={64}
+        alive
+        greet={at === 0}
+        body="var(--line-strong)"
+        eyeColor={current.field === 'approval' ? 'var(--st-approval)' : 'var(--text)'}
+      />
+    </span>
     {#key at}
       <div class="copy">
-        <small class="count">{at + 1} / {steps.length}</small>
+        <small class="eyebrow">{current.eyebrow} · {at + 1} / {steps.length}</small>
         <b>{current.title}</b>
         <p>{current.text}</p>
       </div>
     {/key}
-    <div class="foot">
-      <span class="dots" aria-hidden="true">
-        {#each steps as _, i (i)}<i class:on={i === at}></i>{/each}
-      </span>
-      {#if !last}<button class="ghost" onclick={onclose}>Atla</button>{/if}
-      {#if at > 0}<button class="ghost" onclick={() => at--}>Geri</button>{/if}
-      <button class="primary" onclick={next}>{last ? 'Başlayalım' : 'İleri'}</button>
-    </div>
+  </div>
+  <div class="foot">
+    <span class="segs" aria-hidden="true">
+      {#each steps as _, i (i)}<i class:on={i <= at}></i>{/each}
+    </span>
+    <span class="sp"></span>
+    {#if !last}<button class="ghost" onclick={onclose}>Atla</button>{/if}
+    {#if at > 0}<button class="ghost" onclick={() => at--}>Geri</button>{/if}
+    <button class="white" onclick={next}>{last ? 'Başlayalım' : 'İleri'}</button>
   </div>
 </div>
 
 <style>
   .welcome {
+    position: relative;
     width: 100%;
     height: 100%;
     display: flex;
-    gap: 6px;
-    padding: 16px 20px 14px 10px;
+    flex-direction: column;
+    padding: 18px 20px 14px 18px;
+    overflow: hidden;
   }
-  .stage {
-    width: 130px;
-    flex: none;
-    display: grid;
-    place-items: center;
+  /* Onay adımının renk alanı: önceden çizilmiş degrade, yalnız opacity geçişi. */
+  .field {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--st-approval) 50%, #000),
+      color-mix(in srgb, var(--st-approval) 16%, #000) 40%,
+      transparent 72%
+    );
+    transition: opacity 500ms var(--ease);
+  }
+  .field.on {
+    opacity: 1;
+  }
+  .scene {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    gap: 18px;
   }
   .hero {
     display: grid;
+    flex: none;
+    width: 96px;
+    place-items: center;
     transform-origin: 50% 85%;
   }
-  .body {
+  .copy {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-  }
-  .copy {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
     gap: 3px;
   }
-  .count {
+  .eyebrow {
     font-size: var(--fs-11);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
   .copy b {
-    font-size: var(--fs-16);
+    font-size: 21px;
     font-weight: 650;
+    letter-spacing: -0.01em;
   }
   .copy p {
     margin: 2px 0 0;
@@ -85,25 +116,29 @@
     color: var(--text-2);
   }
   .foot {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
   }
-  .dots {
-    flex: 1;
+  /* İnce 3 parçalı adım çizgisi: geçilen parçalar beyaz. */
+  .segs {
+    width: 120px;
     display: flex;
-    gap: 5px;
+    gap: 4px;
   }
-  .dots i {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--surface-3);
-    transition: background var(--t-base) var(--ease), transform var(--t-base) var(--ease);
+  .segs i {
+    flex: 1;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--line-strong);
+    transition: background var(--t-base) var(--ease);
   }
-  .dots i.on {
-    background: var(--accent);
-    transform: scale(1.25);
+  .segs i.on {
+    background: var(--text);
+  }
+  .sp {
+    flex: 1;
   }
   .foot button {
     height: 28px;
@@ -116,21 +151,18 @@
     color: var(--text-2);
   }
   .ghost:hover {
-    background: var(--surface-2);
+    background: var(--wa-6);
     color: var(--text);
   }
-  .primary {
-    background: var(--accent);
-    color: var(--on-accent);
+  .white {
+    background: var(--text);
+    color: var(--on-bright);
   }
-  .primary:hover {
-    background: var(--accent-soft);
+  .white:hover {
+    opacity: 0.9;
   }
   @media (prefers-reduced-motion: no-preference) {
-    /* İlk adım: şeridin içinden süzülür, el sallar. Sonraki adımlar: küçük bir zıplama. */
-    .hero {
-      animation: hop var(--t-slow) var(--spring) both;
-    }
+    /* İlk adım: şeridin içinden süzülür. Sonraki adımlarda yalnız yazı kayar; Zody gözleriyle tepki verir. */
     .hero.first {
       animation: rise 560ms var(--spring) both;
     }
@@ -141,11 +173,6 @@
   @keyframes rise {
     from {
       transform: translateY(-150%);
-    }
-  }
-  @keyframes hop {
-    40% {
-      transform: translateY(-10%) scale(1.04);
     }
   }
   @keyframes slide {

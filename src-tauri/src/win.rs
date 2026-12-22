@@ -5,12 +5,13 @@
 //! hesaplayıp bizim bayraklarımızı silerdi. Tıklama-geçirme pencere bölgesiyle yapılır.
 
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, HDC, HGDIOBJ, HMONITOR,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow, RGN_OR, SetWindowRgn,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromRect, MonitorFromWindow, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::Media::Audio::{
     PlaySoundW, SND_ALIAS, SND_ASYNC, SND_FILENAME, SND_FLAGS, SND_MEMORY, SND_NODEFAULT, SND_SYSTEM,
@@ -25,9 +26,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW,
+    GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPropW, GetShellWindow, GetWindowLongPtrW,
     GetWindowRect, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SW_HIDE, SW_RESTORE,
-    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW,
+    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetForegroundWindow, SetPropW, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCACTIVATE, WM_NCPAINT,
     WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
@@ -74,6 +75,17 @@ impl From<RECT> for Rect {
     }
 }
 
+/// Windows klasörü (`%SystemRoot%`, yoksa `C:\Windows`).
+pub fn windows_dir() -> PathBuf {
+    std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+}
+
+/// Sistem aracının tam yolu (W3, DERIN 3.7): `taskkill.exe` gibi adla çağrılınca Windows önce uygulamanın kendi
+/// klasörüne bakar; kurulum kullanıcının yazabildiği yerde olduğu için oraya bırakılmış sahte exe çalışabilirdi.
+pub fn system32(rel: &str) -> PathBuf {
+    windows_dir().join("System32").join(rel)
+}
+
 pub fn cursor() -> Option<(i32, i32)> {
     let mut p = POINT::default();
     unsafe { GetCursorPos(&mut p) }.ok().map(|_| (p.x, p.y))
@@ -115,7 +127,7 @@ pub fn fullscreen_on(monitor: Rect, own: Hwnd) -> bool {
         }
         let root = GetAncestor(front, GA_ROOT);
         let root = if root.is_invalid() { front } else { root };
-        if root == own.raw() || root == GetShellWindow() || is_desktop(root) {
+        if root == own.raw() || root == GetShellWindow() || is_desktop(root) || not_fullscreen(root) {
             return false;
         }
         let Some(rect) = window_rect(Hwnd::new(root)) else { return false };
@@ -125,12 +137,50 @@ pub fn fullscreen_on(monitor: Rect, own: Hwnd) -> bool {
     }
 }
 
+/// Ekranı tam ekran bir pencere mi örtüyor: öndeki pencere ya da (kullanıcı başka ekranda çalışırken) ekranın ortasında
+/// görünen pencere. Büyütülmüş sıradan pencere sayılmaz; kural `dock::hide::is_fullscreen` ile aynı.
+pub fn covered(monitor: Rect) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{WS_THICKFRAME, WindowFromPoint};
+    let covers = |hwnd: HWND| unsafe {
+        let root = GetAncestor(hwnd, GA_ROOT);
+        if root.is_invalid() || root == GetShellWindow() || is_desktop(root) || not_fullscreen(root) {
+            return false;
+        }
+        let Some(rect) = window_rect(Hwnd::new(root)) else { return false };
+        let framed = GetWindowLongPtrW(root, GWL_STYLE) as u32 & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0;
+        display::covers(rect, monitor, false) && (!framed || (rect == monitor && !IsZoomed(root).as_bool()))
+    };
+    let center = POINT { x: (monitor.left + monitor.right) / 2, y: (monitor.top + monitor.bottom) / 2 };
+    // SAFETY: yalnız okuma; pencere o arada kapanırsa tutamak geçersizdir ve sonuç false olur.
+    matches!(unsafe { SHQueryUserNotificationState() }, Ok(state) if state == QUNS_PRESENTATION_MODE)
+        || covers(unsafe { GetForegroundWindow() })
+        || covers(unsafe { WindowFromPoint(center) })
+}
+
+/// Ekranın çalışma alanı: görev çubuğu, Dock ve başka kenar çubukları dışında kalan yer.
+pub fn work_area(monitor: Rect) -> Option<Rect> {
+    let rect = RECT { left: monitor.left, top: monitor.top, right: monitor.right, bottom: monitor.bottom };
+    unsafe {
+        let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(monitor, &mut info).as_bool().then(|| info.rcWork.into())
+    }
+}
+
 /// Masaüstü (simgelerin durduğu pencere) ekranı kaplar ama tam ekran uygulama değildir.
-fn is_desktop(hwnd: HWND) -> bool {
+pub fn is_desktop(hwnd: HWND) -> bool {
     let mut buf = [0u16; 16];
     let len = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
     let class = String::from_utf16_lossy(&buf[..len]);
     class == "WorkerW" || class == "Progman"
+}
+
+/// Bu noktada en üstte masaüstü ya da `own` mu görünüyor (arada başka uygulama penceresi yok).
+pub fn desktop_at(x: i32, y: i32, own: Option<Hwnd>) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
+    // SAFETY: yalnız okuma; pencere o arada kapanırsa tutamak geçersizdir ve sonuç false olur.
+    let root = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+    !root.is_invalid() && (is_desktop(root) || own == Some(Hwnd::new(root)))
 }
 
 /// Bağlı ekranlar (fiziksel piksel, Windows ölçeğiyle). Takılan/çıkarılan ekranı hemen görür.
@@ -204,6 +254,36 @@ pub fn make_tool_window(hwnd: Hwnd) {
         let style = (style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
         SetWindowLongPtrW(hwnd.raw(), GWL_EXSTYLE, style);
     }
+}
+
+/// Pencere tıklamada etkinleşmesin: WS_EX_NOACTIVATE yetmiyor, WebView'in alt penceresine tıklayınca
+/// `WM_MOUSEACTIVATE` üst pencereye çıkıyor, pencere öne geçip odak alıyordu (dock önizlemesi, masaüstü widget'ları).
+/// Ana iş parçacığında kurulur.
+pub fn no_mouse_activate(hwnd: Hwnd) {
+    use windows::Win32::UI::WindowsAndMessaging::{MA_NOACTIVATE, WM_MOUSEACTIVATE};
+    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        if msg == WM_MOUSEACTIVATE {
+            return LRESULT(MA_NOACTIVATE as isize);
+        }
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+    unsafe {
+        let _ = SetWindowSubclass(hwnd.raw(), Some(proc), 0x2D0D, 0);
+    }
+}
+
+/// Ekranı kaplayan ama tam ekran uygulama olmayan pencerenin işareti: Windows kabuğu da bu özelliğe bakar.
+const NOT_FULLSCREEN: PCWSTR = w!("NonRudeHWND");
+
+/// Pencereyi "tam ekran uygulama değil" diye işaretler (saydam widget katmanı bütün ekranları kaplar).
+pub fn mark_not_fullscreen(hwnd: Hwnd) {
+    unsafe {
+        let _ = SetPropW(hwnd.raw(), NOT_FULLSCREEN, Some(HANDLE(std::ptr::dangling_mut::<c_void>())));
+    }
+}
+
+pub fn not_fullscreen(hwnd: HWND) -> bool {
+    !unsafe { GetPropW(hwnd, NOT_FULLSCREEN) }.is_invalid()
 }
 
 /// Yazma kipi: ada normalde tıklanınca etkinleşmez (öndeki pencerenin odağı bozulmaz). Bir metin
@@ -372,7 +452,46 @@ fn quiet_hours_profile() -> Option<u32> {
 }
 
 /// Kabuk üzerinden açar; Görev Yöneticisi gibi yükseltme isteyen uygulamalar için gerekli.
+///
+/// Derin analiz 1-P1-01: ShellExecute soğuk açılışta saniyeler sürebilir. Çağrılar tek bir arka plan iş parçacığında
+/// (COM STA) yapılır. Ana iş parçacığından (senkron Tauri komutları) çağrılınca beklenmez: iş sıraya konur ve `true`
+/// döner, başarısızlık yalnız tanı kaydına yazılır. Diğer iş parçacıkları sonucu bekler.
 pub fn shell_open(file: &str) -> bool {
+    use std::sync::mpsc::{Sender, channel};
+    type Job = (String, Option<Sender<bool>>);
+    static WORKER: OnceLock<Option<std::sync::Mutex<Sender<Job>>>> = OnceLock::new();
+    let worker = WORKER.get_or_init(|| {
+        let (tx, rx) = channel::<Job>();
+        std::thread::Builder::new()
+            .name("zodyvel-shell".into())
+            .spawn(move || {
+                use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
+                let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+                for (file, reply) in rx {
+                    let ok = shell_execute(&file);
+                    if !ok {
+                        crate::debuglog::line("kabuk: açılamadı");
+                    }
+                    if let Some(reply) = reply {
+                        let _ = reply.send(ok);
+                    }
+                }
+            })
+            .ok()
+            .map(|_| std::sync::Mutex::new(tx))
+    });
+    let Some(worker) = worker else { return shell_execute(file) };
+    let on_main = std::thread::current().name() == Some("main");
+    let (reply, wait) = if on_main { (None, None) } else { let (t, r) = channel(); (Some(t), Some(r)) };
+    let sent = worker.lock().unwrap_or_else(|p| p.into_inner()).send((file.to_owned(), reply)).is_ok();
+    match (sent, wait) {
+        (false, _) => shell_execute(file),
+        (true, None) => true,
+        (true, Some(r)) => r.recv().unwrap_or(false),
+    }
+}
+
+fn shell_execute(file: &str) -> bool {
     let file = HSTRING::from(file);
     let result = unsafe { ShellExecuteW(None, w!("open"), &file, None, None, SW_SHOWNORMAL) };
     result.0 as isize > 32

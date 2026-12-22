@@ -21,7 +21,7 @@
 //!
 //! Bilerek yapılmayan (bkz. md/telefon-t4c.md): sertifika geçerlilik tarihleri (Android yaprak tarihleri
 //! güvenilmez).
-//! Doğrulanamayan telefon reddedilmez: "korumasız" işaretlenir ve kısıtlı çalışır (tasarım kararı).
+//! Doğrulanamayan telefon reddedilmez: "korumasız" işaretlenir ve kısıtlı çalışır (karar).
 //! Hata metinleri içerik/anahtar taşımaz.
 use p256::ecdsa::signature::hazmat::PrehashVerifier;
 use sha2::{Digest, Sha256, Sha384, Sha512};

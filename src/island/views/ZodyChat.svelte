@@ -10,11 +10,26 @@
   import { mascotMood, moodLabel, type Card, type ChatMessage } from '../../lib/chat';
   import { brainLabel, chat, clearChat, decide, say } from '../../lib/chat.svelte';
   import { startTyping } from '../../lib/store.svelte';
+  import { remote } from '../../lib/remote.svelte';
+  import RemoteTaskCard from '../parts/RemoteTaskCard.svelte';
+  import JobStartCard from '../parts/JobStartCard.svelte';
+  import ChatExtras from '../parts/ChatExtras.svelte';
+  import MergeStartCard from '../parts/MergeStartCard.svelte';
 
   interface Props {
     detail: boolean;
+    /** Uzaktan Kontrol görevi başladı: ada kapanır, çentik "Zody kontrolde" olur. */
+    onstarted?: () => void;
   }
-  let { detail }: Props = $props();
+  let { detail, onstarted }: Props = $props();
+  // Uzaktan Kontrol görev kartı (yalnız Ayarlar'da Deneysel açık ve erişim Orta iken düğme görünür).
+  let cardOpen = $state(false);
+  // Sohbetten açılan kartta görev metni hazır gelir.
+  let cardTask = $state('');
+  function openCard(text = '') {
+    cardTask = text;
+    cardOpen = true;
+  }
 
   let box = $state<HTMLInputElement>();
   let list = $state<HTMLDivElement>();
@@ -85,8 +100,12 @@
       <header class="head">
         <span class="ttl">Sohbet</span>
         <span class="sp"></span>
+        {#if remote.info?.enabled && !cardOpen}<button class="ghost use" onclick={() => openCard()}>Bilgisayarı kullan</button>{/if}
         {#if !empty}<button class="ghost" onclick={clearChat}>Temizle</button>{/if}
       </header>
+      {#if cardOpen && remote.info?.enabled}
+        <RemoteTaskCard info={remote.info} initial={cardTask} onclose={() => (cardOpen = false)} onstarted={() => ((cardOpen = false), onstarted?.())} />
+      {/if}
     {/if}
     <div class="msgs" class:fade={!detail && chat.messages.length > 2} bind:this={list} role="log" aria-label="Zody ile sohbet">
       {#if empty}
@@ -103,6 +122,9 @@
         <div class="row enter" class:me={m.from === 'me'} class:z={m.from === 'zody'}>
           <div class="bubble" class:me={m.from === 'me'} class:z={m.from === 'zody'} data-tone={m.tone}>
             <span>{m.text}</span>
+            {#if m.job}<JobStartCard messageId={m.id} card={m.job} slim={!detail} />{/if}
+            {#if m.merge}<MergeStartCard messageId={m.id} card={m.merge} slim={!detail} />{/if}
+            {#if m.lines || m.todo || m.save || m.watch}<ChatExtras {m} />{/if}
             {#if m.card}
               <!-- Minide kart tek satır: Zody'nin cümlesi + düğmeler; ayrıntılı satır ayrıntıda. -->
               <div class="card" class:slim={!detail} data-state={m.card.state}>
@@ -125,6 +147,18 @@
           </div>
         {/if}
       {/each}
+      {#if detail && chat.remoteHint && !chat.busy && !cardOpen}
+        <div class="row z enter">
+          <div class="bubble z" data-tone="hint">
+            {#if remote.info?.enabled}
+              <span>Bunu bilgisayarını kullanarak yapabilirim. Görevi sen onaylarsın.</span>
+              <div class="acts"><button class="yes" onclick={() => openCard(chat.remoteHint ?? '')}>Bilgisayarı kullan</button></div>
+            {:else}
+              <span>Bunu bilgisayarını kullanarak yapabilirdim: Ayarlar › Zody asistanı'nda Erişim'i Orta yap ve Uzaktan Kontrol (Deneysel)'i aç.</span>
+            {/if}
+          </div>
+        </div>
+      {/if}
       {#if chat.busy}
         <div class="row z enter"><span class="bubble z dots" aria-label="Düşünüyor"><i></i><i></i><i></i></span></div>
       {/if}
@@ -152,7 +186,7 @@
 
 <style>
   .chat {
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     display: flex;
     gap: 12px;
     margin: 0 10px 10px;
@@ -160,8 +194,6 @@
     border-radius: 18px;
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
-    background-image: var(--card-sheen);
   }
   .detail {
     padding: 14px 14px 14px 8px;
@@ -190,7 +222,7 @@
     width: 84px;
     height: 84px;
     border-radius: 50%;
-    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 24%, transparent) 0, transparent 70%);
+    background: none;
   }
   .detail .halo {
     width: 128px;
@@ -233,11 +265,10 @@
   }
   .brain {
     margin-top: 8px;
-    padding: 2px 8px;
-    border-radius: 999px;
+    padding: 0 6px;
     font-size: var(--fs-10-5);
     color: var(--text-3);
-    border: 1px solid var(--line);
+    text-align: center;
   }
 
   /* Sağ: sohbet */
@@ -270,6 +301,10 @@
   .ghost:hover {
     color: var(--text-2);
     background: var(--surface-2);
+  }
+  .ghost.use {
+    color: var(--text);
+    margin-right: 4px;
   }
   .msgs {
     flex: 1;
@@ -326,16 +361,16 @@
     color: var(--text);
   }
   .bubble.me {
-    background: color-mix(in srgb, var(--accent) 26%, var(--surface-2));
-    border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+    background: var(--wa-12);
+    border: 1px solid var(--line-strong);
     border-bottom-right-radius: 5px;
     color: var(--text);
   }
   .bubble[data-tone='warn'] {
-    border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+    border-color: var(--line-strong);
   }
   .bubble[data-tone='error'] {
-    border-color: color-mix(in srgb, var(--red) 45%, transparent);
+    border-color: var(--wa-30);
   }
   .detail .bubble {
     max-width: 78%;
@@ -384,23 +419,23 @@
     background: var(--surface-3);
   }
   .yes {
-    color: var(--on-accent);
-    background: var(--accent-soft);
+    color: var(--primary-ink);
+    background: var(--primary-bg);
     font-weight: 600;
   }
   .yes:hover {
-    background: color-mix(in srgb, var(--accent-soft), white 12%);
+    background: var(--primary-bg-hover);
   }
   .st {
     font-size: var(--fs-11);
     color: var(--text-3);
   }
   .card[data-state='allowed'] .st {
-    color: var(--green);
+    color: var(--text);
   }
   .card[data-state='failed'] .st,
   .card[data-state='expired'] .st {
-    color: var(--amber);
+    color: var(--text-2);
   }
 
   .chips {
@@ -414,12 +449,13 @@
     padding: 0 10px;
     border-radius: 999px;
     font-size: var(--fs-11-5);
-    color: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+    color: var(--text-2);
+    background: none;
+    border: 1px solid var(--line-strong);
   }
   .chip:hover {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--text);
+    background: var(--wa-6);
   }
 
   /* Düşünürken üç nokta (yalnız cevap beklerken). */
@@ -433,24 +469,14 @@
     height: 5px;
     border-radius: 50%;
     background: var(--text-3);
-    animation: dot 900ms var(--ease) infinite;
+    opacity: 0.4;
   }
+  /* Sade B: sürekli zıplama yok; üç durağan nokta. */
   .dots i:nth-child(2) {
-    animation-delay: 150ms;
+    opacity: 0.65;
   }
   .dots i:nth-child(3) {
-    animation-delay: 300ms;
-  }
-  @keyframes dot {
-    0%,
-    100% {
-      opacity: 0.35;
-      transform: translateY(0);
-    }
-    40% {
-      opacity: 1;
-      transform: translateY(-3px);
-    }
+    opacity: 0.9;
   }
 
   /* Yazı kutusu */
@@ -466,7 +492,7 @@
     border: 1px solid var(--line-strong);
   }
   .input:focus-within {
-    border-color: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+    border-color: var(--wa-30);
   }
   .input input {
     flex: 1;
@@ -501,8 +527,8 @@
     stroke-linejoin: round;
   }
   .send.ready {
-    color: var(--on-accent);
-    background: var(--accent-soft);
+    color: var(--primary-ink);
+    background: var(--primary-bg);
   }
   .send:disabled {
     cursor: default;

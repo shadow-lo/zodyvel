@@ -152,7 +152,7 @@
     font-size: var(--fs-12);
   }
   .note.err {
-    color: var(--red);
+    color: var(--text-2);
   }
   .acts {
     display: flex;
@@ -173,7 +173,7 @@
     cursor: default;
   }
   .acts .p {
-    color: var(--amber);
+    color: var(--text);
     font-weight: 600;
   }
 </style>

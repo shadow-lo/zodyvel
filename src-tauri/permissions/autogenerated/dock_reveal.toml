@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-reveal"
+description = "Enables the dock_reveal command without any pre-configured scope."
+commands.allow = ["dock_reveal"]
+
+[[permission]]
+identifier = "deny-dock-reveal"
+description = "Denies the dock_reveal command without any pre-configured scope."
+commands.deny = ["dock_reveal"]

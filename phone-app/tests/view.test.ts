@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ageText, approvalFor, buildAnswers, groupAgenda, isPast, remainText, sortSessions, statusText, statusTone, timeLabel } from '../src/lib/view';
-import type { AgendaItem, ApprovalInfo, SessionInfo } from '../src/lib/types';
+import { ageText, approvalFor, buildAnswers, groupAgenda, headTone, isPast, remainText, remoteLabel, sortSessions, statusText, statusTone, timeLabel } from '../src/lib/view';
+import type { AgendaItem, ApprovalInfo, LiveState, SessionInfo } from '../src/lib/types';
 
 const s = (id: string, status: string, started: number | null = 1000): SessionInfo => ({ id, tool: 'claude', name: id, folder: '', status, started, step: null, steps: null, reply: null });
 const ag = (date: string, time: string | null, title = 'x'): AgendaItem => ({ id: 1, date, time, title, minutes: 30, lead: 10, notify: !!time });
@@ -9,8 +9,24 @@ describe('durum', () => {
   it('bilinmeyen durum boşta sayılır', () => {
     expect(statusText('???')).toBe('boşta');
     expect(statusTone('???')).toBe('idle');
-    expect(statusTone('waiting_input')).toBe('amber');
+    expect(statusTone('waiting_input')).toBe('ask');
+    expect(statusTone('running')).toBe('work');
     expect(statusText('done')).toBe('tamamlandı');
+  });
+  it('başlık rengi en acil durumdan; bağlı değilken gri', () => {
+    const live = (sessions: SessionInfo[], remote: LiveState['remote'] = null, link = 'connected') => ({ link, sessions, approvals: [], remote }) as unknown as LiveState;
+    expect(headTone(null)).toBe('idle');
+    expect(headTone(live([s('a', 'running'), s('b', 'waiting_input')]))).toBe('ask');
+    expect(headTone(live([s('a', 'done'), s('b', 'running')]))).toBe('work');
+    expect(headTone(live([s('a', 'done')], { paused: false, started: 1 }))).toBe('remote');
+    expect(headTone(live([s('a', 'done')]))).toBe('idle');
+    expect(headTone(live([s('a', 'running')], null, 'retry'))).toBe('idle');
+  });
+  it('uzaktan kontrol etiketi', () => {
+    expect(remoteLabel(null, 0)).toBeNull();
+    expect(remoteLabel({ paused: false, started: 1000 }, 1000_000 + 3 * 60_000 + 5_000)).toBe('Zody bilgisayarı kontrol ediyor · 3 dk');
+    expect(remoteLabel({ paused: true, started: 0 }, 5)).toBe('Zody bilgisayar kontrolünü duraklattı');
+    expect(remoteLabel({ paused: false, started: 0 + 1 }, (1 + 3900) * 1000)).toBe('Zody bilgisayarı kontrol ediyor · 1 sa 5 dk');
   });
   it('bekleyenler üstte, sonra çalışanlar', () => {
     const r = sortSessions([s('a', 'done', 5), s('b', 'running', 1), s('c', 'waiting_approval', 0), s('d', 'running', 9)]);
@@ -25,8 +41,8 @@ describe('durum', () => {
 
 describe('süre', () => {
   it('çalışanda geçen süre, diğerinde yaş', () => {
-    expect(timeLabel(s('a', 'running', 1000), 1042_000)).toBe('0:42');
-    expect(timeLabel(s('a', 'running', 0), 3_725_000)).toBe('1:02:05');
+    expect(timeLabel(s('a', 'running', 1000), 1042_000)).toBe('0 dk');
+    expect(timeLabel(s('a', 'running', 0), 3_725_000)).toBe('1 sa 2 dk');
     expect(timeLabel(s('a', 'done', 0), 18 * 60_000)).toBe('18 dk');
     expect(timeLabel(s('a', 'done', null), 5)).toBe('');
     expect(ageText(30)).toBe('şimdi');

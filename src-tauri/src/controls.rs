@@ -7,6 +7,9 @@
 //!   belgelenmemiş `IPolicyConfig` (Windows'un ses ayarlarının kullandığı arayüz) üç rol için çağrılır.
 //! - Gece ışığı ve rahatsız etme için resmi API yok: Windows'un ayar sayfası açılır.
 //!
+//! - Ekran görüntüsü: bütün ekranlar tek PNG, Ekran Görüntüleri klasörüne; ada kendini çekimden çıkarır. Bölge seçimi
+//!   için Windows'un ekran alıntısı (`ms-screenclip:`) açılır.
+//!
 //! Arka planda iş yok: durum yalnız Kontroller ekranı açılınca ve bir ayar değiştirilince okunur.
 //! WinRT/COM çağrıları ana iş parçacığını bekletmesin diye engelleyici havuzda, MTA'da yapılır.
 
@@ -332,6 +335,8 @@ fn settings_page(page: &str) -> Option<&'static str> {
         "sound" => "ms-settings:sound",
         "nightlight" => "ms-settings:nightlight",
         "notifications" => "ms-settings:notifications",
+        // Ekran görüntüsü › Bölge seç: Windows'un kendi ekran alıntısı (Win+Shift+S ile aynı).
+        "screenclip" => "ms-screenclip:",
         _ => return None,
     })
 }
@@ -353,7 +358,20 @@ pub async fn controls_radio(kind: String, on: bool) -> Result<Controls, String> 
 
 #[tauri::command]
 pub async fn controls_volume(level: Option<u8>, muted: Option<bool>) -> Result<(), String> {
-    blocking(move || set_volume(level, muted)).await?
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // Kaydırıcı sürüklenirken çağrılar sırasız işleyebilir (her biri ayrı iş parçacığı): sıra numarası ve tek kilitle
+    // yalnız en son ses düzeyi uygulanır, eski değer yenisini ezmez (1-P1-11). Sessize alma hiç atlanmaz.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    static APPLY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let seq = SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    blocking(move || {
+        let _turn = APPLY.lock().unwrap_or_else(|p| p.into_inner());
+        if muted.is_none() && SEQ.load(Ordering::SeqCst) != seq {
+            return Ok(());
+        }
+        set_volume(level, muted)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -381,6 +399,171 @@ pub fn controls_open(page: String) -> Result<(), String> {
     if win::shell_open(uri) { Ok(()) } else { Err("Ayarlar açılamadı.".into()) }
 }
 
+// ---------------------------------------------------------------- ekran görüntüsü
+//
+// Kontroller › Ekran görüntüsü: bütün ekranlar (sanal masaüstü) tek PNG olarak Windows'un "Ekran Görüntüleri"
+// klasörüne yazılır (Win+PrtScn ile aynı yer). Ada çekim anında kendini görüntüden çıkarır
+// (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004+; desteklenmezse ada da görüntüde kalır, başka bir şey bozulmaz).
+// Dosya yolu arayüze gitmez: arayüz yalnız adı görür; "Aç" ve "Klasörde göster" son çekilen dosyada çalışır,
+// başka bir yol verilemez. Ağ yok, arka planda iş yok: yalnız düğmeye basınca.
+
+static LAST_SHOT: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// Windows'un Ekran Görüntüleri klasörü (yoksa oluşturulur); okunamazsa Resimler\Ekran Görüntüleri.
+fn screenshots_dir() -> Option<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Pictures, FOLDERID_Screenshots, KF_FLAG_CREATE, SHGetKnownFolderPath};
+    let known = |id: &GUID| -> Option<std::path::PathBuf> {
+        unsafe {
+            let p = SHGetKnownFolderPath(id, KF_FLAG_CREATE, None).ok()?;
+            let path = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as *const c_void));
+            path.map(std::path::PathBuf::from)
+        }
+    };
+    known(&FOLDERID_Screenshots).or_else(|| {
+        let dir = known(&FOLDERID_Pictures)?.join("Screenshots");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(dir)
+    })
+}
+
+/// "Zodyvel 2026-12-18 19.42.05.png"; aynı saniyede ikinci çekim " (2)" alır.
+fn shot_name(t: (i32, u32, u32, u32, u32, u32), n: u32) -> String {
+    let (y, mo, d, h, mi, s) = t;
+    let extra = if n > 1 { format!(" ({n})") } else { String::new() };
+    format!("Zodyvel {y:04}-{mo:02}-{d:02} {h:02}.{mi:02}.{s:02}{extra}.png")
+}
+
+/// Sanal masaüstünün (bütün ekranlar) RGB görüntüsü.
+fn grab_screen() -> Result<(Vec<u8>, i32, i32), String> {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+        DeleteObject, GetDC, GetDIBits, HGDIOBJ, ROP_CODE, ReleaseDC, SRCCOPY, SelectObject,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+    let (x, y, w, h) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    if w <= 0 || h <= 0 {
+        return Err("Ekran boyutu okunamadı.".into());
+    }
+    let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+    unsafe {
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return Err("Ekran alınamadı.".into());
+        }
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, HGDIOBJ(bmp.0));
+        let copied = BitBlt(mem, 0, 0, w, h, Some(screen), x, y, ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0));
+        let mut bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let rows = GetDIBits(mem, bmp, 0, h as u32, Some(bgra.as_mut_ptr().cast::<c_void>()), &mut bi, DIB_RGB_COLORS);
+        SelectObject(mem, old);
+        let _ = DeleteObject(HGDIOBJ(bmp.0));
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        if copied.is_err() || rows == 0 {
+            return Err("Ekran görüntüsü alınamadı.".into());
+        }
+    }
+    let rgb = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
+    Ok((rgb, w, h))
+}
+
+fn encode_png(rgb: &[u8], w: i32, h: i32) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, w as u32, h as u32);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    e.set_compression(png::Compression::Fast);
+    let mut writer = e.write_header().map_err(|_| "PNG yazılamadı.".to_owned())?;
+    writer.write_image_data(rgb).map_err(|_| "PNG yazılamadı.".to_owned())?;
+    drop(writer);
+    Ok(out)
+}
+
+/// Adayı çekimden çıkarır, ekranı alır, eski hâline döndürür ve dosyayı yazar.
+fn take_shot(island: Option<win::Hwnd>) -> Result<std::path::PathBuf, String> {
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+    let dir = screenshots_dir().ok_or("Ekran Görüntüleri klasörü bulunamadı.")?;
+    let hidden = island.is_some_and(|h| unsafe { SetWindowDisplayAffinity(h.raw(), WDA_EXCLUDEFROMCAPTURE) }.is_ok());
+    if hidden {
+        // DWM yeni ayarı bir sonraki karede uygular.
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
+    let grabbed = grab_screen();
+    if let (true, Some(h)) = (hidden, island) {
+        let _ = unsafe { SetWindowDisplayAffinity(h.raw(), WDA_NONE) };
+    }
+    let (rgb, w, h) = grabbed?;
+    let bytes = encode_png(&rgb, w, h)?;
+    let (y, mo, d, hh, mi, s, _) = win::local_time();
+    for n in 1..100 {
+        let path = dir.join(shot_name((y, mo, d, hh, mi, s), n));
+        // create_new: var olan dosyanın üstüne asla yazılmaz.
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                use std::io::Write;
+                file.write_all(&bytes).map_err(|_| "Dosya yazılamadı.".to_owned())?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err("Dosya yazılamadı.".into()),
+        }
+    }
+    Err("Dosya yazılamadı.".into())
+}
+
+/// Tam ekran görüntüsü alır; dönen değer yalnız dosya adıdır (yol arayüze gitmez).
+#[tauri::command]
+pub async fn controls_screenshot(window: tauri::WebviewWindow) -> Result<String, String> {
+    let island = window.hwnd().ok().map(win::Hwnd::new);
+    let path = blocking(move || take_shot(island)).await??;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    *LAST_SHOT.lock().unwrap_or_else(|p| p.into_inner()) = Some(path);
+    Ok(name)
+}
+
+/// Son çekilen görüntüyü açar (`file`) ya da Gezgin'de seçili gösterir (`folder`). Başka yol kabul edilmez.
+#[tauri::command]
+pub fn controls_screenshot_open(target: String) -> Result<(), String> {
+    let path = LAST_SHOT.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or("Görüntü bulunamadı.")?;
+    if !path.is_file() {
+        return Err("Görüntü taşınmış ya da silinmiş.".into());
+    }
+    match target.as_str() {
+        "file" => {
+            if win::shell_open(&path.to_string_lossy()) { Ok(()) } else { Err("Görüntü açılamadı.".into()) }
+        }
+        "folder" => {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new(win::windows_dir().join("explorer.exe"))
+                .raw_arg(format!("/select,\"{}\"", path.display()))
+                .spawn()
+                .map(|_| ())
+                .map_err(|_| "Klasör açılamadı.".into())
+        }
+        _ => Err("Geçersiz istek.".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,6 +575,13 @@ mod tests {
         assert_eq!(settings_page("notifications"), Some("ms-settings:notifications"));
         assert_eq!(settings_page("ms-settings:privacy"), None);
         assert_eq!(settings_page(""), None);
+        assert_eq!(settings_page("screenclip"), Some("ms-screenclip:"));
+    }
+
+    #[test]
+    fn screenshot_names_are_sortable_and_unique() {
+        assert_eq!(shot_name((2026, 12, 18, 9, 4, 5), 1), "Zodyvel 2026-12-18 09.04.05.png");
+        assert_eq!(shot_name((2026, 12, 18, 9, 4, 5), 2), "Zodyvel 2026-12-18 09.04.05 (2).png");
     }
 
     fn out(id: &str, name: &str) -> Output {

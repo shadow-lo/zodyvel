@@ -3,8 +3,9 @@
 // Maskottan bağımsız: çizim parts/Peek.svelte ve parts/Welcome.svelte, maskot mascot/index.ts'den gelir.
 
 import { inTauri } from '../lib/ipc';
-import { HELLO_MS, PEEK, peekPlan, startupGreeting, type Greeting } from '../lib/peek';
+import { HELLO_MS, HELLO_WIDE, OOBE_SIZE, PEEK, peekPlan, SETUP_LIST, startupGreeting, WAKE_ASK, WAKE_HI, WAKE_HI_MS, type Greeting } from '../lib/peek';
 import { data, saveSettings } from '../lib/store.svelte';
+import { themeOf } from '../lib/theme';
 import { MINI, type Size } from './levels';
 
 export class Greeter {
@@ -12,6 +13,12 @@ export class Greeter {
   peek = $state<{ wave: boolean; key: number } | null>(null);
   /** Açılış selamı ya da tanıtım turu. */
   greeting = $state<Greeting | null>(null);
+  /** Açılış selamının yanındaki tek bilgi (K2; Island hesaplar): varsa selam hapı genişler. */
+  info = $state<string | null>(null);
+  /** Hangi tur: Kokpit'in kurulum listesi ya da Zody/Saat'in üç adımlı turu. Tur açılırkenki temaya göre. */
+  tourKind = $state<'cockpit' | 'classic'>('classic');
+  /** Uyanış "Merhaba!"dan "Kurulum için tıkla"ya geçti (K5). */
+  wakeAsk = $state(false);
 
   #open: () => void;
   #ready = false;
@@ -19,40 +26,57 @@ export class Greeter {
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
   #holdTimer: ReturnType<typeof setTimeout> | undefined;
   #helloTimer: ReturnType<typeof setTimeout> | undefined;
+  #wakeTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** `open`: mini açılır (Island'da `pointer('hover')`). */
   constructor(open: () => void) {
     this.#open = open;
   }
 
-  /** Ayarlar yüklendikten sonra bir kez: ilk açılışta tur, sonra kısa selam. */
+  /** Ayarlar yüklendikten sonra bir kez: ilk açılışta tur (Kokpit'te uyanış), sonra kısa selam. */
   start(): void {
     // Tarayıcı önizlemesinde ayarlar kaydedilmez; tur yalnız adres #karsilama ile, selam #selam ile görünür.
+    // #uyanis: Kokpit temasında uyanış ve kurulum listesi.
     if (!inTauri) {
       const hash = location.hash;
-      data.settings.island.welcomed = !hash.includes('karsilama');
-      if (!hash.includes('selam') && !hash.includes('karsilama')) data.settings.island.greet = false;
+      const wake = hash.includes('uyanis');
+      if (wake) data.settings.appearance.layout = 'cockpit';
+      data.settings.island.welcomed = !hash.includes('karsilama') && !wake;
+      if (!hash.includes('selam') && !hash.includes('karsilama') && !wake) data.settings.island.greet = false;
     }
     this.#ready = true;
-    const greeting = startupGreeting(data.settings.island);
+    const greeting = startupGreeting(data.settings.island, this.#cockpit());
     if (greeting === 'hello') this.#hello();
-    else this.greeting = greeting;
+    else if (greeting === 'wake') this.#wake();
+    else if (greeting === 'oobe') this.greeting = 'oobe';
+    else if (greeting === 'tour') this.#tour();
   }
 
-  /** Ayarlardan "Turu yeniden göster" (welcomed=false geldi): tur açılır. */
+  /** Ayarlardan "Turu yeniden göster" (welcomed=false geldi): tur doğrudan açılır (uyanış yalnız ilk açılışta). */
   sync(welcomed: boolean): void {
-    if (this.#ready && !welcomed && this.greeting !== 'tour') {
+    if (this.#ready && !welcomed && this.greeting !== 'tour' && this.greeting !== 'wake' && this.greeting !== 'oobe') {
       this.cancel();
-      this.greeting = 'tour';
+      this.#endHello();
+      if (this.#cockpit()) this.#tour();
+      else this.greeting = 'oobe';
     }
+  }
+
+  /** Uyanış hapına tıklandı ya da göz atmada "Kuruluma devam et": tur (Kokpit'te kurulum listesi) açılır. */
+  beginTour(): void {
+    clearTimeout(this.#wakeTimer);
+    this.cancel();
+    this.#tour();
   }
 
   /**
    * Şeride gelindi (ada kapalı). true: peek ya da tur bu girişi üstlendi; false: Island her zamanki gibi
    * gecikmeden sonra mini açar (tıklama kipinde açmaz).
    */
-  enter(hoverDelayMs: number, notice: boolean): boolean {
-    if (this.greeting === 'tour') return true;
+  enter(hoverDelayMs: number, notice: boolean, urgent = notice): boolean {
+    // Tur ve uyanış girişi üstlenir: uyanışta mini açılmaz, kullanıcı tıklayınca tur gelir. Uyanışı yalnız
+    // gerçek bir bildirim (onay, bitti, OSD, uzaktan kontrol) bölebilir; boş Zody hapı ya da müzik bölmez.
+    if (this.greeting === 'tour' || ((this.greeting === 'wake' || this.greeting === 'oobe') && !urgent)) return true;
     const island = data.settings.island;
     const click = island.reveal === 'click';
     if (this.greeting === 'hello') {
@@ -93,6 +117,19 @@ export class Greeter {
     this.peek = null;
   }
 
+  /** Selam, uyanış ve tur bitince (greeting null) çözülür: prewarm bunu bekler, zamanlayıcıyla yoklamaz. */
+  settled(): Promise<void> {
+    return new Promise(resolve => {
+      const stop = $effect.root(() => {
+        $effect(() => {
+          if (this.greeting !== null) return;
+          resolve();
+          queueMicrotask(() => stop());
+        });
+      });
+    });
+  }
+
   finishTour(): void {
     this.greeting = null;
     if (!data.settings.island.welcomed) {
@@ -103,9 +140,13 @@ export class Greeter {
   }
 
   /** Peek, selam ya da tur sırasında adanın boyu; null: Island kendi boyunu kullanır. */
-  size(level: number, notice: boolean): Size | null {
-    if (this.greeting === 'tour') return MINI;
+  size(level: number, notice: boolean, urgent = notice): Size | null {
+    if (this.greeting === 'tour') return this.tourKind === 'cockpit' ? SETUP_LIST : MINI;
+    // Uyanış çentiğin canlı hapının (boş gözler, müzik, çalışan ajan) önüne geçer; gerçek bildirim önde kalır.
+    if (this.greeting === 'oobe') return level > 0 || urgent ? null : OOBE_SIZE;
+    if (this.greeting === 'wake') return level > 0 || urgent ? null : this.wakeAsk ? WAKE_ASK : WAKE_HI;
     if (level > 0 || notice) return null;
+    if (this.greeting === 'hello' && !this.peek) return this.info ? HELLO_WIDE : PEEK;
     return this.peek || this.greeting === 'hello' ? PEEK : null;
   }
 
@@ -128,6 +169,23 @@ export class Greeter {
   #endHello() {
     clearTimeout(this.#helloTimer);
     if (this.greeting === 'hello') this.greeting = null;
+  }
+
+  #cockpit(): boolean {
+    return themeOf(data.settings.appearance.layout).tour === 'cockpit';
+  }
+
+  #tour() {
+    this.tourKind = this.#cockpit() ? 'cockpit' : 'classic';
+    this.greeting = 'tour';
+  }
+
+  /** Kokpit uyanışı (K5): "Merhaba!" bir kez, sonra davet; hareket azaltılmışsa doğrudan davet. */
+  #wake() {
+    this.greeting = 'wake';
+    this.wakeAsk = data.settings.island.reduceMotion;
+    clearTimeout(this.#wakeTimer);
+    if (!this.wakeAsk) this.#wakeTimer = setTimeout(() => (this.wakeAsk = true), WAKE_HI_MS);
   }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "zodyvel",
-  "version": "0.9.0",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "description": "Zodyvel: Windows ekranının üst ortasında yaşayan, AI ajanlarını, müziği ve sistem yükünü gösteren hafif ada",
@@ -13,6 +13,7 @@
     "app": "tauri dev",
     "package": "tauri build",
     "exe": "tauri build --no-bundle && node scripts/copy-exe.mjs",
+    "yenile": "node scripts/yenile.mjs",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
@@ -25,7 +26,7 @@
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.6",
     "typescript": "^6.0.3",
-    "vite": "^8.3.4",
+    "vite": "~8.3.7",
     "vitest": "^5.0.4"
   }
 }

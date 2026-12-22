@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-shot"
+description = "Enables the island_shot command without any pre-configured scope."
+commands.allow = ["island_shot"]
+
+[[permission]]
+identifier = "deny-island-shot"
+description = "Denies the island_shot command without any pre-configured scope."
+commands.deny = ["island_shot"]

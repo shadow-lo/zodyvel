@@ -1,10 +1,10 @@
 //! `zodyvel-hook.exe`'yi sabit bir yere kopyalar: `%USERPROFILE%\.zodyvel\bin\`.
 //! Ayar dosyalarındaki yol, uygulama güncellense veya başka klasöre taşınsa da değişmez.
 //!
-//! Neden AppData değil: MSIX paketli bir uygulamanın (ör. Claude masaüstü) içinden başlatılan
+//! Neden AppData değil: MSIX paketli bir uygulamanın (ör. AI aracı masaüstü) içinden başlatılan
 //! süreçlerin AppData yazmaları paketin özel klasörüne yönlendirilir. O yol paket dışındaki
 //! araçlar (ör. Codex) için yoktur. Kullanıcı klasörünün kökü yönlendirilmez; `.codex` ve
-//! `.claude` da oradadır.
+//! `.<araç>` da oradadır.
 
 use std::fs;
 use std::path::PathBuf;
@@ -26,9 +26,24 @@ pub fn ready() -> bool {
     installed_path().is_file()
 }
 
+/// W3: köprü pipe'ın karşısındaki sürecin tam yolunu bu dosyayla karşılaştırır (bkz. `zodyvel_hook::SERVER_MARKER`).
+fn write_server_marker() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let target = installed_path().with_file_name("server.path");
+    if let Some(dir) = target.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let text = exe.to_string_lossy().into_owned();
+    if fs::read_to_string(&target).is_ok_and(|old| old == text) {
+        return;
+    }
+    let _ = fs::write(&target, text);
+}
+
 /// Paketteki köprü farklıysa sabit konuma kopyalar. Çalışan bir köprü dosyayı kilitliyorsa
 /// eski dosya yeniden adlandırılır (Windows çalışan exe'nin adının değişmesine izin verir).
 pub fn ensure() {
+    write_server_marker();
     let Some(source) = bundled_path() else { return };
     let target = installed_path();
     let Ok(new) = fs::read(&source) else { return };

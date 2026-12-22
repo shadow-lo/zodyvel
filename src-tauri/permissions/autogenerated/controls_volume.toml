@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-controls-volume"
+description = "Enables the controls_volume command without any pre-configured scope."
+commands.allow = ["controls_volume"]
+
+[[permission]]
+identifier = "deny-controls-volume"
+description = "Denies the controls_volume command without any pre-configured scope."
+commands.deny = ["controls_volume"]

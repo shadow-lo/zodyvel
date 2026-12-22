@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-click"
+description = "Enables the dock_click command without any pre-configured scope."
+commands.allow = ["dock_click"]
+
+[[permission]]
+identifier = "deny-dock-click"
+description = "Denies the dock_click command without any pre-configured scope."
+commands.deny = ["dock_click"]

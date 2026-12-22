@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byUrgency, categoryOf, chipStatus, contextHot, contextPercent, loopOf, modeBadge, rowStatus, todoProgress } from '../src/lib/agent-view';
+import { byUrgency, categoryOf, recentEdits, chipStatus, contextHot, contextPercent, loopOf, modeBadge, rowStatus, todoProgress } from '../src/lib/agent-view';
 import type { AgentStep } from '../src/lib/types';
 
 let id = 0;
@@ -7,9 +7,9 @@ const step = (kind: AgentStep['kind'], target: string, state: AgentStep['state']
 
 describe('categoryOf (Faz 7.1)', () => {
   it('sohbetin adı varsa klasör ayrı yazılır; ad zaten klasörse yazılmaz', () => {
-    expect(categoryOf({ project: 'Naber', category: 'Ödev' })).toBe('Ödev');
-    expect(categoryOf({ project: 'Ödev', category: 'Ödev' })).toBeNull();
-    expect(categoryOf({ project: 'Ödev 2', category: 'Ödev' })).toBeNull();
+    expect(categoryOf({ project: 'Naber', category: 'İlker' })).toBe('İlker');
+    expect(categoryOf({ project: 'İlker', category: 'İlker' })).toBeNull();
+    expect(categoryOf({ project: 'İlker 2', category: 'İlker' })).toBeNull();
     expect(categoryOf({ project: 'Naber' })).toBeNull();
   });
 });
@@ -91,4 +91,12 @@ it('rowStatus', () => {
   expect(rowStatus({ status: 'waiting_input', todos: [], statusSince: 0 }, 12 * 60_000)).toBe('Bekliyor · 12 dk');
   expect(rowStatus({ status: 'done', todos: [], statusSince: 0 }, 120_000)).toBe('Bitti · 2 dk');
   expect(rowStatus({ status: 'waiting_approval', todos: [], statusSince: 0 })).toBe('Onay bekliyor');
+});
+
+describe('recentEdits (G2)', () => {
+  it('en son değişen dosya başta, en çok n', () => {
+    const f = (name: string, step: number) => ({ path: name, name, added: 1, removed: 0, step });
+    expect(recentEdits([f('a', 3), f('b', 9), f('c', 5)]).map(x => x.name)).toEqual(['b', 'c']);
+    expect(recentEdits([])).toEqual([]);
+  });
 });

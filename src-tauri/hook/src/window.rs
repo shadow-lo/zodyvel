@@ -1,6 +1,6 @@
 //! Olayı gönderen aracın penceresi: adadaki "Terminale git" bu pencereyi öne getirir.
 //!
-//! Köprüyü araç (Claude Code, Codex) çalıştırır; araç da bir terminalde (Windows Terminal, konsol,
+//! Köprüyü araç (AI aracı, Codex) çalıştırır; araç da bir terminalde (Windows Terminal, konsol,
 //! VS Code…) ya da bir masaüstü uygulamasında çalışır. Köprü üst süreç zincirinde yukarı çıkar:
 //! 1. Zincirdeki ilk konsola bağlanıp konsol penceresini alır. Windows Terminal'de bu gizli sözde
 //!    konsoldur; sahibi Terminal penceresidir (`GA_ROOTOWNER`).

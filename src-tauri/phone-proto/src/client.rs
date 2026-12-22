@@ -138,6 +138,26 @@ impl Link {
         recv_json(&mut self.ch).map(Some)
     }
 
+    /// Ham soketin bir kopyası (aynı soket): bekleme süresi ayarı, kapatma ve başka iş parçacığında `peek` için.
+    /// Kopyadan okunmamalı; Noise çerçeveleri yalnız `recv` ile okunur.
+    pub fn try_clone_stream(&self) -> std::io::Result<TcpStream> {
+        self.ctl.try_clone()
+    }
+
+    /// G8b: ham ileti yollar (dosya aktarımı iletileri `xfer::Xfer` üretir).
+    pub fn send(&mut self, v: Value) -> Result<(), String> {
+        send_json(&mut self.ch, v)
+    }
+
+    /// G8b: `text`'i bu bağlantının sayacıyla ve el sıkışma özetine bağlı imzalar (`act` ile aynı sayaç). Dönen
+    /// (sayaç, DER imza) dosya kabulünde (`xy`) karşıya gider. Kimlik doğrulama `signer` içinde olur; hata → sayaç harcanmaz.
+    pub fn sign_text(&mut self, text: &str, signer: &dyn Signer) -> Result<(u64, Vec<u8>), String> {
+        let n = self.n + 1;
+        let sig = signer.sign(&signing_bytes(&self.ch.handshake_hash, n, text))?;
+        self.n = n;
+        Ok((n, sig))
+    }
+
     pub fn ping(&mut self) -> Result<(), String> {
         send_json(&mut self.ch, json!({"t": "ping"}))
     }

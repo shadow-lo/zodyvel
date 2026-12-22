@@ -6,7 +6,7 @@
 <p align="center"><b>A tiny island on top of your screen: AI agents, music, to-dos and system load, all in one glance, with Zody as your friendly assistant.</b></p>
 
 <p align="center">
-  <a href="https://github.com/shadow-lo/zodyvel-releases/releases/latest"><img alt="Download" src="https://img.shields.io/badge/download-latest%20release-8B7CFF?style=for-the-badge"></a>
+  <a href="https://github.com/shadow-lo/zodyvel/releases/latest"><img alt="Download" src="https://img.shields.io/badge/download-latest%20release-8B7CFF?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-6FE3CF?style=for-the-badge"></a>
 </p>
 <p align="center">
@@ -21,7 +21,7 @@
   <img src="docs/img/island.svg" alt="The Zodyvel island" width="720">
 </p>
 
-A lightweight "island" that lives at the top center of your Windows screen: AI agent status and approvals (Claude Code, Codex), the music that is playing, your to-dos and system load. Its mascot and assistant is **Zody**. There is also an optional Android companion app.
+A lightweight "island" that lives at the top center of your Windows screen: status and approvals for your AI coding tools, the music that is playing, your to-dos and system load. Its mascot and assistant is **Zody**. An Android companion app is in the source tree; the phone connection is turned off in current releases.
 
 > The app's interface is currently in Turkish.
 
@@ -43,18 +43,20 @@ A row of small dots that shows what is going on at a glance: sleeping, waiting, 
 
 ## ⬇️ Install
 
-Download the installer from the [latest release](https://github.com/shadow-lo/zodyvel-releases/releases/latest), run it, then move your mouse to the top center of the screen.
+Download the installer from the [latest release](https://github.com/shadow-lo/zodyvel/releases/latest), run it, then move your mouse to the top center of the screen.
 
-> The source code in this repository is at version 0.9.0. Installers (currently 0.11.0) are published in [zodyvel-releases](https://github.com/shadow-lo/zodyvel-releases/releases).
+> Source code and installers now live together in this repository. The app updates itself from here.
 
 ## ✨ Features
 
-- 🤖 **AI agents:** live status of Claude Code / Codex sessions, approve or deny tool requests from the island. Nothing is ever approved automatically; after 90 s the request falls back to the tool's own prompt.
+- 🤖 **AI agents:** live status of your AI coding sessions, approve or deny tool requests from the island. Nothing is ever approved automatically; after 90 s the request falls back to the tool's own prompt.
 - 🟣 **Zody theme and Dots:** a hover area with the next to-do, your agenda, one row per running session and quick links; top bar tabs cycle with the mouse wheel, Ctrl+Tab or arrow keys.
 - 🛠️ **Zody's jobs:** describe a task in plain words and Zody turns it into a job on the AI model you pick. Nothing starts until you press OK, and irreversible steps ask again. Job notes are stored encrypted.
 - 🐙 **GitHub, read-only:** summaries of issues and pull requests, plus fork review: a rule-based security pre-filter and per-fork AI notes. Diffs are read as text, forks are never cloned or built. It is a helper, not an antivirus.
-- ⏱️ **Scheduled jobs with a limit guard:** recurring jobs that pause before your Claude 5-hour or weekly limit and can pick the less busy account.
-- 📈 **Two-account Claude limit cards:** separate 5-hour and weekly usage for two different accounts, and an option to continue when the limit resets.
+- ⏱️ **Scheduled jobs with a limit guard:** recurring jobs that pause before your 5-hour or weekly AI limit and can pick the less busy account.
+- 📈 **Two-account limit cards:** separate 5-hour and weekly usage for two different accounts, and an option to continue when the limit resets.
+- 🧩 **Desktop widgets (off by default):** clock, to-dos, music, timer, notes, system, weather and more, pinned to the desktop or in a drawer at the screen edge.
+- 🚢 **Dock (experimental, off by default):** a Zodyvel bar in place of the Windows taskbar, with window previews, calendar, sound and power panels. Turn it off and the Windows taskbar comes back.
 - ✅ **To-dos:** one list with #project tags and filters, add them by telling Zody; stored encrypted with Windows DPAPI.
 - 🎵 **Music:** anything that supports Windows media controls (Spotify, YouTube in a browser, Media Player…).
 - 📊 **System load:** the same CPU/RAM/GPU counters as Task Manager.
@@ -89,7 +91,7 @@ Release signing keys are never part of the repo. `scripts/updater-key.mjs` creat
 
 Move the mouse to the top center of the screen and the island opens. Click for the overview, click again for the full panel. Esc or clicking outside collapses it. **Ctrl+Alt+Z** toggles the island; while an approval card is showing, **Ctrl+Alt+Enter** approves and **Ctrl+Alt+Backspace** denies.
 
-To connect Claude Code / Codex: tray icon → **Settings** → **Connections** → **Connect**, review the changes, then **Apply**. The existing file is backed up and only Zodyvel entries are added. For troubleshooting, start with `ZODYVEL_DEBUG=1`; event names are written to `%LOCALAPPDATA%\Zodyvel\debug.log`.
+To connect your AI coding tools: tray icon → **Settings** → **Connections** → **Connect**, review the changes, then **Apply**. The existing file is backed up and only Zodyvel entries are added. For troubleshooting, start with `ZODYVEL_DEBUG=1`; event names are written to `%LOCALAPPDATA%\Zodyvel\debug.log`.
 
 ## 🗂️ Layout
 

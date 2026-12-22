@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-new"
+description = "Enables the dock_new command without any pre-configured scope."
+commands.allow = ["dock_new"]
+
+[[permission]]
+identifier = "deny-dock-new"
+description = "Denies the dock_new command without any pre-configured scope."
+commands.deny = ["dock_new"]

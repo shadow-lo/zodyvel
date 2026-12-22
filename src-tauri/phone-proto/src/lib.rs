@@ -22,6 +22,7 @@ pub mod proto;
 #[cfg(feature = "bridge")]
 pub mod server;
 pub mod session;
+pub mod xfer;
 
 pub const NOISE_PARAMS: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 /// Tek çerçevenin (şifreli) en büyük boyutu; Noise sınırı 65535.

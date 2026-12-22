@@ -1,4 +1,4 @@
-//! Sistem tepsisi: ayarlar, adayı gizle/göster, sesler, Windows ile başlat ve çıkış.
+//! Sistem tepsisi: ayarlar, adayı gizle/göster, sesler, Windows ile başlat, Windows görev çubuğunu geri getir ve çıkış.
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -21,9 +21,11 @@ pub fn init(app: &AppHandle, sound_on: bool) -> tauri::Result<()> {
     // Kaynaklar (Mail, GitHub) açıkken: işaretliyken hiçbir kaynak ağa çıkmaz (bu oturum için).
     let sources_on = settings::current(app).features.sources;
     let pause = CheckMenuItem::with_id(app, "sources", "Kaynakları duraklat", sources_on, false, None::<&str>)?;
+    // Kaçış yolu: dock Windows görev çubuğunu gizlediyse her durumda geri getirir.
+    let taskbar = MenuItem::with_id(app, "taskbar", "Windows görev çubuğunu geri getir", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &toggle, &sound, &pause, &login, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &toggle, &sound, &pause, &login, &taskbar, &separator, &quit])?;
     app.manage(AutostartItem(login));
     app.manage(SoundItem(sound));
     app.manage(SourcesItem(pause));
@@ -50,6 +52,7 @@ pub fn init(app: &AppHandle, sound_on: bool) -> tauri::Result<()> {
                 let paused = sources::toggle_paused(app);
                 sync_sources(app, settings::current(app).features.sources, paused);
             }
+            "taskbar" => crate::dock::restore_now(app),
             "quit" => app.exit(0),
             _ => {}
         })

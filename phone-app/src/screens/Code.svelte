@@ -19,7 +19,7 @@
 <div class="screen">
   <div class="appbar"><h1>Kodu bilgisayara yaz</h1></div>
   <div class="body" style="gap:16px">
-    <div style="display:flex;justify-content:center;margin-top:8px"><Zody size="big" tone="amber" /></div>
+    <div style="display:flex;justify-content:center;margin-top:8px"><Zody size="big" tone="ask" /></div>
     <div style="text-align:center;font-weight:650;font-size:17px">Bilgisayarda "Telefon ekle" penceresine bu kodu yaz</div>
     <div class="code6">{#each codeDigits(code) as d}<span>{d}</span>{/each}</div>
     <div class="card small t2">Kodu bilgisayara <b>sen yazarsın</b>; ekranda hazır görünmez. Kod tutmazsa eşleşme iptal olur, biri araya girmeye çalışıyor olabilir.</div>

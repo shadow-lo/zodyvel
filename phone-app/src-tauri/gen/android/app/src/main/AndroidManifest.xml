@@ -28,6 +28,28 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- G8b: paylaşım menüsünde "Zodyvel'e gönder" (görseller ve belgeler; tek ya da çoklu). Dosyalar özgün baytlarıyla
+                 uygulamanın özel klasörüne kopyalanır; gönderme uygulamada cihaz kilidi doğrulamasıyla olur. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.*" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.*" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
         </activity>
 
         <provider

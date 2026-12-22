@@ -1,4 +1,4 @@
-//! Claude Code ve Codex bağlantı kurulumu.
+//! AI aracı ve Codex bağlantı kurulumu.
 //!
 //! - Ayar dosyasında yalnız bizim kayıtlarımız (`--zodyvel-hook-v1`) eklenir/kaldırılır; diğer her şey korunur.
 //! - Önce önizleme: hangi dosya, ne değişecek, yedek nereye. Uygulama yalnız önizlemeyle aynı dosya içeriğine yapılır.
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tauri::State;
-use zodyvel_hook::{AWAIT_FLAG, AWAIT_TIMEOUT_SECS, DECISION_TIMEOUT_SECS, MARKER, Mode, PLAN_TIMEOUT_SECS, Provider};
+use zodyvel_hook::{AWAIT_FLAG, AWAIT_TIMEOUT_SECS, DECISION_TIMEOUT_SECS, LIMIT_FLAG, LIMIT_TIMEOUT_SECS, MARKER, Mode, PLAN_TIMEOUT_SECS, Provider};
 
 use super::{AgentHub, hookbin, now_ms};
 
@@ -30,6 +30,7 @@ const CLAUDE_EVENTS: &[&str] = &[
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
+    "PostToolUseFailure",
     "PermissionRequest",
     "Notification",
     "Stop",
@@ -110,14 +111,26 @@ pub fn handler(provider: Provider, mode: Mode, event: &str, hook_path: &str) -> 
     }
 }
 
-/// Claude Code, adadan onay modu: tur sonunda arka planda adadan görev bekleyen ikinci kayıt
-/// (`asyncRewake`: oturumu meşgul etmez, görev gelince Claude'u uyandırır).
+/// AI aracı, adadan onay modu: tur sonunda arka planda adadan görev bekleyen ikinci kayıt
+/// (`asyncRewake`: oturumu meşgul etmez, görev gelince AI aracını uyandırır).
 fn await_handler(hook_path: &str) -> Value {
     json!({
         "type": "command",
         "command": hook_path,
         "args": [MARKER, "--provider", "claude", "--mode", Mode::Interactive.as_str(), AWAIT_FLAG],
         "timeout": AWAIT_TIMEOUT_SECS,
+        "asyncRewake": true,
+    })
+}
+
+/// L1: plan limitine takılan turda arka planda Zodyvel'in "devam" kararını bekleyen köprü (`StopFailure`,
+/// yalnız `rate_limit` eşleşmesi). Karar yoksa süre dolunca sessizce çıkar.
+fn limit_handler(hook_path: &str) -> Value {
+    json!({
+        "type": "command",
+        "command": hook_path,
+        "args": [MARKER, "--provider", "claude", "--mode", Mode::Interactive.as_str(), LIMIT_FLAG],
+        "timeout": LIMIT_TIMEOUT_SECS,
         "asyncRewake": true,
     })
 }
@@ -169,6 +182,8 @@ pub struct Found {
     pub waits_on_plan: bool,
     /// Tur sonunda adadan görev bekleyen kayıt var mı.
     pub awaits_task: bool,
+    /// Limite takılan turda devam kararı bekleyen kayıt var mı (L1).
+    pub awaits_limit: bool,
 }
 
 pub fn parse(text: Option<&str>) -> Result<Map<String, Value>, String> {
@@ -197,6 +212,7 @@ pub fn scan(root: &Map<String, Value>) -> Found {
                     found.waits_on_pre_tool |= event == "PreToolUse" && timeout > DECISION_TIMEOUT_SECS;
                     found.waits_on_plan |= event == "PermissionRequest" && timeout > PLAN_TIMEOUT_SECS;
                     found.awaits_task |= event == "Stop" && contains(handler, AWAIT_FLAG);
+                    found.awaits_limit |= event == "StopFailure" && contains(handler, LIMIT_FLAG);
                     if !found.events.contains(event) {
                         found.events.push(event.clone());
                     }
@@ -245,6 +261,9 @@ pub fn plan(provider: Provider, root: Map<String, Value>, action: Action, hook_p
                 return Err(format!("`{event}` kaydı beklenen biçimde değil; otomatik düzenlenmedi."));
             };
             list.push(json!({ "hooks": handlers(provider, mode, event, hook_path) }));
+            if provider == Provider::Claude && mode == Mode::Interactive && *event == "StopFailure" {
+                list.push(json!({ "matcher": "rate_limit", "hooks": [limit_handler(hook_path)] }));
+            }
         }
         let how = match mode {
             Mode::Interactive => format!(
@@ -259,6 +278,9 @@ pub fn plan(provider: Provider, root: Map<String, Value>, action: Action, hook_p
                 "Tur bitince arka planda adadan görev beklenir (en çok {} saat); gönderdiğin görevle Claude uyanır.",
                 AWAIT_TIMEOUT_SECS / 3600
             ));
+            changes.push(
+                "Plan limitine takılan turda arka planda Zodyvel beklenir; limit yenilenince (ayara göre sorarak ya da kendiliğinden) Claude kaldığı yerden devam eder.".into(),
+            );
         }
     }
     if before.ours > 0 {
@@ -368,7 +390,7 @@ pub fn inspect(provider: Provider, last_event_at: Option<u64>) -> Inspection {
             out.events = found.events;
             out.legacy = found.legacy;
             out.needs_update =
-                provider == Provider::Claude && found.interactive && !(found.waits_on_pre_tool && found.waits_on_plan && found.awaits_task);
+                provider == Provider::Claude && found.interactive && !(found.waits_on_pre_tool && found.waits_on_plan && found.awaits_task && found.awaits_limit);
         }
         Err(e) => out.error = Some(e),
     }
@@ -448,6 +470,29 @@ pub(super) fn remember(setup: &Setup, provider: Provider, path: PathBuf, bytes: 
     view
 }
 
+/// Dosya başına en çok bu kadar yedek kalır (W3, DERIN 3.6): `~/.<araç>/settings.json` `env` altında anahtar
+/// tutabiliyor; her kurulumda bir düz metin kopya daha birikmesin.
+const BACKUPS_KEPT: usize = 3;
+
+/// Aynı dosyanın en yeni `BACKUPS_KEPT` yedeği dışındakileri siler. Ad sonundaki zaman damgası sabit uzunlukta
+/// olduğu için ada göre sıralama zamana göre sıralamadır.
+fn prune_backups(path: &Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().map(|n| n.to_string_lossy().into_owned())) else { return };
+    let prefix = format!("{name}.zodyvel-backup-");
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut backups: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".json")))
+        .map(|e| e.path())
+        .collect();
+    backups.sort();
+    let extra = backups.len().saturating_sub(BACKUPS_KEPT);
+    for old in &backups[..extra] {
+        let _ = fs::remove_file(old);
+    }
+}
+
 fn backup_path(path: &Path) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     path.with_file_name(format!("{name}.zodyvel-backup-{}.json", now_ms()))
@@ -476,6 +521,7 @@ pub fn connections_apply(
     if let Some(bytes) = &current {
         let backup = preview.backup.clone().unwrap_or_else(|| backup_path(&preview.path));
         fs::write(backup, bytes).map_err(|e| format!("Yedek alınamadı; dosyaya dokunulmadı: {e}"))?;
+        prune_backups(&preview.path);
     }
     let tmp = preview.path.with_extension("json.zodyvel-tmp");
     fs::write(&tmp, &preview.text).map_err(|e| format!("Yazılamadı: {e}"))?;
@@ -521,10 +567,15 @@ mod tests {
         assert_eq!(perm["timeout"], PLAN_TIMEOUT_SECS + 15);
         assert_eq!(pre[1]["hooks"][0]["timeout"], DECISION_TIMEOUT_SECS + 15);
         // Stop'ta ikinci kayıt: tur sonunda adadan görev bekleyen arka plan köprüsü.
-        assert_eq!(scan(&out).ours, CLAUDE_EVENTS.len() + 1);
+        assert_eq!(scan(&out).ours, CLAUDE_EVENTS.len() + 2);
         let waiter = &out["hooks"]["Stop"][0]["hooks"][1];
         assert_eq!((waiter["asyncRewake"].as_bool(), waiter["args"][5].as_str()), (Some(true), Some(AWAIT_FLAG)));
         assert!(scan(&out).awaits_task);
+        // StopFailure'da ayrı grup: yalnız rate_limit eşleşmesinde devam kararı bekleyen köprü.
+        let limit = &out["hooks"]["StopFailure"][1];
+        assert_eq!(limit["matcher"], "rate_limit");
+        assert_eq!((limit["hooks"][0]["asyncRewake"].as_bool(), limit["hooks"][0]["args"][5].as_str()), (Some(true), Some(LIMIT_FLAG)));
+        assert!(scan(&out).awaits_limit);
         assert!(scan(&out).interactive);
         // Anahtar sırası korunur.
         assert_eq!(out.keys().next().map(String::as_str), Some("model"));
@@ -561,7 +612,7 @@ mod tests {
         assert_eq!(scan(&mid).legacy, 1);
 
         let keep_legacy = reparse(&plan(Provider::Codex, mid.clone(), Action::Remove { remove_legacy: false }, HOOK).unwrap());
-        assert_eq!(scan(&keep_legacy), Found { ours: 0, interactive: false, legacy: 1, events: vec![], waits_on_pre_tool: false, waits_on_plan: false, awaits_task: false });
+        assert_eq!(scan(&keep_legacy), Found { ours: 0, interactive: false, legacy: 1, events: vec![], waits_on_pre_tool: false, waits_on_plan: false, awaits_task: false, awaits_limit: false });
 
         let clean = reparse(&plan(Provider::Codex, mid, Action::Remove { remove_legacy: true }, HOOK).unwrap());
         assert_eq!(scan(&clean).legacy, 0);
@@ -598,6 +649,20 @@ mod tests {
         let after = read(&file).unwrap().as_deref().map(digest);
         assert_ne!(before, after);
         assert!(backup_path(&file).to_string_lossy().contains("hooks.json.zodyvel-backup-"));
+        for t in 1_700_000_000_001u64..=1_700_000_000_005 {
+            fs::write(dir.join(format!("hooks.json.zodyvel-backup-{t}.json")), "{}").unwrap();
+        }
+        fs::write(dir.join("other.json.zodyvel-backup-1700000000000.json"), "{}").unwrap();
+        prune_backups(&file);
+        let mut left: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, [
+            "hooks.json",
+            "hooks.json.zodyvel-backup-1700000000003.json",
+            "hooks.json.zodyvel-backup-1700000000004.json",
+            "hooks.json.zodyvel-backup-1700000000005.json",
+            "other.json.zodyvel-backup-1700000000000.json",
+        ], "en yeni 3 kalır, başka dosyanın yedeğine dokunulmaz");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -623,5 +688,6 @@ mod tests {
         let observe = reparse(&plan(Provider::Claude, Map::new(), Action::Install { mode: Mode::Observe, remove_legacy: false }, HOOK).unwrap());
         assert!(!scan(&observe).waits_on_plan);
         assert!(!scan(&observe).awaits_task);
+        assert!(!scan(&observe).awaits_limit);
     }
 }

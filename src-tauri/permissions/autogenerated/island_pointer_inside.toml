@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-pointer-inside"
+description = "Enables the island_pointer_inside command without any pre-configured scope."
+commands.allow = ["island_pointer_inside"]
+
+[[permission]]
+identifier = "deny-island-pointer-inside"
+description = "Denies the island_pointer_inside command without any pre-configured scope."
+commands.deny = ["island_pointer_inside"]

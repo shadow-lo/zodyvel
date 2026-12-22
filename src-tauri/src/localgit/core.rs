@@ -253,7 +253,7 @@ pub fn pathspec(paths: &[String]) -> Vec<u8> {
 /// Git'in hata metni bir giriş (kimlik) hatası mı.
 pub fn auth_failed(stderr: &str) -> bool {
     let s = stderr.to_lowercase();
-    ["authentication failed", "could not read username", "could not read password", "terminal prompts disabled", "permission denied (publickey)", "invalid username or password", "403", "401"]
+    ["authentication failed", "could not read username", "could not read password", "terminal prompts disabled", "permission denied (publickey)", "invalid username or password", "returned error: 403", "returned error: 401"]
         .iter()
         .any(|x| s.contains(x))
 }
@@ -573,13 +573,13 @@ mod tests {
 
     #[test]
     fn desktop_paths_latin1_and_utf16() {
-        let mut bytes = b"\x00\x05path\"C:\\Users\\kullanici\\Masa\xfcst\xfc\\work\\Api\"\x10".to_vec();
+        let mut bytes = b"\x00\x05path\"C:\\Users\\ali\\OneDrive\\Masa\xfcst\xfc\\work\\Api\"\x10".to_vec();
         for unit in "D:\\Kod\\Şirket".encode_utf16() {
             bytes.extend_from_slice(&unit.to_le_bytes());
         }
         bytes.extend_from_slice(&[0, 0]);
         let found = desktop_paths(&bytes);
-        assert!(found.contains(&"C:\\Users\\kullanici\\Masaüstü\\work\\Api".to_string()), "{found:?}");
+        assert!(found.contains(&"C:\\Users\\ali\\OneDrive\\Masaüstü\\work\\Api".to_string()), "{found:?}");
         assert!(found.contains(&"D:\\Kod\\Şirket".to_string()), "{found:?}");
     }
 
@@ -592,5 +592,8 @@ mod tests {
         assert_eq!(env[2].1, "AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46Z2hwX2FiYw==");
         assert!(auth_failed("fatal: Authentication failed for 'https://github.com/a/b.git/'"));
         assert!(!auth_failed("fatal: Not possible to fast-forward, aborting."));
+        assert!(auth_failed("fatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403"));
+        // Yoldaki ya da commit kimliğindeki rakamlar giriş hatası sayılmaz.
+        assert!(!auth_failed("To C:/Temp/zodyvel-exec-push-14032/remote.git\n ! [rejected] main -> main (fetch first)"));
     }
 }

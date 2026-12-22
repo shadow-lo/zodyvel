@@ -1,6 +1,6 @@
 [package]
 name = "zodyvel"
-version = "0.9.0"
+version = "0.13.0"
 description = "Zodyvel: AI ajanları, müzik ve sistem yükü için hafif Windows adası"
 edition = "2024"
 publish = false
@@ -19,12 +19,14 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 # Sıralı JSON: kullanıcının ayar dosyalarını düzenlerken anahtar sırası korunur.
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 zodyvel-hook = { path = "hook" }
 # Telefon köprüsü (Plan 3 · T2): Noise kanalı, eşleştirme, imzalı eylemler (kendi sınamaları kutuda).
 zodyvel-phone-proto = { path = "phone-proto" }
 # Tauri zaten derliyor; kapak resmini data: adresine çevirmek için.
 base64 = "0.23"
+# Uzaktan Kontrol ekran görüntüsü (Faz 14a): PNG kodlama. Cargo.lock'ta zaten var (Tauri kullanıyor).
+png = "0.17"
 # Zody araç sunucusu jetonu için işletim sistemi rastgeleliği (phone-proto ile aynı sürüm, ayrıca derlenmez).
 rand = "0.8"
 # Tauri'nin WebView2 bağlaması (aynı sürüm): boştayken WebView2'den önbellek bırakmasını istemek için.
@@ -36,34 +38,55 @@ windows = { version = "0.62", features = [
   "Devices_Radios",
   "Foundation",
   "Foundation_Collections",
+  # Müzik kapağını küçültmek (1-P1-05).
+  "Graphics_Imaging",
   "Media_Control",
   "Networking_Connectivity",
   # Kaynaklar (Mail: TLS soket, GitHub: HTTP). Yeni paket yok, WinRT'nin kendisi.
   "Networking_Sockets",
   "Storage_Streams",
+  # Dock (notifs.rs): bildirim dinleyici ve bildirimin uygulama adı.
+  "ApplicationModel",
+  "UI_Notifications",
+  "UI_Notifications_Management",
   "Web_Http",
   "Web_Http_Filters",
   "Web_Http_Headers",
+  # Pil: sistem pilini USB UPS'ten ayırmak (SetupAPI).
+  "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  # W5: GPU kartları ve VRAM (DXGI).
+  "Win32_Graphics_Dxgi",
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Security_Credentials",
+  # Yapılacaklar dosyası DPAPI ile şifreli (Z6).
+  "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem",
+  # Dock: paketli uygulamanın AUMID'si (GetApplicationUserModelId).
+  "Win32_Storage_Packaging_Appx",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   # Raf → AI: dosya yolunu panoya yazmak (CF_UNICODETEXT).
   "Win32_System_DataExchange",
+  # Eski kopyayı bulup kapatmak (takeover.rs).
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_IO",
+  # Ses yardımcısı Job Object içinde: ana uygulama kapanınca o da kapanır.
+  "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_Ole",
   "Win32_System_Performance",
   "Win32_System_Pipes",
   "Win32_System_Power",
+  # Sistem: uygulama belleği (GetProcessMemoryInfo, 1-P1-07).
+  "Win32_System_ProcessStatus",
   "Win32_System_Registry",
   "Win32_System_RemoteDesktop",
   "Win32_System_SystemInformation",
@@ -71,6 +94,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Variant",
   "Win32_System_WinRT",
   "Win32_UI_Accessibility",
+  "Win32_UI_Controls",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",

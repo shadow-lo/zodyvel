@@ -1,6 +1,6 @@
 // Dosya rafı (Özellikler → "Dosya rafı"): saf yardımcılar. Sürükle-bırak işini Rust yapar (src-tauri/src/shelf.rs).
 
-import type { AgentSession, ShelfItem, ShelfSent } from './types';
+import type { AgentSession, PhoneXfer, ShelfItem, ShelfSent } from './types';
 
 /** Raftan dışarı sürükleme bu kadar piksel kımıldayınca başlar (tıklama sürükleme sayılmaz). */
 export const DRAG_PX = 4;
@@ -53,7 +53,7 @@ export function sendChip(attach: boolean, hot: boolean): string {
   return attach ? 'dosya eklenir' : 'yolu kopyala';
 }
 
-/** Gönderim notu: "rapor.pdf → Psrc · göreve eklendi". */
+/** Gönderim notu: "rapor.pdf → Demo · göreve eklendi". */
 export function sentText(sent: Pick<ShelfSent, 'how' | 'focused' | 'count' | 'name' | 'error'>, target: string): string {
   if (sent.error) return `${target}: ${sent.error}`;
   const what = sent.count > 1 ? `${sent.count} dosya` : sent.name;
@@ -64,4 +64,77 @@ export function sentText(sent: Pick<ShelfSent, 'how' | 'focused' | 'count' | 'na
 /** Nokta dikdörtgenin (payla genişletilmiş) dışında mı: raftaki kart adadan çıkınca Windows sürüklemesine geçer. */
 export function outside(x: number, y: number, r: { left: number; top: number; right: number; bottom: number }, pad = 6): boolean {
   return x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad;
+}
+
+// ---------- Telefon dosya aktarımı (G8a) ----------
+
+/** 1536 → "1,5 KB", 2 MB → "2,0 MB". */
+export function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let value = bytes / 1024;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i++;
+  }
+  return `${value.toFixed(value >= 100 ? 0 : 1).replace('.', ',')} ${units[i]}`;
+}
+
+/** 0–100; boyut bilinmiyorsa 0. */
+export function xferPercent(x: Pick<PhoneXfer, 'size' | 'done'>): number {
+  return x.size > 0 ? Math.max(0, Math.min(100, Math.floor((x.done / x.size) * 100))) : 0;
+}
+
+const WHY: Record<string, string> = {
+  ext: 'çalıştırılabilir dosya engellendi',
+  size: 'boyut sınırını aşıyor',
+  empty: 'dosya boş',
+  name: 'dosya adı geçersiz',
+  hash: 'doğrulama tutmadı',
+  chunk: 'parçalar bozuldu',
+  disk: 'diske yazılamadı',
+  busy: 'başka bir aktarım sürüyor',
+  rate: 'çok fazla teklif',
+  disabled: 'bu telefon için aktarım kapalı',
+  declined: 'telefonda reddedildi',
+  denied: 'telefonda onaylanmadı',
+  timeout: 'zaman aşımı',
+  disconnected: 'bağlantı koptu',
+  io: 'dosya okunamadı',
+  cancelled: 'iptal edildi',
+};
+
+/** Aktarım satırının alt yazısı: "telefona gidiyor %62" / "Telefondan geldi · 4,8 MB" / "Engellendi: …". */
+export function xferText(x: PhoneXfer): string {
+  const size = sizeText(x.size);
+  if (x.state === 'failed') return `${x.dir === 'in' && x.why === 'ext' ? 'Engellendi' : 'Başarısız'}: ${WHY[x.why ?? ''] ?? x.why ?? 'bilinmeyen hata'}`;
+  if (x.state === 'cancelled') return 'İptal edildi, yarım dosya silindi';
+  if (x.state === 'done') return x.dir === 'in' ? `Telefondan geldi · ${size} · SHA-256 ✓` : `Telefona gitti · ${size} · SHA-256 ✓`;
+  if (x.state === 'offered') return `${size} · telefonda onay bekleniyor`;
+  return `${size} · ${x.dir === 'in' ? 'telefondan geliyor' : 'telefona gidiyor'} %${xferPercent(x)}`;
+}
+
+/** Süren aktarım mı (İptal düğmesi görünür). */
+export function xferActive(x: Pick<PhoneXfer, 'state'>): boolean {
+  return x.state === 'offered' || x.state === 'running';
+}
+
+const KEEP = 6;
+
+/** Olayı listeye işler (aynı kimlik güncellenir, yeni olan başa), en çok `KEEP` satır tutulur; bitmişler en önce düşer. */
+export function upsertXfer(list: PhoneXfer[], event: PhoneXfer): PhoneXfer[] {
+  const rest = list.filter(x => x.id !== event.id);
+  const next = [event, ...rest];
+  while (next.length > KEEP) {
+    let at = -1;
+    for (let i = next.length - 1; i >= 0; i--) {
+      if (!xferActive(next[i]!)) {
+        at = i;
+        break;
+      }
+    }
+    next.splice(at === -1 ? next.length - 1 : at, 1);
+  }
+  return next;
 }

@@ -1,5 +1,5 @@
-//! Adadan yeni görev ve kapanmış oturuma devam (plan 1.3, 1.4). Claude Code arka planda, pencere açmadan
-//! `claude -p` olarak oturumun klasöründe başlar; oturum hook köprüsüyle adaya düşer, onaylar mevcut
+//! Adadan yeni görev ve kapanmış oturuma devam (plan 1.3, 1.4). AI aracı arka planda, pencere açmadan
+//! `ai -p` olarak oturumun klasöründe başlar; oturum hook köprüsüyle adaya düşer, onaylar mevcut
 //! onay kartından gelir (`-p`'de onay isteyen her araç PermissionRequest hook'una sorulur). İstek
 //! `--input-format stream-json` ile girdiden verilir: komut satırında metin yok (Windows tırnaklama,
 //! uzunluk sınırı), girdi açık kaldıkça oturum sonraki görevleri de alır. Boşta `IDLE` kalan sürecin
@@ -88,7 +88,7 @@ fn enabled(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Claude Code'un kayıt klasörü: `CLAUDE_CONFIG_DIR` ya da `%USERPROFILE%\.claude`, altında `projects`.
+/// AI aracının kayıt klasörü: `*_CONFIG_DIR` ya da `%USERPROFILE%\.<araç>`, altında `projects`.
 pub(crate) fn projects_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
@@ -96,7 +96,7 @@ pub(crate) fn projects_dir() -> PathBuf {
         .join("projects")
 }
 
-/// `claude` komutu: PATH'te `claude.exe` (yerel kurulum) ya da `claude.cmd` (npm), yoksa bilinen yerler.
+/// `ai` komutu: PATH'te `ai.exe` (yerel kurulum) ya da `ai.cmd` (npm), yoksa bilinen yerler.
 pub(crate) fn claude_exe() -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -164,7 +164,7 @@ fn folder(cwd: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Claude Code'u klasörde başlatır, ilk isteği girdiye yazar, çıktıyı ve bitişi izleyen iş parçacığını kurar.
+/// AI aracını klasörde başlatır, ilk isteği girdiye yazar, çıktıyı ve bitişi izleyen iş parçacığını kurar.
 fn spawn(app: &AppHandle, cwd: &Path, args: &[&str], session: &str, no: Option<u32>, prompt: &str) -> Result<(), String> {
     let exe = claude_exe().ok_or("Claude Code bulunamadı (claude komutu PATH'te yok).")?;
     let mut command = Command::new(exe);
@@ -310,7 +310,7 @@ pub fn send(app: &AppHandle, session: &str, text: &str) -> Result<(), String> {
 }
 
 /// Raftan bırakılan dosyalar (K5): metin ve resim bloklarıyla bir kullanıcı mesajı. Tur sürerken de
-/// yazılabilir; Claude Code girdideki mesajı sıradaki tur olarak alır.
+/// yazılabilir; AI aracı girdideki mesajı sıradaki tur olarak alır.
 pub fn send_content(app: &AppHandle, session: &str, content: Value) -> Result<(), String> {
     write_line(app, session, &message_line(session, content))
 }
@@ -347,7 +347,7 @@ pub fn task_stop(hub: State<'_, Arc<TaskHub>>, session: String) -> Result<(), St
 #[cfg(windows)]
 pub(crate) fn kill_tree(pid: u32) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let status = Command::new("taskkill")
+    let status = Command::new(crate::win::system32("taskkill.exe"))
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -371,7 +371,7 @@ pub async fn list_recent_projects(app: AppHandle) -> Result<Vec<history::Recent>
     tauri::async_runtime::spawn_blocking(|| history::recent(&projects_dir(), 8)).await.map_err(|e| e.to_string())
 }
 
-/// "Kapanmış ▾": adada açık olmayan son Claude oturumları.
+/// "Kapanmış ▾": adada açık olmayan son AI aracı oturumları.
 #[tauri::command]
 pub async fn list_closed_sessions(app: AppHandle, hub: State<'_, Arc<AgentHub>>, limit: Option<usize>) -> Result<Vec<history::Closed>, String> {
     enabled(&app)?;
@@ -388,7 +388,7 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || crate::win::pick_folder(owner, "Görev için klasör seç")).await.map_err(|e| e.to_string())
 }
 
-/// Yeni görev: Claude Code klasörde arka planda başlar. `permission`: "default" ya da "acceptEdits".
+/// Yeni görev: AI aracı klasörde arka planda başlar. `permission`: "default" ya da "acceptEdits".
 #[tauri::command]
 pub fn start_task(app: AppHandle, hub: State<'_, Arc<TaskHub>>, cwd: String, prompt: String, permission: String) -> Result<Started, String> {
     enabled(&app)?;
@@ -408,7 +408,7 @@ pub fn start_task(app: AppHandle, hub: State<'_, Arc<TaskHub>>, cwd: String, pro
     Ok(Started { task_no: no, session_id: session })
 }
 
-/// Kapanmış oturuma devam: `claude -p --resume <kimlik>` oturumun kendi klasöründe.
+/// Kapanmış oturuma devam: `ai -p --resume <kimlik>` oturumun kendi klasöründe.
 #[tauri::command]
 pub fn resume_session(app: AppHandle, agents: State<'_, Arc<AgentHub>>, session_id: String, cwd: String, prompt: String) -> Result<(), String> {
     enabled(&app)?;

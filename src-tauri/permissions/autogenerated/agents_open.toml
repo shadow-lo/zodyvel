@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-open"
+description = "Enables the agents_open command without any pre-configured scope."
+commands.allow = ["agents_open"]
+
+[[permission]]
+identifier = "deny-agents-open"
+description = "Denies the agents_open command without any pre-configured scope."
+commands.deny = ["agents_open"]

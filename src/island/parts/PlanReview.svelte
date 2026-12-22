@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Plan incelemesi (Claude plan modu): plan okunur; Onayla, Reddet ya da "Değiştir…" ile ne değişmesi
-  // gerektiği yazılıp plan geri çevrilir (Claude plan modunda kalıp planı düzeltir). "Onayla ·
-  // düzenlemeleri sorma" Claude'un önerdiği izin kipine geçer; önce ne olacağı gösterilir.
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
+  // Plan incelemesi (AI aracı plan modu): plan okunur; Onayla, Reddet ya da "Değiştir…" ile ne değişmesi
+  // gerektiği yazılıp plan geri çevrilir (AI aracı plan modunda kalıp planı düzeltir). "Onayla ·
+  // düzenlemeleri sorma" AI aracının önerdiği izin kipine geçer; önce ne olacağı gösterilir.
   import { toolName, windowLabel } from '../../lib/format';
   import { answerApproval, data, focusSession, passToTool, startTyping } from '../../lib/store.svelte';
   import type { ApprovalRequest } from '../../lib/types';
@@ -9,11 +10,10 @@
 
   let { request }: { request: ApprovalRequest } = $props();
 
-  let now = $state(Date.now());
+  const now = $derived(seconds.now);
   $effect(() => {
     if (!request.expiresAt || !request.actionable) return;
-    const timer = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(timer);
+    return tickSeconds();
   });
   const left = $derived(request.expiresAt ? Math.max(0, Math.ceil((request.expiresAt - now) / 1000)) : null);
   const clock = $derived(left === null ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
@@ -114,7 +114,7 @@
     text-overflow: ellipsis;
   }
   .who b {
-    color: var(--amber);
+    color: var(--text);
     font-weight: 600;
   }
   .demo {
@@ -140,7 +140,7 @@
     color: var(--text-3);
   }
   .left.low {
-    color: var(--amber);
+    color: var(--text);
   }
   .doc {
     flex: 1;
@@ -179,7 +179,7 @@
     font-weight: 600;
   }
   .error {
-    color: var(--red);
+    color: var(--text-2);
   }
   textarea {
     resize: none;
@@ -193,7 +193,7 @@
   }
   textarea:focus {
     outline: none;
-    border-color: var(--amber);
+    border-color: var(--line-strong);
   }
   .btn {
     height: 28px;
@@ -214,10 +214,10 @@
     cursor: default;
   }
   .btn.ok {
-    background: var(--amber);
-    color: var(--on-amber);
+    background: var(--primary-bg);
+    color: var(--primary-ink);
   }
   .btn.ok:hover {
-    background: var(--amber-hi);
+    background: var(--primary-bg-hover);
   }
 </style>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notifs-status"
+description = "Enables the notifs_status command without any pre-configured scope."
+commands.allow = ["notifs_status"]
+
+[[permission]]
+identifier = "deny-notifs-status"
+description = "Denies the notifs_status command without any pre-configured scope."
+commands.deny = ["notifs_status"]

@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Seçenekli sorular (Claude Code'un soru aracı). Her soruya bir seçenek (çoklu seçimde birkaç)
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
+  // Seçenekli sorular (AI aracının soru aracı). Her soruya bir seçenek (çoklu seçimde birkaç)
   // ya da "Diğer" ile yazılan cevap; hepsi cevaplanınca Gönder açılır. "Araçta cevapla" soruyu
   // aracın kendi penceresine bırakır.
   import { toolName, windowLabel } from '../../lib/format';
@@ -14,11 +15,10 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
 
-  let now = $state(Date.now());
+  const now = $derived(seconds.now);
   $effect(() => {
     if (!request.expiresAt) return;
-    const timer = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(timer);
+    return tickSeconds();
   });
   const left = $derived(request.expiresAt ? Math.max(0, Math.ceil((request.expiresAt - now) / 1000)) : null);
 
@@ -125,8 +125,8 @@
     font-size: var(--fs-10);
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 12%, transparent);
+    color: var(--text);
+    background: var(--wa-10);
     padding: 1px 6px;
     border-radius: 6px;
   }
@@ -155,8 +155,8 @@
     border-color: var(--line-strong);
   }
   .opt.on {
-    border-color: var(--amber);
-    background: color-mix(in srgb, var(--amber) 8%, var(--surface-2));
+    border-color: var(--text-2);
+    background: var(--wa-8);
   }
   .mark {
     width: 14px;
@@ -170,8 +170,8 @@
     border-radius: 4px;
   }
   .on .mark {
-    border-color: var(--amber);
-    background: var(--amber);
+    border-color: var(--text);
+    background: var(--text);
     box-shadow: inset 0 0 0 2px var(--surface-2);
   }
   .opt b {
@@ -206,7 +206,7 @@
     font-size: var(--fs-11-5);
   }
   .error {
-    color: var(--red);
+    color: var(--text-2);
   }
   .btn {
     height: 28px;
@@ -221,7 +221,7 @@
     cursor: default;
   }
   .btn.ok {
-    background: var(--amber);
-    color: var(--on-amber);
+    background: var(--primary-bg);
+    color: var(--primary-ink);
   }
 </style>

@@ -170,6 +170,32 @@ Denies the multicast command without any pre-configured scope.
 <tr>
 <td>
 
+`zkeystore:allow-pick-files`
+
+</td>
+<td>
+
+Enables the pick_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`zkeystore:deny-pick-files`
+
+</td>
+<td>
+
+Denies the pick_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `zkeystore:allow-post-notice`
 
 </td>
@@ -215,6 +241,32 @@ Enables the reminders_sync command without any pre-configured scope.
 <td>
 
 Denies the reminders_sync command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`zkeystore:allow-save-file`
+
+</td>
+<td>
+
+Enables the save_file command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`zkeystore:deny-save-file`
+
+</td>
+<td>
+
+Denies the save_file command without any pre-configured scope.
 
 </td>
 </tr>

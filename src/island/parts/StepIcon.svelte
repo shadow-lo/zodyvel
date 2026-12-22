@@ -1,24 +1,12 @@
 <script lang="ts">
   // Adımın simgesi: bitti ✓, sürüyor (çalışıyorsa dönen halka), olmadı ×; yoksa türün simgesi.
-  // `boxed` (ayrıntıdaki zaman çizgisi): simge türün renginde küçük bir kutuda; sürmekte olan durağan parlar.
+  // `boxed` (ayrıntıdaki zaman çizgisi): simge renksiz küçük bir kutuda (sade B); sürmekte olan beyaz çerçeveli.
   import type { AgentStep } from '../../lib/types';
 
   let { step, spinning = false, boxed = false }: { step: AgentStep; spinning?: boolean; boxed?: boolean } = $props();
-
-  const kindColor = $derived(
-    step.kind === 'read'
-      ? 'var(--blue)'
-      : step.kind === 'edit' || step.kind === 'write'
-        ? 'var(--accent-soft)'
-        : step.kind === 'bash'
-          ? 'var(--teal)'
-          : step.kind === 'question' || step.kind === 'approval'
-            ? 'var(--amber)'
-            : 'var(--text-2)',
-  );
 </script>
 
-<span class="si {step.state}" class:boxed style:--k={boxed ? kindColor : undefined} aria-hidden="true">
+<span class="si {step.state}" class:boxed aria-hidden="true">
   {#if step.state === 'now' && spinning}
     <span class="spinner"></span>
   {:else if step.state === 'done' && step.kind !== 'prompt'}
@@ -50,7 +38,7 @@
     color: var(--text-3);
   }
   .done {
-    color: var(--green);
+    color: var(--text-2);
   }
   .failed {
     color: var(--red);
@@ -62,24 +50,22 @@
     width: 22px;
     height: 22px;
     border-radius: 7px;
-    color: var(--k);
-    background: color-mix(in srgb, var(--k) 14%, rgb(0 0 0 / 0.6));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 32%, transparent);
+    color: var(--text-2);
+    background: var(--wa-5);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .boxed.done {
-    color: var(--k);
+    color: var(--text-2);
   }
   .boxed.failed {
-    --k: var(--red);
+    color: var(--text);
   }
   .boxed.now {
-    color: var(--k);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--k) 60%, transparent),
-      0 0 10px color-mix(in srgb, var(--k) 45%, transparent);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--wa-35);
   }
   .boxed .spinner {
-    border-color: var(--k);
+    border-color: var(--text);
     border-right-color: transparent;
   }
   svg {
@@ -95,18 +81,13 @@
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    border: 2px solid var(--teal);
+    border: 2px solid var(--text-2);
     border-right-color: transparent;
   }
   @media (prefers-reduced-motion: no-preference) {
     /* Saniyede ~10 adım: sürekli çizim yerine kademeli dönüş. */
     .spinner {
-      animation: spin 0.9s steps(9) infinite linear;
-    }
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
+      animation: z-spin 0.9s steps(9) infinite linear;
     }
   }
 </style>

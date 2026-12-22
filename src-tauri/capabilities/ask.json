@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ask",
+  "description": "Zody'ye sor çubuğu: yalnız kendi arayüzünün çağırdığı komutlar (scripts/capabilities.mjs üretir, elle değiştirme)",
+  "windows": [
+    "ask"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:app:default",
+    "allow-ask-decide",
+    "allow-ask-hide",
+    "allow-ask-island",
+    "allow-ask-send",
+    "allow-ask-size",
+    "allow-get-settings"
+  ]
+}

@@ -101,3 +101,67 @@ describe('yazma sahnesi', () => {
     expect(step(at(1), { type: 'back' })).toEqual(at(1));
   });
 });
+
+describe('arama çubuğu (F6)', () => {
+  const bar: IslandState = { level: 1, tab: 'ai', search: true };
+  it('kısayol her durumdan çubuğu açar, ikinci basış kapatır', () => {
+    expect(step(initial, { type: 'search' })).toEqual(bar);
+    expect(step(at(2, 'music'), { type: 'search' })).toEqual(bar);
+    expect(step({ level: 1, tab: 'ai', write: true }, { type: 'search' })).toEqual(bar);
+    expect(step(bar, { type: 'search' })).toEqual(at(0, 'ai'));
+  });
+
+  it('fare uzaklaşınca kapanmaz; Esc, geri ve dışarı tıklama kapatır', () => {
+    for (const type of ['leave', 'shrink', 'attention', 'open'] as const) expect(step(bar, { type })).toEqual(bar);
+    expect(step(bar, { type: 'hover', tab: 'music' })).toEqual(bar);
+    for (const type of ['escape', 'back', 'outside', 'hide'] as const) expect(step(bar, { type })).toEqual(at(0, 'ai'));
+    expect(step(bar, { type: 'toggle', tab: 'ai' })).toEqual(at(0, 'ai'));
+  });
+
+  it('sekme seçilirse o bölüm, yazma kısayolu yazma sahnesi', () => {
+    expect(step(bar, { type: 'tab', tab: 'music' })).toEqual(at(2, 'music'));
+    expect(step(bar, { type: 'write' })).toEqual({ level: 1, tab: 'ai', write: true });
+  });
+});
+
+describe('Kokpit minisi (K3)', () => {
+  const closed: IslandState = { level: 0, tab: 'cockpit' };
+  it('üzerine gelince mini, tıklayınca tam ana ekran', () => {
+    const mini = step(closed, { type: 'hover', tab: 'cockpit' });
+    expect(mini).toEqual({ level: 1, tab: 'cockpit' });
+    expect(step(mini, { type: 'open' })).toEqual({ level: 2, tab: 'cockpit' });
+  });
+  it('açık adada Kokpit sayfası seçilince tam ana ekran, şeritten mini', () => {
+    expect(step({ level: 1, tab: 'cockpit' }, { type: 'tab', tab: 'cockpit' })).toEqual({ level: 2, tab: 'cockpit' });
+    expect(step({ level: 2, tab: 'music' }, { type: 'tab', tab: 'cockpit' })).toEqual({ level: 2, tab: 'cockpit' });
+    expect(step({ level: 2, tab: 'ai' }, { type: 'tab', tab: 'cockpit' })).toEqual({ level: 2, tab: 'cockpit' });
+    expect(step(closed, { type: 'tab', tab: 'cockpit' })).toEqual({ level: 1, tab: 'cockpit' });
+  });
+  it('miniden başka sayfaya tek tık', () => {
+    expect(step({ level: 1, tab: 'cockpit' }, { type: 'tab', tab: 'music' })).toEqual({ level: 2, tab: 'music' });
+  });
+  it('onay gelince Kokpit minisi (AI sayfasına atlamaz); kapalıyken çentik bildirimi', () => {
+    expect(step({ level: 2, tab: 'music' }, { type: 'attention', tab: 'cockpit' })).toEqual({ level: 1, tab: 'cockpit' });
+    expect(step({ level: 2, tab: 'cockpit' }, { type: 'attention', tab: 'cockpit' })).toEqual({ level: 1, tab: 'cockpit' });
+    expect(step(closed, { type: 'attention', tab: 'cockpit' })).toEqual(closed);
+    expect(step({ level: 2, tab: 'music' }, { type: 'attention' })).toEqual({ level: 2, tab: 'ai' });
+  });
+});
+
+describe('Sekmeler › Karşılama Ekranı', () => {
+  const closed: IslandState = { level: 0, tab: 'ai' };
+  it('kapalıyken (AI Yöneticisi) AI sekmesi doğrudan panel', () => {
+    expect(step(closed, { type: 'hover', tab: 'ai' }, true)).toEqual({ level: 2, tab: 'ai' });
+  });
+  it('açıkken AI sekmesi önce karşılama (mini), tıklayınca ayrıntı, AI simgesi geri karşılamaya', () => {
+    const hello = step(closed, { type: 'hover', tab: 'ai' }, true, true);
+    expect(hello).toEqual({ level: 1, tab: 'ai' });
+    const detail = step(hello, { type: 'open' }, true, true);
+    expect(detail).toEqual({ level: 2, tab: 'ai' });
+    expect(step(detail, { type: 'shrink' }, true, true)).toEqual({ level: 1, tab: 'ai' });
+  });
+  it('diğer sekmeler sabit kalır; sabit sekmeden AI karşılamaya iner', () => {
+    expect(step({ level: 1, tab: 'ai' }, { type: 'tab', tab: 'music' }, true, true)).toEqual({ level: 2, tab: 'music' });
+    expect(step({ level: 2, tab: 'music' }, { type: 'tab', tab: 'ai' }, true, true)).toEqual({ level: 1, tab: 'ai' });
+  });
+});

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Mod simgeleri (Faz 5a; eskiz paket 2 §4): renkli yuvarlak kare içinde ince çizgi simge. Modlar sekmesi,
+  // Mod simgeleri (Faz 5a; eskiz paket 2 §4): modun kendi (kullanıcı seçimi) renginde yuvarlak kare içinde ince çizgi simge. Modlar sekmesi,
   // çentikteki mod hapı ve Mod Bitişi aynı çizimi kullanır.
   import type { ModeIcon } from '../../lib/types';
 
@@ -35,9 +35,7 @@
     place-items: center;
     flex: none;
     background: linear-gradient(160deg, color-mix(in srgb, var(--k) 42%, #000), color-mix(in srgb, var(--k) 16%, #000));
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--k) 45%, transparent),
-      0 0 12px color-mix(in srgb, var(--k) 28%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 45%, transparent);
   }
   svg {
     fill: none;

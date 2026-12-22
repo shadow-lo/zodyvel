@@ -22,7 +22,7 @@ export interface StepInfo {
 }
 export interface SessionInfo {
   id: string;
-  /** claude | codex | other */
+  /** ai | codex | other */
   tool: string;
   name: string;
   /** Klasör adı (yol değil); boş olabilir. */
@@ -75,6 +75,47 @@ export interface LiveState {
   reminder_count: number | null;
   /** G3: telefon açılınca bağlan. */
   autostart: boolean;
+  /** G8b: dosya aktarımları (bilgisayarın kabul bekleyen teklifleri dahil), hazırlanan dosyalar, gelen kutusu. */
+  xfers: XferInfo[];
+  staged: StagedInfo[];
+  inbox: InboxFile[];
+  /** M2: bilgisayarda Uzaktan Kontrol görevi sürüyorsa (yalnız bayrak + başlangıç); yoksa null. */
+  remote: RemoteInfo | null;
+}
+export interface RemoteInfo {
+  paused: boolean;
+  /** Unix saniye. */
+  started: number;
+}
+export interface XferInfo {
+  id: string;
+  /** in: bilgisayardan · out: bilgisayara */
+  dir: 'in' | 'out';
+  name: string;
+  size: number;
+  done: number;
+  /** offered | running | done | cancelled | failed */
+  state: string;
+  why: string | null;
+}
+export interface StagedInfo {
+  id: string;
+  name: string;
+  size: number;
+}
+export interface InboxFile {
+  name: string;
+  size: number;
+  /** Unix saniye. */
+  modified: number;
+}
+export interface Rejected {
+  name: string;
+  why: string;
+}
+export interface StageResult {
+  staged: StagedInfo[];
+  rejected: Rejected[];
 }
 export interface FolderItem {
   id: string;

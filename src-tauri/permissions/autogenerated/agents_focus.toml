@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-focus"
+description = "Enables the agents_focus command without any pre-configured scope."
+commands.allow = ["agents_focus"]
+
+[[permission]]
+identifier = "deny-agents-focus"
+description = "Denies the agents_focus command without any pre-configured scope."
+commands.deny = ["agents_focus"]

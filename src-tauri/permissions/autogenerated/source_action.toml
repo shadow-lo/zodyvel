@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-source-action"
+description = "Enables the source_action command without any pre-configured scope."
+commands.allow = ["source_action"]
+
+[[permission]]
+identifier = "deny-source-action"
+description = "Denies the source_action command without any pre-configured scope."
+commands.deny = ["source_action"]

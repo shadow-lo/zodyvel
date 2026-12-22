@@ -160,11 +160,18 @@
         {@const dirty = changes(r) > 0}
         <div class="repo" class:open class:dirty>
           <button class="head" onclick={() => toggle(r)} title={r.path} aria-expanded={open}>
-            <span class="dot" class:on={dirty || r.ahead > 0} class:err={!!r.error}></span>
-            <b>{r.name}</b>
-            {#if r.branch}<small class="br">{r.branch}</small>{/if}
-            <span class="note">{repoNote(r)}</span>
-            <span class="chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
+            <span class="top">
+              <span class="dot" class:on={dirty || r.ahead > 0} class:err={!!r.error}></span>
+              <b>{r.name}</b>
+              {#if r.branch}<small class="br">{r.branch}</small>{/if}
+              <span class="chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
+            </span>
+            <span class="meta">
+              {#if dirty}<span class="chip amber">{changes(r)} değişiklik</span>{/if}
+              {#if r.ahead}<span class="chip">↑{r.ahead}</span>{/if}
+              {#if r.behind}<span class="chip blue">↓{r.behind}</span>{/if}
+              {#if r.error || (!dirty && !r.ahead && !r.behind)}<span class="note">{repoNote(r)}</span>{/if}
+            </span>
           </button>
           {#if open}
             <div class="body">
@@ -267,11 +274,18 @@
 </div>
 
 <style>
+  /* T5: depolar iki sütunlu kartlar; açılan depo, başlıklar, yazılar ve GitHub listesi tam genişlik. */
   .repos {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-content: start;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
+  }
+  .repos > h4,
+  .repos > p,
+  .repo.open {
+    grid-column: 1 / -1;
   }
   h4 {
     margin: 4px 8px 0;
@@ -311,34 +325,80 @@
     display: grid;
     gap: 4px;
     min-width: 0;
-    border-radius: 9px;
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .repo.dirty {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 26%, transparent);
   }
   .repo.open {
     background: var(--surface-2);
-    padding-bottom: 6px;
+    padding-bottom: 8px;
   }
-  .head,
+  .head {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    padding: 9px 11px;
+    border-radius: 12px;
+    font-size: var(--fs-12);
+    color: var(--text-2);
+    text-align: left;
+  }
+  .top,
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .meta {
+    gap: 5px;
+    padding-left: 13px;
+  }
+  .chip {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: var(--fs-10-5);
+    font-weight: 700;
+    color: var(--text-2);
+    background: var(--surface-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .chip.amber {
+    color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 15%, transparent);
+  }
+  .chip.blue {
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 15%, transparent);
+  }
   .remote {
     display: flex;
     align-items: center;
     gap: 7px;
     min-width: 0;
-    padding: 4px 8px;
-    border-radius: 8px;
+    padding: 8px 11px;
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
     font-size: var(--fs-12);
     color: var(--text-2);
     text-align: left;
   }
   .head:hover,
   .remote:hover {
-    background: var(--surface-3);
+    background: var(--surface-2);
   }
   .dirty .head {
     color: var(--text);
   }
   b {
-    flex: none;
-    max-width: 40%;
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -360,8 +420,12 @@
     box-shadow: none;
   }
   .br {
-    flex: none;
-    max-width: 22%;
+    flex: 0 1 auto;
+    max-width: 45%;
+    padding: 1px 7px;
+    border-radius: 6px;
+    background: var(--surface-3);
+    font-family: ui-monospace, Consolas, monospace;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -381,7 +445,7 @@
   .body {
     display: grid;
     gap: 6px;
-    padding: 0 8px;
+    padding: 0 11px;
   }
   .body p {
     padding: 0;

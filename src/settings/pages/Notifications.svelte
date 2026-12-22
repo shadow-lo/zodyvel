@@ -1,9 +1,10 @@
 <script lang="ts">
   // Bildirimler: ada kapalıyken çentiğin habere dönüşmesi ve sesler (set, olaylar, kendi dosyan).
-  import { onMount } from 'svelte';
-  import { call, callOrThrow } from '../../lib/ipc';
+  import { onMount, untrack } from 'svelte';
+  import { call, callRaw } from '../../lib/ipc';
   import { data } from '../../lib/store.svelte';
-  import { defaultSettings, type NotchHover, type Settings, type SoundCue } from '../../lib/types';
+  import { defaultSettings, type NoteApp, type NotchHover, type Settings, type SoundCue } from '../../lib/types';
+  import { winIcon } from '../../lib/win-notes.svelte';
   import Icon, { type IconName } from '../Icon.svelte';
   import { update } from '../state.svelte';
 
@@ -42,7 +43,51 @@
   let input: HTMLInputElement;
 
   const readQuiet = () => void call<boolean>('sound_quiet').then(q => (quiet = q ?? false));
-  onMount(readQuiet);
+
+  // Windows bildirimleri Ada'da: varsayılan kapalı. İzni kullanıcı kendi düğmesiyle ister, uygulamaları tek tek açar.
+  type Access = 'allowed' | 'denied' | 'unspecified';
+  const win = $derived(data.settings.winNotes ?? { on: false, apps: [] });
+  const winOn = $derived(win.on);
+  let access = $state<Access | null>(null);
+  let asking = $state(false);
+  let known = $state.raw<NoteApp[] | null>(null);
+  let search = $state('');
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const isPicked = (id: string) => win.apps.some(a => same(a.id, id));
+  /** Seçilenler listede olmasa da (kaldırılmış uygulama) görünür: kapatılabilsin. */
+  const listed = $derived.by(() => {
+    const all = [...win.apps.filter(a => !known?.some(k => same(k.id, a.id))), ...(known ?? [])];
+    const q = search.trim().toLocaleLowerCase('tr');
+    return q ? all.filter(a => a.name.toLocaleLowerCase('tr').includes(q)) : all;
+  });
+  async function readWin() {
+    if (!win.on) return;
+    access = (await call<Access>('notifs_status')) ?? null;
+    if (access === 'allowed') known = (await call<NoteApp[]>('win_notes_apps')) ?? [];
+  }
+  async function askWin() {
+    asking = true;
+    access = (await call<Access>('notifs_request_access')) ?? access;
+    asking = false;
+    void readWin();
+  }
+  async function switchWin(on: boolean) {
+    await update(s => (s.winNotes = { apps: [], ...s.winNotes, on }));
+  }
+  function pickApp(app: NoteApp, on: boolean) {
+    void update(s => {
+      const rest = (s.winNotes?.apps ?? []).filter(a => !same(a.id, app.id));
+      s.winNotes = { on: s.winNotes?.on ?? false, apps: on ? [...rest, app] : rest };
+    });
+  }
+  const refresh = () => {
+    readQuiet();
+    void readWin();
+  };
+  // Ayarlar sonradan yüklenebilir; açılınca (ya da düğmeyle açılınca) izin ve liste okunur. Kapalıyken okunmaz.
+  $effect(() => {
+    if (winOn) untrack(() => void readWin());
+  });
 
   function pick(cue: SoundCue) {
     picking = cue;
@@ -56,15 +101,15 @@
     const file = input.files?.[0];
     if (!cue || !file) return;
     try {
-      const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
-      data.settings = await callOrThrow<Settings>('sound_upload', { kind: cue, name: file.name, bytes });
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      data.settings = await callRaw<Settings>('sound_upload', bytes, { 'zodyvel-kind': cue, 'zodyvel-name': encodeURIComponent(file.name) });
     } catch (e) {
       errors[cue] = String(e);
     }
   }
 </script>
 
-<svelte:window onfocus={readQuiet} />
+<svelte:window onfocus={refresh} />
 
 <header class="page-head">
   <h1>Bildirimler</h1>
@@ -82,7 +127,7 @@
   </label>
   <label class="row">
     <span class="ic"><Icon name="spark" /></span>
-    <span class="tx"><b>"Bitti" ve "Hata" bildirimi</b><small>Bir ajanın turu bitince yeşil, hata verince kırmızı Zody 5 saniye görünür.</small></span>
+    <span class="tx"><b>"Bitti" ve "Hata" bildirimi</b><small>Bir ajanın turu bitince yeşil, hata verince kırmızı Zody kısa süre görünür. Art arda gelenler sıraya girer, fare üstündeyken beklenir.</small></span>
     <input class="switch" type="checkbox" role="switch" checked={data.settings.island.flash} onchange={e => update(s => (s.island.flash = e.currentTarget.checked))} />
   </label>
 </section>
@@ -90,14 +135,22 @@
 <section class="group">
   <h3>Çentik</h3>
   <label class="row">
+    <span class="ic"><Icon name="spark" /></span>
+    <span class="tx">
+      <b>Minimal mod</b>
+      <small>Ada yalnız Zody olur, yazı ve ara boy yok. Gözler durumu söyler: AI çalışırken turuncu; onay beklerken turuncu göz ve çerçeve; bitince yeşil göz ve çerçeve. Müzik çalarken solda plak, Zodymetre ya da mod sürerken sağda küçük çentik çıkar; basınca kendi bölümü açılır.</small>
+    </span>
+    <input class="switch" type="checkbox" role="switch" checked={notch.minimal ?? false} onchange={e => update(s => (ensure(s).minimal = e.currentTarget.checked))} />
+  </label>
+  <label class="row" class:off={notch.minimal}>
     <span class="ic"><Icon name="island" /></span>
     <span class="tx">
       <b>Her zaman açık ada</b>
       <small>Açıkken Zody'nin gözleri küçük adada hep görünür; Zodymetre, çalışan AI ve müzik yanında yer alır. Kapalıyken Zody yalnız bir şey olunca çıkar (onay sarı, bitti yeşil) ve sonra kaybolur, geriye siyah çentik kalır.</small>
     </span>
-    <input class="switch" type="checkbox" role="switch" checked={notch.live} onchange={e => update(s => (ensure(s).live = e.currentTarget.checked))} />
+    <input class="switch" type="checkbox" role="switch" disabled={notch.minimal} checked={notch.live} onchange={e => update(s => (ensure(s).live = e.currentTarget.checked))} />
   </label>
-  <div class="row">
+  <div class="row" class:off={notch.minimal}>
     <span class="ic"><Icon name="motion" /></span>
     <span class="tx">
       <b>Fare çentiğe gelince</b>
@@ -109,7 +162,7 @@
       {/each}
     </span>
   </div>
-  {#if notch.hover === 'mini'}
+  {#if notch.hover === 'mini' && !notch.minimal}
     {#each minis as k (k.id)}
       <label class="row">
         <span class="ic"><Icon name={k.icon} /></span>
@@ -119,12 +172,54 @@
     {/each}
   {/if}
   {#each kinds as k (k.id)}
-    <label class="row" class:off={!notch.live}>
+    <label class="row" class:off={!notch.live || notch.minimal}>
       <span class="ic"><Icon name={k.icon} /></span>
       <span class="tx"><b>{k.title}</b><small>{k.text}</small></span>
-      <input class="switch" type="checkbox" role="switch" aria-label={k.title} disabled={!notch.live} checked={notch[k.id]} onchange={e => update(s => (ensure(s)[k.id] = e.currentTarget.checked))} />
+      <input class="switch" type="checkbox" role="switch" aria-label={k.title} disabled={!notch.live || notch.minimal} checked={notch[k.id]} onchange={e => update(s => (ensure(s)[k.id] = e.currentTarget.checked))} />
     </label>
   {/each}
+</section>
+
+<section class="group">
+  <h3>Windows bildirimleri</h3>
+  <label class="row">
+    <span class="ic"><Icon name="bell" /></span>
+    <span class="tx">
+      <b>Seçtiğim uygulamaların bildirimleri adada çıksın</b>
+      <small>Yalnız aşağıda seçtiklerin görünür; yazılar kaydedilmez, dışarı gitmez. Windows'un kendi bildirimi de çıkmaya devam eder.</small>
+    </span>
+    <input class="switch" type="checkbox" role="switch" checked={win.on} onchange={e => switchWin(e.currentTarget.checked)} />
+  </label>
+  {#if win.on && access !== null && access !== 'allowed'}
+    <div class="row">
+      <span class="ic"><Icon name="info" /></span>
+      <span class="tx">
+        <b>Windows izni gerekiyor</b>
+        <small>{access === 'denied' ? 'İzin verilmemiş. Windows Ayarları › Gizlilik ve güvenlik › Bildirimler sayfasından açabilirsin.' : 'Windows, bildirimleri okumak için sana sorar. İzin vermezsen hiçbir şey okunmaz.'}</small>
+      </span>
+      <button class="mini wide" disabled={asking} onclick={askWin}>{asking ? 'Bekleniyor…' : 'İzin iste'}</button>
+    </div>
+  {/if}
+  {#if win.on && access === 'allowed'}
+    <div class="row">
+      <span class="ic"><Icon name="search" /></span>
+      <span class="tx"><b>Uygulamalar</b><small>{win.apps.length ? `${win.apps.length} uygulama seçili.` : 'Henüz uygulama seçmedin; adada bir şey çıkmaz.'}</small></span>
+      <input class="find" type="search" placeholder="Uygulama ara" aria-label="Uygulama ara" bind:value={search} />
+    </div>
+    <div class="apps">
+      {#each listed as a (a.id.toLowerCase())}
+        {@const url = winIcon(a.id)}
+        <label class="app">
+          {#if url}<img src={url} alt="" />{:else}<span class="ph"></span>{/if}
+          <span class="nm" title={a.name}>{a.name}</span>
+          <input class="switch" type="checkbox" role="switch" aria-label={a.name} checked={isPicked(a.id)} onchange={e => pickApp(a, e.currentTarget.checked)} />
+        </label>
+      {:else}
+        <p class="hint none">{known === null ? 'Liste okunuyor…' : search ? 'Bu adla uygulama yok.' : 'Bildirim gönderen uygulama bulunamadı.'}</p>
+      {/each}
+    </div>
+    <p class="hint tail">Rahatsız etme açıkken, tam ekranda ve modda "Yalnız AI bildirimleri" açıkken bunlar adada çıkmaz; Windows'un bildirim merkezinde durur.</p>
+  {/if}
 </section>
 
 <section class="group" class:off={!data.settings.island.sound}>
@@ -186,6 +281,58 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .find {
+    width: 170px;
+    height: 30px;
+    flex: none;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-12);
+  }
+  .apps {
+    max-height: 300px;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 14px;
+    padding: 4px 18px 12px;
+  }
+  .app {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    height: 38px;
+  }
+  .app img,
+  .ph {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    object-fit: contain;
+  }
+  .ph {
+    border-radius: 6px;
+    background: var(--surface-3);
+  }
+  .nm {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tail {
+    padding: 0 18px 14px;
+  }
+  .none {
+    grid-column: 1 / -1;
+    padding: 8px 0;
   }
   .mini {
     height: 28px;

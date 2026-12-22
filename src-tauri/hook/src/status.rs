@@ -1,4 +1,4 @@
-//! Durum satırı kipi: Claude Code durum satırı girdisindeki plan limitlerini `~/.zodyvel/limits.json`'a
+//! Durum satırı kipi: AI aracı durum satırı girdisindeki plan limitlerini hesap başına `~/.zodyvel/limits/<anahtar>.json`a
 //! yazar, sonra kullanıcının önceki durum satırı komutunu aynı girdiyle çalıştırıp çıktısını basar.
 //! Önceki komut yoksa kısa bir limit satırı basar. Ne olursa olsun 0 ile çıkar; hata sessizdir.
 
@@ -6,11 +6,11 @@ use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs, thread};
 
 use serde_json::Value;
-use zodyvel_hook::limits::{self, CHAIN_FLAG, CHAIN_TIMEOUT_SECS, LIMITS_FILE};
+use zodyvel_hook::limits::{self, CHAIN_FLAG, CHAIN_TIMEOUT_SECS, LIMITS_DIR};
 
 const MAX_INPUT: u64 = 1024 * 1024;
 const MAX_OUTPUT: u64 = 64 * 1024;
@@ -35,28 +35,43 @@ pub fn run(args: &[String]) -> Option<()> {
     stdout.flush().ok()
 }
 
-fn limits_path() -> PathBuf {
-    let home = env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(env::temp_dir);
-    home.join(".zodyvel").join(LIMITS_FILE)
+fn home() -> PathBuf {
+    env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(env::temp_dir)
 }
 
-/// Pencereler değiştiyse dosyayı yeniden yazar (geçici dosya + ad değiştirme: okuyan yarım dosya görmez).
+/// Bu AI aracının ayar klasörü ve onun hesap dosyası (`~/.zodyvel/limits/<anahtar>.json`).
+fn account() -> (String, PathBuf) {
+    let home = home();
+    let env_dir = env::var("CLAUDE_CONFIG_DIR").ok();
+    let dir = limits::config_dir(env_dir.as_deref(), &home.to_string_lossy());
+    let path = home.join(".zodyvel").join(LIMITS_DIR).join(format!("{}.json", limits::account_key(&dir)));
+    (dir, path)
+}
+
+/// Pencereler (ya da giriş noktası) değiştiyse hesap dosyasını yeniden yazar (geçici dosya + ad değiştirme:
+/// okuyan yarım dosya görmez). Aynı pencerede yüzde geri gitmez (`limits::merge`).
 fn save(windows: &serde_json::Map<String, Value>) {
-    let path = limits_path();
-    if fs::read_to_string(&path).is_ok_and(|old| limits::same_windows(&old, windows)) {
+    let (dir, path) = account();
+    // Giriş noktası yalnız bilinen kısa bir ad; uzun ya da garip değer yazılmaz.
+    let entry: String = env::var("CLAUDE_CODE_ENTRYPOINT").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(32).collect();
+    let old = fs::read_to_string(&path).unwrap_or_default();
+    let windows = limits::merge(&old, windows.clone());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    // Aynıysa yazılmaz; yalnız "son görülme" 5 dakikadan eskiyse tazelenir (kart "son bilinen · 2 sa önce"yi
+    // buradan söyler). Yanıt başına disk yazımı olmaz.
+    if limits::same_windows(&old, &windows, &entry) && now.saturating_sub(limits::seen_at(&old)) < limits::SEEN_REFRESH_MS {
         return;
     }
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    if fs::write(&tmp, limits::record(windows, now)).is_err() || fs::rename(&tmp, &path).is_err() {
+    if fs::write(&tmp, limits::record(&windows, now, &dir, &entry)).is_err() || fs::rename(&tmp, &path).is_err() {
         let _ = fs::remove_file(&tmp);
     }
 }
 
-/// Claude Code'un yaptığı gibi: Git Bash varsa onunla, yoksa PowerShell ile çalıştırır.
+/// AI aracının yaptığı gibi: Git Bash varsa onunla, yoksa PowerShell ile çalıştırır.
 fn run_chained(command: &str, input: &[u8]) -> Option<Vec<u8>> {
     let mut process = match git_bash() {
         Some(bash) => {
@@ -65,7 +80,9 @@ fn run_chained(command: &str, input: &[u8]) -> Option<Vec<u8>> {
             c
         }
         None => {
-            let mut c = Command::new("powershell.exe");
+            // Tam yol: köprü kullanıcının yazabildiği klasörde; adla çağrı önce oraya bakardı (W3).
+            let root = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
+            let mut c = Command::new(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
             c.args(["-NoProfile", "-NonInteractive", "-Command", command]);
             c
         }
@@ -84,24 +101,20 @@ fn run_chained(command: &str, input: &[u8]) -> Option<Vec<u8>> {
         });
     }
     let mut stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
+    // Yoklama yok (eskiden 15 ms'de bir try_wait, 2-A7): okuyucu çıktı kapanınca kanala yazar, burada süreli beklenir.
+    let (done, wait) = std::sync::mpsc::channel();
+    thread::spawn(move || {
         let mut out = Vec::new();
         let _ = stdout.by_ref().take(MAX_OUTPUT).read_to_end(&mut out);
-        out
+        let _ = done.send(out);
     });
-    let deadline = Instant::now() + Duration::from_secs(CHAIN_TIMEOUT_SECS);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
+    let out = wait.recv_timeout(Duration::from_secs(CHAIN_TIMEOUT_SECS)).ok();
+    // Çıktısını kapatıp sürmeye devam eden ya da süresi dolan zincir kapatılır.
+    if !matches!(child.try_wait(), Ok(Some(_))) {
+        let _ = child.kill();
     }
-    reader.join().ok()
+    let _ = child.wait();
+    out
 }
 
 fn git_bash() -> Option<PathBuf> {

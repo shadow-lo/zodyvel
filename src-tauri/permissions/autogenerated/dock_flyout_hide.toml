@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-flyout-hide"
+description = "Enables the dock_flyout_hide command without any pre-configured scope."
+commands.allow = ["dock_flyout_hide"]
+
+[[permission]]
+identifier = "deny-dock-flyout-hide"
+description = "Denies the dock_flyout_hide command without any pre-configured scope."
+commands.deny = ["dock_flyout_hide"]

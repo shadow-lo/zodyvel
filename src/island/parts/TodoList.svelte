@@ -44,7 +44,6 @@
   .todo {
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--card-depth);
     border-radius: 16px;
     padding: 10px 12px;
     display: flex;
@@ -111,9 +110,9 @@
     text-decoration: line-through;
   }
   .ok .cb {
-    background: var(--green);
-    border-color: var(--green);
-    color: #052b14;
+    background: var(--text-2);
+    border-color: var(--text-2);
+    color: var(--on-green);
   }
   .x {
     width: 24px;
@@ -154,8 +153,8 @@
     width: 30px;
     height: 30px;
     border-radius: 9px;
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--primary-bg);
+    color: var(--primary-ink);
     font-weight: 700;
     font-size: var(--fs-16);
   }
@@ -165,6 +164,6 @@
   .err {
     margin: 0;
     font-size: var(--fs-11);
-    color: var(--amber);
+    color: var(--text-2);
   }
 </style>

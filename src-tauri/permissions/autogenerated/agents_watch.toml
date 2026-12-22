@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-watch"
+description = "Enables the agents_watch command without any pre-configured scope."
+commands.allow = ["agents_watch"]
+
+[[permission]]
+identifier = "deny-agents-watch"
+description = "Denies the agents_watch command without any pre-configured scope."
+commands.deny = ["agents_watch"]

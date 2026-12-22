@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-notch-live"
+description = "Enables the widgets_notch_live command without any pre-configured scope."
+commands.allow = ["widgets_notch_live"]
+
+[[permission]]
+identifier = "deny-widgets-notch-live"
+description = "Denies the widgets_notch_live command without any pre-configured scope."
+commands.deny = ["widgets_notch_live"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-region"
+description = "Enables the dock_region command without any pre-configured scope."
+commands.allow = ["dock_region"]
+
+[[permission]]
+identifier = "deny-dock-region"
+description = "Denies the dock_region command without any pre-configured scope."
+commands.deny = ["dock_region"]

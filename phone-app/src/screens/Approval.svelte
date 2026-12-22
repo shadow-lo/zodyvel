@@ -22,7 +22,7 @@
 
 <div class="appbar"><button class="back" onclick={onback} aria-label="Geri"><Icon name="back" size={22} /></button></div>
 <div class="body papp">
-  <div class="zc"><Zody size="big" tone="amber" tool={session.tool} /></div>
+  <div class="zc"><Zody size="big" tone="ask" /></div>
   <div class="q">{ap.kind === 'plan' ? 'Plan onayı bekliyor' : 'Onay bekliyor'}</div>
   <div class="w2">{session.name}{session.folder ? ' · ' + session.folder : ''} · {toolName(session.tool)}</div>
   {#if unlocked && ap.action}
@@ -39,6 +39,8 @@
 </div>
 <div class="foot col papp-foot">
   <div class="fp"><Icon name="finger" size={14} />Karar verirken parmak izi istenecek</div>
-  <button class="btn amber" onclick={() => decide(true)} disabled={busy}>İzin ver</button>
-  <button class="btn gh" onclick={() => decide(false)} disabled={busy}>Reddet</button>
+  <div class="frow">
+    <button class="btn gh" onclick={() => decide(false)} disabled={busy}>Reddet</button>
+    <button class="btn pri" onclick={() => decide(true)} disabled={busy}>İzin ver</button>
+  </div>
 </div>

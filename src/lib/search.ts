@@ -12,7 +12,7 @@ export interface Entry {
   kind: 'page' | 'row';
   page: string;
   pageName: string;
-  /** Satırın grup başlığı ("Claude"); sayfa girdisinde boş. */
+  /** Satırın grup başlığı ("AI aracı"); sayfa girdisinde boş. */
   group: string;
   title: string;
   hint: string;

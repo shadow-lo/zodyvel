@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { seconds, tickSeconds } from '../../lib/seconds.svelte';
   // Saat düzeninin ana ekranı (Faz 2b iskelet, Faz 3 kartlar + düzenleme kipi; eskiz design/yeni-rota.html).
   // Solda tarih, büyük saat (vurgu renginde degrade rakamlar) ve sıradaki etkinlik; sağda kullanıcının
   // seçtiği en çok 6 cam kart (lib/clock-cards.ts). Kart sayısı arttıkça kartlar küçülür; "Saat" kapalıysa
@@ -8,7 +9,6 @@
   // zamanlayıcı çalışırken saniyede bir yenilenir; boşta hiçbir şey çalışmaz, döngülü animasyon yok.
   import { onMount } from 'svelte';
   import Zody from '../../mascot/Zody.svelte';
-  import { agentColor } from '../../lib/format';
   import { data, musicControl, saveSettings, todayApply, type IslandContext } from '../../lib/store.svelte';
   import { sourceState } from '../../lib/sources.svelte';
   import { agentMood, pickLead } from '../../lib/mood';
@@ -120,12 +120,10 @@
   // Faz 5a: en çok üç Zodymetre; kartta öndeki (en yakın biten) görünür.
   const timer = $derived(leadMeter(ctx.meters));
   const meterRunning = $derived(timer?.endsAt != null);
-  let tickNow = $state(Date.now());
+  const tickNow = $derived(seconds.now);
   $effect(() => {
     if (!meterRunning || !cards.includes('meter')) return;
-    tickNow = Date.now();
-    const id = setInterval(() => (tickNow = Date.now()), 1000);
-    return () => clearInterval(id);
+    return tickSeconds();
   });
   const meter = $derived(timer ? meterLeft(timer, meterRunning ? tickNow : 0) : null);
   const RING = 2 * Math.PI * 15;
@@ -206,7 +204,7 @@
         </button>
       {/if}
     {:else if id === 'ai'}
-      <span class="ic zody"><Zody mood={lead ? agentMood(lead.status) : ctx.mood} body={lead ? agentColor(lead.tool) : undefined} size={30} /></span>
+      <span class="ic zody"><Zody mood={lead ? agentMood(lead.status) : ctx.mood} tired={ctx.tired} body="var(--wa-16)" size={30} /></span>
       <span class="tx">
         <b>{lead ? lead.project : 'AI Yöneticisi'}</b>
         <small class:warn={ctx.approvals.length > 0}>{ctx.approvals.length ? `${ctx.approvals.length} onay bekliyor` : lead ? LABELS[lead.status] : 'Açık oturum yok'}</small>
@@ -332,9 +330,9 @@
 <style>
   .home {
     position: relative;
-    height: calc(100% - 36px);
+    height: calc(100% - var(--bar-h, 36px));
     display: grid;
-    grid-template-columns: 236px 1fr;
+    grid-template-columns: 236px minmax(0, 1fr);
     gap: 12px;
     padding: 2px 14px 14px;
   }
@@ -368,18 +366,15 @@
   .date::first-letter {
     text-transform: uppercase;
   }
-  /* Büyük saat: tabular rakamlar, üstten beyaz alta vurgu rengine degrade. */
+  /* Büyük saat (sade B): düz beyaz, ince; renk yalnız durumdan gelir. */
   .time {
     font-size: 74px;
     line-height: 1;
-    font-weight: 300;
+    font-weight: 250;
     letter-spacing: -2px;
     font-variant-numeric: tabular-nums;
     margin: 6px 0 8px -3px;
-    background: linear-gradient(180deg, #fff 30%, color-mix(in srgb, var(--accent) 70%, #fff));
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
+    color: var(--text);
   }
   .editing .time {
     opacity: 0.45;
@@ -405,12 +400,9 @@
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
     grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
-    gap: 10px;
+    column-gap: 18px;
     min-width: 0;
     min-height: 0;
-  }
-  .cards.compact {
-    gap: 8px;
   }
   .card {
     position: relative;
@@ -419,26 +411,23 @@
     gap: 12px;
     min-width: 0;
     min-height: 0;
-    padding: 10px 12px;
-    border-radius: 18px;
+    padding: 8px 6px;
     text-align: left;
     cursor: pointer;
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.055), rgb(255 255 255 / 0.025));
-    box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.06);
-    transition: transform var(--t-fast) var(--spring);
+    /* Sade B: kutu yok; satırlar ince çizgiyle ayrılır. */
+    border-top: 1px solid var(--line);
   }
-  .card:hover {
-    transform: translateY(-1px);
+  .card:hover .tx b {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
   }
   .card.dim {
     cursor: default;
   }
   .compact .card {
-    padding: 6px 10px;
+    padding: 4px 6px;
     gap: 10px;
-    border-radius: 15px;
   }
   .ic,
   .art,
@@ -449,10 +438,8 @@
     flex: none;
     display: grid;
     place-items: center;
-    border-radius: 13px;
-    color: var(--text-2);
-    background: rgb(255 255 255 / 0.05);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+    border-radius: 12px;
+    color: var(--text-3);
   }
   .compact .ic,
   .compact .art,
@@ -462,12 +449,12 @@
     border-radius: 11px;
   }
   .art {
-    color: #fff;
-    background: linear-gradient(135deg, var(--coral), var(--accent));
+    color: var(--text);
+    background: var(--wa-8);
   }
   .art.empty {
     color: var(--text-3);
-    background: rgb(255 255 255 / 0.05);
+    background: none;
   }
   .ic svg,
   .art svg {
@@ -503,14 +490,14 @@
     stroke-width: 3.2;
   }
   .ring .track {
-    stroke: rgb(255 255 255 / 0.09);
+    stroke: var(--wa-9);
   }
   .ring .arc {
-    stroke: var(--accent-2);
+    stroke: var(--text);
     stroke-linecap: round;
   }
   .mailic {
-    color: var(--red);
+    color: var(--text-3);
   }
   .badge {
     position: absolute;
@@ -525,9 +512,8 @@
     font-weight: 700;
     line-height: 16px;
     text-align: center;
-    color: var(--on-amber);
-    background: var(--amber);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--amber) 55%, transparent);
+    color: var(--text);
+    background: var(--wa-16);
   }
   .tx {
     display: flex;
@@ -569,7 +555,7 @@
     color: var(--text-3);
   }
   .tx small.warn {
-    color: var(--amber);
+    color: var(--text);
   }
   .tx small.err {
     color: var(--red);
@@ -591,7 +577,7 @@
     font: inherit;
     font-size: var(--fs-12);
     color: var(--text);
-    background: rgb(255 255 255 / 0.06);
+    background: var(--wa-6);
   }
   .play {
     width: 34px;
@@ -600,13 +586,13 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    color: #000;
-    background: #fff;
+    color: var(--primary-ink);
+    background: var(--primary-bg);
   }
   .play.soft {
     color: var(--text);
-    background: rgb(255 255 255 / 0.1);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+    background: var(--wa-10);
+    box-shadow: inset 0 0 0 1px var(--wa-12);
   }
   .compact .play {
     width: 28px;
@@ -640,8 +626,8 @@
     place-items: center;
     border-radius: 9px;
     color: var(--text-2);
-    background: rgb(255 255 255 / 0.06);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    background: var(--wa-6);
+    box-shadow: inset 0 0 0 1px var(--wa-8);
     opacity: 0;
     transition: opacity var(--t-fast) var(--ease);
   }
@@ -678,7 +664,7 @@
     width: 30px;
     height: 18px;
     border-radius: 9px;
-    background: rgb(255 255 255 / 0.14);
+    background: var(--wa-14);
     transition: background-color var(--t-fast) var(--ease);
   }
   .switch i::after {
@@ -689,7 +675,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--knob);
     transition: transform var(--t-fast) var(--spring);
   }
   .switch i.on {
@@ -721,8 +707,8 @@
     min-height: 0;
     border-radius: 15px;
     color: var(--text-2);
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.02));
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+    background: linear-gradient(180deg, var(--wa-4-5), var(--wa-2));
+    box-shadow: inset 0 0 0 1px var(--wa-7);
     transition: transform var(--t-fast) var(--spring);
   }
   .tile:hover:not(:disabled) {
@@ -793,8 +779,8 @@
   }
   .ghost {
     color: var(--text-2);
-    background: rgb(255 255 255 / 0.06);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    background: var(--wa-6);
+    box-shadow: inset 0 0 0 1px var(--wa-8);
   }
   .ghost kbd {
     margin-left: 4px;

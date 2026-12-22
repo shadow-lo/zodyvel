@@ -141,7 +141,7 @@
     margin-bottom: 14px;
   }
   .tile {
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.03), transparent), var(--surface);
+    background: linear-gradient(180deg, var(--wa-3), transparent), var(--surface);
     border: 1px solid var(--line);
     border-radius: 14px;
     padding: 14px;

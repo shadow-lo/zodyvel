@@ -94,6 +94,10 @@ impl<R: Runtime> Keystore<R> {
                 tauri::ipc::InvokeResponseBody::Json(s) => serde_json::from_str(&s).unwrap_or_default(),
                 tauri::ipc::InvokeResponseBody::Raw(_) => return Ok(()),
             };
+            if v.get("k").and_then(|k| k.as_str()) == Some("share") {
+                // G8b: paylaşım menüsünden gelen dosyalar (Kotlin `outbox`a kopyaladı).
+                f(Event::Share { files: v.get("files").cloned().unwrap_or_default(), rejected: v.get("rejected").cloned().unwrap_or_default() });
+            }
             if v.get("k").and_then(|k| k.as_str()) == Some("decide") {
                 if let (Some(id), Some(allow)) = (v.get("id").and_then(|x| x.as_str()), v.get("allow").and_then(|x| x.as_bool())) {
                     f(Event::Decide { id: id.to_owned(), allow });
@@ -126,6 +130,15 @@ impl<R: Runtime> Keystore<R> {
     pub fn set_core_dir(&self, dir: &str) -> Result<(), String> {
         self.call::<_, Empty>("set_core_dir", DirArgs { dir }).map(|_| ())
     }
+    /// G8b: Galeri/belge seçici (çoklu). Bloklar (kullanıcı seçene dek). Seçilenler özgün baytlarıyla `outbox`a kopyalanır;
+    /// dönen JSON: `{"files":[{path,name,size}],"rejected":[{name,why}]}`.
+    pub fn pick_files(&self) -> Result<serde_json::Value, String> {
+        self.call::<_, serde_json::Value>("pick_files", Empty2 {})
+    }
+    /// G8b: gelen kutusundaki dosyayı Galeri/İndirilenler'e kopyalar (yalnız kullanıcı dokununca). Dönen: "Galeri" | "İndirilenler".
+    pub fn save_file(&self, path: &str, name: &str) -> Result<String, String> {
+        self.call::<_, SaveOut>("save_file", SaveArgs { path, name }).map(|o| o.r#where)
+    }
     /// `true`: pil optimizasyonundan zaten muaf. `false`: sistem izin penceresi açıldı.
     pub fn battery_exempt(&self) -> Result<bool, String> {
         self.call::<_, Exempt>("battery_exempt", Empty2 {}).map(|e| e.exempt)
@@ -136,6 +149,17 @@ impl<R: Runtime> Keystore<R> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Decide { id: String, allow: bool },
+    /// G8b: "Zodyvel'e gönder" paylaşımı: hazırlanan dosyalar ve reddedilenler (JSON dizileri).
+    Share { files: serde_json::Value, rejected: serde_json::Value },
+}
+#[derive(Serialize)]
+struct SaveArgs<'a> {
+    path: &'a str,
+    name: &'a str,
+}
+#[derive(Deserialize)]
+struct SaveOut {
+    r#where: String,
 }
 #[derive(Serialize)]
 struct EventsArgs {
