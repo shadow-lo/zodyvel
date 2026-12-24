@@ -66,7 +66,7 @@
     align-items: center;
     gap: 14px;
     padding: 4px 18px 10px 16px;
-    border-radius: 0 0 22px 22px;
+    border-radius: calc(22px * var(--top-r, 0)) calc(22px * var(--top-r, 0)) 22px 22px;
     overflow: hidden;
   }
   .gl {
@@ -86,6 +86,12 @@
     mask-image: linear-gradient(to bottom, transparent, #000 50%);
     pointer-events: none;
     transform-origin: top;
+  }
+  /* Dock'taki kartın üstü de serbest: çerçeve dört kenarda. */
+  :global(.at-dock) .frame {
+    border-top: 2px solid var(--k);
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .glass {
     position: relative;

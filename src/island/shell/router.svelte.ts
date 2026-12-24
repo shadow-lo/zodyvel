@@ -336,10 +336,18 @@ export class Router {
       if (s.visible) this.cycle(action === 'tab' ? 1 : -1);
     } else if (action === 'openTab') {
       // Masaüstü widget'ına tıklandı (Rust widgets_open): yalnız açık modülün sekmesi.
+      if (id === 'github') {
+        // Başlat menüsündeki Değişiklikler karosu: GitHub ayrıntısı.
+        if (s.visible && hubOn() && data.settings.features.sourceGithub) this.goSub('github');
+        return;
+      }
       const tab = s.ctx.tabs.find(t => t === id);
       if (s.visible && tab) s.send({ type: 'tab', tab: s.home(tab) });
     } else if (action === 'search') {
       if (s.visible && s.searchOn) s.send({ type: 'search' });
+    } else if (action === 'dockSearch') {
+      // Dock'taki arama tuşu: gizli ada (tam ekran uygulama) da açılır, Rust pencereyi gösterir (island.rs `summon`).
+      if (s.searchOn) s.send({ type: 'search' });
     } else if (action === 'write') {
       if (s.visible) this.write();
     } else if (action === 'approval') {

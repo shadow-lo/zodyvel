@@ -1,6 +1,7 @@
 <script lang="ts">
   // Tepsi taşma menüsü (D6, design/dock-tepsi-widget.html bölüm 1): Windows'ta gizli tutulan tepsi simgeleri, 3
-  // sütun. Sol tık Gezgin'in aynı simgesine iletilir (önce panel kapanır); sağ tık kısa menü açar.
+  // sütun. Sol tık uygulamayı öne getirir ya da açar, sağ tık kısa menü açar. Paneli Rust kapatır: önce kapansaydı
+  // Zodyvel ön plan hakkını yitirir, Windows uygulamayı öne getirmezdi.
   import { onMount } from 'svelte';
   import { call } from '../../lib/ipc';
   import { pinLetter } from '../../lib/pins';
@@ -14,10 +15,9 @@
     });
   });
 
-  async function press(t: TrayItem, right: boolean, event?: MouseEvent) {
+  function press(t: TrayItem, right: boolean, event?: MouseEvent) {
     event?.preventDefault();
     // Sağ tık: kendi kısa menümüz bu panelin yerinde açılır (tray.rs own_menu).
-    if (!right) await call('dock_flyout_hide');
     void call('dock_tray_click', { id: t.id, right });
   }
 </script>

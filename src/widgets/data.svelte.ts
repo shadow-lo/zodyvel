@@ -72,10 +72,10 @@ export function setLook(look: WidgetLook): void {
   document.documentElement.dataset.look = look;
 }
 
-function prefs(s: Settings | undefined) {
+function prefs(s: Settings | undefined, themed: boolean) {
   if (!s) return;
   setLook(s.features?.widgetLook ?? 'island');
-  if (s.appearance) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout);
+  if (themed && s.appearance) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
   wd.motion = s.island?.motion ?? 'full';
   wd.agentsOn = s.modules?.agents ?? true;
   wd.askOn = s.features?.askBar ?? true;
@@ -99,12 +99,13 @@ function prefs(s: Settings | undefined) {
   wd.places = s.features?.widgetPlaces ?? [];
 }
 
-/** Ortak: ayarlar ve dakika tiki. Her pencere bir kez çağırır. */
-export function watchBase(): () => void {
-  void call<Settings>('get_settings').then(prefs);
+/** Ortak: ayarlar ve dakika tiki. Her pencere bir kez çağırır. `themed` yanlışsa pencere temasını kendi uygular (Dock). */
+export function watchBase(themed = true): () => void {
+  const apply = (s: Settings | undefined) => prefs(s, themed);
+  void call<Settings>('get_settings').then(apply);
   // Tarayıcı önizlemesi (pnpm dev): örnek veri; uygulama derlemesine girmez.
-  if (import.meta.env.DEV && !inTauri) void import('./preview').then(p => p.fill(wd));
-  const stop = on<Settings>('settings://changed', prefs);
+  if (import.meta.env.DEV && !inTauri) void import('./preview').then(p => p.fill(wd, themed));
+  const stop = on<Settings>('settings://changed', apply);
   let timer: ReturnType<typeof setTimeout>;
   const tick = () => {
     wd.now = Date.now();

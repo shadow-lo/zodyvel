@@ -76,10 +76,13 @@ pub struct SystemLoad {
     pub demo: bool,
 }
 
+/// `SystemHub::widgets` içinde Başlat menüsünün biti.
+const MENU: u8 = 16;
+
 pub struct SystemHub {
     /// 0: kimse bakmıyor · 1: CPU/RAM/GPU · 2: + en çok bellek kullanan uygulamalar
     watch: AtomicU8,
-    /// Sistem widget'ı görünür mü: bit 1 masaüstü penceresi, bit 2 çekmece (W5).
+    /// Sistem widget'ı görünür mü: bit 1 masaüstü penceresi, bit 2 çekmece (W5), 4 ve 8 dock, 16 Başlat menüsü.
     widgets: AtomicU8,
     worker: thread::Thread,
 }
@@ -106,6 +109,7 @@ pub fn widgets_system(window: WebviewWindow, hub: State<'_, Arc<SystemHub>>, on:
         crate::widgets::DRAWER => 2u8,
         // Dock karosu: ana dock ve diğer ekranlar ayrı (biri çekilince öbürünün ölçümü durmasın).
         crate::dock::LABEL => 4u8,
+        crate::start::LABEL => MENU,
         label if crate::dock::is_dock(label) => 8u8,
         _ => return,
     };
@@ -123,9 +127,25 @@ fn widget_wanted(app: &AppHandle, hub: &SystemHub) -> bool {
     if mask == 0 || !crate::settings::current(app).modules.system {
         return false;
     }
-    // Çekmece gizliyken (120 sn boyunca pencere durur) arayüzün görünürlük bildirimine güvenme: Rust da bakar.
-    desktop_wanted(app, mask) || (mask & 2 != 0 && app.get_webview_window(crate::widgets::DRAWER).is_some_and(|w| w.is_visible().unwrap_or(false)))
+    desktop_wanted(app, mask) || other_wanted(app, mask)
+}
+
+/// Başlat menüsü Bilgisayar kartını gösteriyor (bit 16) ve şu an açık.
+fn menu_wanted(mask: u8, open: bool) -> bool {
+    mask & MENU != 0 && open
+}
+
+/// Başlat menüsü ölçümü istiyor mu (`widgets::fanout`): kart eklenmemişse ya da menü kapalıysa olay gitmez.
+pub fn menu_watches(app: &AppHandle) -> bool {
+    app.try_state::<Arc<SystemHub>>().is_some_and(|hub| menu_wanted(hub.widgets.load(Ordering::SeqCst), crate::start::is_open()))
+}
+
+/// Masaüstü dışındaki yerler: çekmece, dock, Başlat menüsü. Gizli pencere durduğu için (çekmece 120 sn) arayüzün
+/// görünürlük bildirimine güvenilmez, Rust da bakar.
+fn other_wanted(app: &AppHandle, mask: u8) -> bool {
+    (mask & 2 != 0 && app.get_webview_window(crate::widgets::DRAWER).is_some_and(|w| w.is_visible().unwrap_or(false)))
         || (mask & 12 != 0 && !crate::dock::tile_labels(app).is_empty())
+        || menu_wanted(mask, crate::start::is_open())
 }
 
 fn desktop_wanted(app: &AppHandle, mask: u8) -> bool {
@@ -136,9 +156,7 @@ fn desktop_wanted(app: &AppHandle, mask: u8) -> bool {
 fn only_hidden_desktop(app: &AppHandle) -> bool {
     let Some(hub) = app.try_state::<Arc<SystemHub>>() else { return false };
     let mask = hub.widgets.load(Ordering::SeqCst);
-    let other = (mask & 2 != 0 && app.get_webview_window(crate::widgets::DRAWER).is_some_and(|w| w.is_visible().unwrap_or(false)))
-        || (mask & 12 != 0 && !crate::dock::tile_labels(app).is_empty());
-    !other && desktop_wanted(app, mask) && !crate::widgets::desktop_seen(app)
+    !other_wanted(app, mask) && desktop_wanted(app, mask) && !crate::widgets::desktop_seen(app)
 }
 
 /// Çekmece açıldı: ölçüm iş parçacığı uyuyorsa uyandır (görünürlük artık Rust'ta da kontrol ediliyor).
@@ -627,6 +645,13 @@ fn memory() -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_menu_is_measured_only_while_open_and_shown() {
+        assert!(menu_wanted(MENU, true) && menu_wanted(MENU | 1, true));
+        assert!(!menu_wanted(MENU, false), "menü kapandı");
+        assert!(!menu_wanted(1 | 2 | 4 | 8, true), "kart eklenmemiş");
+    }
 
     #[test]
     fn away_after_a_minute_without_input_or_when_locked() {

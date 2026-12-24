@@ -12,6 +12,8 @@ export const WINDOW: Size = { w: GEOMETRY.windowW, h: GEOMETRY.windowH };
 
 /** Boştaki siyah şerit: sekmelerin yalnız en üstündeki birkaç pikseli kaplar. */
 export const NOTCH: Size = { w: GEOMETRY.notchW, h: GEOMETRY.notchH };
+/** "Zody'yi Dock'ta aç" seçiliyken kapalı ada: ekranda hiçbir şey yok. */
+export const HIDDEN: Size = { w: 0, h: 0 };
 export const MINI: Size = { w: 620, h: 190 };
 
 /** Açık ada: AI minisi 620×190; sabit sekmeler (K11) ve AI ayrıntısı boylarını kayıttan (tabs.ts) alır.
@@ -71,9 +73,14 @@ export function radiusFor(s: Size): number {
   return s.h <= GEOMETRY.radiusThinMaxH ? GEOMETRY.radiusThin : Math.min(s.h / 2, GEOMETRY.radiusMax);
 }
 
-/** Ada pencerenin içinde ortalanmış bir kırpma dikdörtgeni olarak çizilir (clip-path: inset). */
-export function insetFor(s: Size): { x: number; y: number } {
-  return { x: Math.max(0, (WINDOW.w - s.w) / 2), y: Math.max(0, WINDOW.h - s.h) };
+/** Kırpma dikdörtgeninin pencere kenarlarına uzaklığı (clip-path: inset sırasıyla). */
+export type Inset = { t: number; r: number; b: number; l: number };
+/** Ada pencerenin üst ortasında, Dock'ta (`dock`) sol altında bir kırpma dikdörtgeni olarak çizilir. Rust `anchored`
+ * ile aynı kural. */
+export function insetFor(s: Size, dock = false): Inset {
+  const x = Math.max(0, WINDOW.w - s.w);
+  const y = Math.max(0, WINDOW.h - s.h);
+  return dock ? { t: y, r: x, b: 0, l: 0 } : { t: 0, r: x / 2, b: y, l: x / 2 };
 }
 
 /** Animasyon sürerken bildirilecek alan: eski ve yeni alanın birleşimi, büyürken taşma payıyla. */

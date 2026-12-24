@@ -116,7 +116,7 @@ export type Featured = SourceId | SessionTileId | 'zody';
 /** Izgara en çok bu kadar kutucuk. Mail ve GitHub hep en başta; oturumlar onların ardından. */
 export const MAX_TILES = 6;
 /** Kaynak Zody'sinin çerçeve rengi (ajanlar `agentColor` ile aynı; md/faz1-tasarim-kararlari.md §2.1). */
-export const TILE_COLORS: Record<TileKind, string> = { claude: '#f0977a', codex: '#5b9cff', mail: '#ea5a47', github: '#9aa3b5' };
+export const TILE_COLORS: Record<TileKind, string> = { claude: 'var(--tool-claude, #f0977a)', codex: 'var(--tool-codex, #5b9cff)', mail: '#ea5a47', github: '#9aa3b5' };
 export const TILE_NAMES: Record<TileKind, string> = { claude: 'Claude', codex: 'Codex', mail: 'Mail', github: 'GitHub' };
 
 export function sessionTile(id: string): SessionTileId {

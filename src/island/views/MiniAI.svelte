@@ -27,6 +27,7 @@
   import JobsStrip from '../parts/JobsStrip.svelte';
   import { greeting } from '../../lib/cockpit';
   import MusicStrip from '../parts/MusicStrip.svelte';
+  import Px from '../parts/Px.svelte';
 
   interface Props {
     ctx: IslandContext;
@@ -313,11 +314,11 @@
         <span class="sub" use:fadeText={m.artist}>{m.artist}</span>
       </span>
       <span class="acts">
-        <button class="btn round" aria-label="Önceki" disabled={!m.canPrev} onclick={() => musicControl('prev')}><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg></button>
+        <button class="btn round" aria-label="Önceki" disabled={!m.canPrev} onclick={() => musicControl('prev')}><Px name="prev"><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg></Px></button>
         <button class="btn round main" aria-label={m.playing ? 'Duraklat' : 'Oynat'} disabled={!m.canToggle} onclick={() => musicControl('toggle')}>
-          {#if m.playing}<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>{:else}<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" /></svg>{/if}
+          {#if m.playing}<Px name="pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg></Px>{:else}<Px name="play"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" /></svg></Px>{/if}
         </button>
-        <button class="btn round" aria-label="Sonraki" disabled={!m.canNext} onclick={() => musicControl('next')}><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z" /></svg></button>
+        <button class="btn round" aria-label="Sonraki" disabled={!m.canNext} onclick={() => musicControl('next')}><Px name="next"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z" /></svg></Px></button>
       </span>
     </section>
   {:else if zdots}
@@ -374,7 +375,7 @@
     {#if quickOn}
       <span class="quick">
         <button class="qk" class:dim={!mailOn} onclick={() => quickGo('mail', mailOn)} title={mailOn ? 'Mail' : "Mail kapalı · Ayarlar'da aç"} aria-label="Mail">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="2" /><path d="M2.6 4.6 8 8.8l5.4-4.2" /></svg>
+          <Px name="mail"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="2" /><path d="M2.6 4.6 8 8.8l5.4-4.2" /></svg></Px>
           {#if mailBadge > 0}<b>{mailBadge > 99 ? '99+' : mailBadge}</b>{/if}
         </button>
         <button class="qk" class:dim={!githubOn} onclick={() => quickGo('github', githubOn)} title={githubOn ? 'GitHub' : 'GitHub kapalı · Ayarlar → Özellikler → Kaynaklar'} aria-label="GitHub">

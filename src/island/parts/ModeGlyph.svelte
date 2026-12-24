@@ -1,7 +1,9 @@
 <script lang="ts">
   // Mod simgeleri (Faz 5a; eskiz paket 2 §4): modun kendi (kullanıcı seçimi) renginde yuvarlak kare içinde ince çizgi simge. Modlar sekmesi,
   // çentikteki mod hapı ve Mod Bitişi aynı çizimi kullanır.
+  import type { PixelIcon } from '../../lib/pixel';
   import type { ModeIcon } from '../../lib/types';
+  import Px from './Px.svelte';
 
   interface Props {
     icon: ModeIcon;
@@ -9,10 +11,13 @@
     size?: number;
   }
   let { icon, color, size = 22 }: Props = $props();
+
+  /** Piksel temasındaki karşılıkları; kare tam piksele otursun diye boy 11'in katı. */
+  const PIXEL: Record<ModeIcon, PixelIcon> = { brief: 'bag', book: 'book', moon: 'moon', game: 'pad', leaf: 'leaf', star: 'spark' };
 </script>
 
 <span class="tile" style:--k={color} style:width="{size}px" style:height="{size}px" style:border-radius="{Math.round(size * 0.3)}px">
-  <svg viewBox="0 0 24 24" aria-hidden="true" style:width="{Math.round(size * 0.52)}px" style:height="{Math.round(size * 0.52)}px">
+  <Px name={PIXEL[icon]} size={size >= 32 ? 22 : 11} color="color-mix(in srgb, var(--k) 35%, #fff)"><svg viewBox="0 0 24 24" aria-hidden="true" style:width="{Math.round(size * 0.52)}px" style:height="{Math.round(size * 0.52)}px">
     {#if icon === 'brief'}
       <rect x="3.5" y="7" width="17" height="12" rx="2.5" /><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17" />
     {:else if icon === 'book'}
@@ -26,7 +31,7 @@
     {:else}
       <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
     {/if}
-  </svg>
+  </svg></Px>
 </span>
 
 <style>

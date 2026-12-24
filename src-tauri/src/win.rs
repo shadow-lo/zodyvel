@@ -27,10 +27,10 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPropW, GetShellWindow, GetWindowLongPtrW,
-    GetWindowRect, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SW_HIDE, SW_RESTORE,
+    GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SW_HIDE, SW_RESTORE,
     SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetForegroundWindow, SetPropW, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCACTIVATE, WM_NCPAINT,
-    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, s, w};
 
@@ -326,15 +326,42 @@ pub fn bring_to_front(raw: u64) -> bool {
     }
 }
 
+/// `bring_to_front`, ama Windows ön plan hakkı vermezse pencere odak almadan diğerlerinin üstüne çıkarılır.
+/// Dönüş: pencere görünür biçimde üste geldi mi (yükseltilmiş uygulamanın penceresine dokunulamaz).
+pub fn raise(raw: u64) -> bool {
+    if bring_to_front(raw) {
+        return true;
+    }
+    let hwnd = HWND(raw as usize as *mut _);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() || !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return false;
+        }
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        let topmost = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+        SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags).is_ok()
+            && (topmost || SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags).is_ok())
+    }
+}
+
 /// Pencereyi yalnız ada şekline indirger: üst köşeler düz, alt köşeler yuvarlak.
 /// Bölgenin dışı pencereye ait sayılmaz; tıklamalar doğrudan alttaki uygulamaya gider.
 /// `r` pencerenin sol üst köşesine göredir (fiziksel piksel).
-pub fn set_region(hwnd: Hwnd, r: Rect, radius: i32) {
+/// `card`: üst köşeler de yuvarlak (Dock'un üstündeki kart); değilse üst kenar ekrana yapışık ve düz. Boş alan
+/// pencereyi tamamen kırpar: hiçbir şey görünmez, fare alttaki uygulamaya geçer.
+pub fn set_region(hwnd: Hwnd, r: Rect, radius: i32, card: bool) {
     unsafe {
-        let full = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius * 2, radius * 2);
-        let top = CreateRectRgn(r.left, r.top, r.right, (r.bottom - radius).max(r.top));
-        let _ = CombineRgn(Some(full), Some(full), Some(top), RGN_OR);
-        let _ = DeleteObject(HGDIOBJ(top.0));
+        let full = if r.right <= r.left || r.bottom <= r.top {
+            CreateRectRgn(0, 0, 0, 0)
+        } else {
+            let full = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius * 2, radius * 2);
+            if !card {
+                let top = CreateRectRgn(r.left, r.top, r.right, (r.bottom - radius).max(r.top));
+                let _ = CombineRgn(Some(full), Some(full), Some(top), RGN_OR);
+                let _ = DeleteObject(HGDIOBJ(top.0));
+            }
+            full
+        };
         // Başarılı olursa bölgenin sahibi sistemdir; silinmez.
         if SetWindowRgn(hwnd.raw(), Some(full), true) == 0 {
             let _ = DeleteObject(HGDIOBJ(full.0));

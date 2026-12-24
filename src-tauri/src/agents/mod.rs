@@ -153,6 +153,11 @@ fn phone_step(st: &state::Step) -> zodyvel_phone_proto::proto::StepView {
 }
 
 impl AgentHub {
+    /// Kategorisi ve adı koşula uyan ilk oturumun klasörü (Başlat menüsü, "Klasörü aç").
+    pub fn folder_where(&self, fits: impl Fn(&str, &str) -> bool) -> Option<String> {
+        self.lock().snapshot().agents.into_iter().filter(|s| fits(&s.category, &s.project)).find_map(|s| s.folder)
+    }
+
     fn lock(&self) -> MutexGuard<'_, state::State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -515,10 +520,11 @@ fn widget_agents(snapshot: &Snapshot) -> Value {
     Value::Object(out)
 }
 
-/// Widget penceresi açılışta ister (sonrası `agents://summary`). Yalnız widget pencereleri çağırabilir.
+/// Widget penceresi açılışta ister (sonrası `agents://summary`). Widget pencereleri ve modül açıkken Başlat menüsü çağırabilir.
 #[tauri::command]
 pub fn widgets_agents(window: tauri::WebviewWindow, hub: State<'_, Arc<AgentHub>>) -> Value {
-    if window.label() != crate::widgets::LABEL && window.label() != crate::widgets::DRAWER {
+    let widget = window.label() == crate::widgets::LABEL || window.label() == crate::widgets::DRAWER;
+    if !widget && !crate::start::sees_agents(&window, window.app_handle()) {
         return Value::Null;
     }
     widget_agents(&hub.lock().snapshot())

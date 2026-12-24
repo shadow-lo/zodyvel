@@ -36,6 +36,7 @@ mod shortcuts;
 mod sites;
 mod sound;
 mod sources;
+mod start;
 mod store;
 mod system;
 mod takeover;
@@ -49,6 +50,7 @@ mod weather;
 mod widgets;
 mod win;
 mod win_notes;
+mod winkey;
 
 use tauri::RunEvent;
 
@@ -66,7 +68,17 @@ fn main() {
     }
     takeover::close_other_copies();
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| settings::open_window(app)))
+        // Ham fare/klavye kaydı kapalı (kullanılmıyor): kayıt varken Zodyvel'in bir penceresi odaktaysa Windows kendi
+        // klavye kancalarımızı çağırmaz; Win tuşu Windows'un menüsünü açar, ses tuşları ve Win+1…9 bize gelmez.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // `Zodyvel.exe --kis-daveti`: açık Zodyvel kış davetini gösterir (src/island/shell/winter.svelte.ts).
+            if args.iter().any(|a| a == "--kis-daveti") {
+                let _ = tauri::Emitter::emit_to(app, "island", "island://winter", ());
+            } else {
+                settings::open_window(app);
+            }
+        }))
         .manage(island::Shared::default())
         .manage(usage::UsageHub::default())
         .manage(updater::Pending::default())
@@ -79,6 +91,7 @@ fn main() {
             island::island_prewarm,
             island::island_pointer_inside,
             island::island_screens,
+            island::island_place,
             island_glass::island_glass,
             island_glass::island_shot,
             dock::dock_get,
@@ -88,7 +101,9 @@ fn main() {
             dock::power::dock_power,
             dock::dock_zody_set,
             dock::dock_zody_get,
+            dock::dock_pixel,
             dock::dock_zody_open,
+            dock::dock_zody_at,
             dock::dock_search,
             dock::dock_tasks,
             dock::dock_click,
@@ -134,7 +149,36 @@ fn main() {
             dock::peek::dock_preview_state,
             dock::tray::dock_tray_list,
             dock::tray::dock_tray_click,
+            dock::quit::dock_tray_quit,
             dock::badges::dock_badges,
+            start::start_close,
+            start::start_view,
+            start::start_shot,
+            start::start_frame,
+            start::start_focus,
+            start::start_apps,
+            start::start_open,
+            start::start_reveal,
+            start::start_icon,
+            start::start_pins_seed,
+            start::start_pins_set,
+            start::start_web,
+            start::start_url,
+            start::start_island,
+            start::start_ask,
+            start::start_files,
+            start::start_file,
+            start::start_folder,
+            start::start_project_set,
+            start::start_project_open,
+            start::start_project_folder,
+            start::start_power,
+            start::start_widgets_set,
+            start::start_todo,
+            start::start_timer,
+            start::start_note,
+            start::start_usage,
+            start::start_changes,
             settings::get_settings,
             settings::update_settings,
             settings::open_settings,
@@ -364,6 +408,7 @@ fn main() {
             osd::configure(handle, current.island.volume_osd);
             win_notes::configure(handle);
             dock::init(handle);
+            start::configure(handle, current.start.enabled);
             tray::init(handle, current.island.sound)?;
             updater::init(handle);
             if let Some(dir) = settings::data_dir(handle).map(|d| d.join("icons")) {

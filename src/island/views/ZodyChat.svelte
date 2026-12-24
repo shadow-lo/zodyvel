@@ -15,6 +15,7 @@
   import JobStartCard from '../parts/JobStartCard.svelte';
   import ChatExtras from '../parts/ChatExtras.svelte';
   import MergeStartCard from '../parts/MergeStartCard.svelte';
+  import Px from '../parts/Px.svelte';
 
   interface Props {
     detail: boolean;
@@ -178,7 +179,7 @@
         onblur={() => (chat.typing = false)}
       />
       <button type="submit" class="send" class:ready={chat.draft.trim() !== ''} disabled={!chat.draft.trim() || chat.busy} aria-label="Gönder">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12.5 6.5 18 12l-5.5 5.5" /></svg>
+        <Px name="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12.5 6.5 18 12l-5.5 5.5" /></svg></Px>
       </button>
     </form>
   </section>

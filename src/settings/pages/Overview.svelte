@@ -6,7 +6,8 @@
   import { agentColor } from '../../lib/format';
   import { agentMood, pickLead } from '../../lib/mood';
   import { context, data } from '../../lib/store.svelte';
-  import { themeById } from '../../lib/theme';
+  import { pixelToneById } from '../../lib/pixel';
+  import { themeById, themeOf } from '../../lib/theme';
   import Icon from '../Icon.svelte';
   import { connectionIssues, go, setAutostart, ui, update } from '../state.svelte';
 
@@ -25,7 +26,9 @@
 
   const fresh = $derived(data.settings.appearance.look === 'new');
   const lead = $derived(pickLead(ctx.agents, data.selected));
-  const theme = $derived(themeById(data.settings.appearance.theme).name);
+  const look = $derived(data.settings.appearance);
+  /** Renk tonunun adı; rengi kendinden olan temada (Piksel) o rengin adı. */
+  const theme = $derived(themeOf(look.layout).tone ? `${themeOf(look.layout).name} · ${pixelToneById(look.pixelTone).name}` : themeById(look.theme).name);
   const sessions = $derived(ctx.agents.length === 0 ? 'Oturum yok' : `${ctx.agents.length} oturum`);
   // Üçüncü satır: bakılması gereken şey. Bağlantı yoksa ajanlar adada görünmez.
   const attention = $derived(
@@ -107,7 +110,7 @@
   <h3>Hızlı</h3>
   <div class="row">
     <span class="ic"><Icon name="palette" /></span>
-    <span class="tx"><b>Tema</b><small>{themeById(data.settings.appearance.theme).name}</small></span>
+    <span class="tx"><b>Tema</b><small>{theme}</small></span>
     <button class="btn" onclick={() => go('gorunum')}>Değiştir</button>
   </div>
   <label class="row">

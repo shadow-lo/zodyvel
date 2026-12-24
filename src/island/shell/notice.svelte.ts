@@ -18,6 +18,7 @@ import { weekKey, weeklyNote } from '../../lib/usage';
 import { data, loadUsage, onDue, saveSettings } from '../../lib/store.svelte';
 import type { AgentStatus, ApprovalRequest, Battery, TaskFailed } from '../../lib/types';
 import type { WinNote } from '../../lib/win-notes.svelte';
+import { winterNext } from '../../lib/winter';
 import type { IslandShell } from './shell.svelte';
 
 const REMIND_MS = 8000;
@@ -760,16 +761,19 @@ export class Notices {
     this.show({ key: `remote-off:${Date.now()}`, mood: 'idle', title: "Erişim Orta'ya indi", detail: 'Uzaktan Kontrol kapandı', tab: this.#s.ctx.hoverTab }, 4000);
   }
 
-  // Güncelleme sonrası ilk açılışta "0.x.y'ye güncellendi" notu (bir kez); sürüm ayarlara kaydedilir.
+  // Güncelleme sonrası ilk açılışta "0.x.y'ye güncellendi" notu (bir kez); sürüm ayarlara kaydedilir. Kış davetinin sorulup
+  // sorulmayacağı da burada belli olur (lib/winter.ts).
   async checkUpdated() {
     if (!inTauri) return;
     try {
       const current = await getVersion();
       const previous = data.settings.island.lastSeenVersion;
-      if (previous === current) return;
+      const ask = winterNext(data.settings.island.winterAsk, previous, data.settings.appearance);
+      if (previous === current && ask === data.settings.island.winterAsk) return;
       const note = updateNote(previous, current, Date.now());
       const next = structuredClone($state.snapshot(data.settings));
       next.island.lastSeenVersion = current;
+      next.island.winterAsk = ask;
       await saveSettings(next);
       if (note) this.show(note, REMIND_MS);
     } catch {

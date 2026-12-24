@@ -72,7 +72,7 @@
     display: grid;
     place-items: center;
     background: var(--island);
-    border-radius: 0 0 8px 8px;
+    border-radius: calc(8px * var(--top-r, 0)) calc(8px * var(--top-r, 0)) 8px 8px;
     box-shadow: 0 0 0 1px var(--wa-5);
   }
   /* Onay/bitti çerçevesi: durağan ince çizgi, bir kez belirir. */
@@ -117,7 +117,7 @@
     border: 0;
     cursor: pointer;
     background: var(--island);
-    border-radius: 0 0 7px 7px;
+    border-radius: calc(7px * var(--top-r, 0)) calc(7px * var(--top-r, 0)) 7px 7px;
     box-shadow: 0 0 0 1px var(--wa-5);
     transform-origin: 50% 0;
     animation: frame-in 0.22s var(--ease, ease-out);

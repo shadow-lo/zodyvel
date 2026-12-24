@@ -19,10 +19,10 @@ const WALLS = {
 /** Örnek kapak (çizim): gerçek kapak tarayıcıda gelmez. */
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#1b1f4b"/><stop offset=".45" stop-color="#5b3b7a"/><stop offset=".65" stop-color="#e8785f"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="68" cy="30" r="11" fill="#ffe3b8"/><path d="M0 65L16 52l12 9 17-16 19 18 14-9 22 11v35H0z" fill="#17152e"/></svg>')}`;
 
-export function fill(target: typeof wd): void {
+export function fill(target: typeof wd, themed = true): void {
   const q = new URLSearchParams(location.search);
   setLook(q.has('renkli') ? 'color' : q.has('siyah') ? 'black' : 'island');
-  applyTheme(q.get('tema') ?? 'gece', q.get('ada') ?? 'siyah', 'tabs');
+  if (themed) applyTheme(q.get('tema') ?? 'gece', q.get('ada') ?? 'siyah', 'tabs');
   document.body.style.background = WALLS[(q.get('duvar') ?? 'koyu') as keyof typeof WALLS];
   const only = q.get('yalniz')?.split(',') as WidgetId[] | undefined;
   target.list = only ?? [...WIDGET_IDS];

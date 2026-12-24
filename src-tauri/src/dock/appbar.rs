@@ -6,7 +6,7 @@
 //! D3b: her ekranın kendi dock penceresi ve kendi app bar kaydı olabilir (ekran başına bir kayıt).
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::Shell::{
@@ -29,6 +29,7 @@ pub const DOCK_TALL: f64 = 76.0;
 /// Yüzen görünümlerde (Kapsül, Üç ada) dock ile ekranın alt kenarı arasındaki boşluk; pencere bu kadar uzar.
 pub const DOCK_GAP: f64 = 12.0;
 static LOGICAL: AtomicU32 = AtomicU32::new((DOCK_TALL + DOCK_GAP) as u32);
+static FLOATING: AtomicBool = AtomicBool::new(true);
 
 /// Pencerenin mantıksal yüksekliği (saf, testli).
 pub fn logical_h(tall: bool, floating: bool) -> f64 {
@@ -38,6 +39,7 @@ pub fn logical_h(tall: bool, floating: bool) -> f64 {
 /// Boy ve görünüm ayarı; açık dock'lar sonraki `update`'te yeni yüksekliğe geçer.
 pub fn set_size(tall: bool, floating: bool) {
     LOGICAL.store(logical_h(tall, floating) as u32, Ordering::Release);
+    FLOATING.store(floating, Ordering::Release);
 }
 
 pub fn dock_h() -> f64 {
@@ -270,6 +272,15 @@ pub fn top_on(monitor: Rect) -> Option<i32> {
     bars_lock().iter().find(|b| b.monitor == monitor).map(|b| b.monitor.bottom - b.height)
 }
 
+/// Bu ekrandaki dock ve kapladığı şerit (Başlat menüsü üstünde ya da arkasında durur). Alta çekilmiş dock da sayılır:
+/// menü açılınca dışarı çıkar (`tuck::front`). Oyun yüzünden kaybolmuşsa `None`.
+pub fn space_on(monitor: Rect) -> Option<(Hwnd, crate::start::DockSpace)> {
+    let bar = bars_lock().iter().find(|b| b.monitor == monitor && b.shape != Shape::Gone).cloned()?;
+    let rect = crate::win::window_rect(bar.hwnd)?;
+    let floating = FLOATING.load(Ordering::Acquire);
+    Some((bar.hwnd, crate::start::DockSpace { top: rect.top, bottom: rect.bottom, floating }))
+}
+
 /// Ayrılan yeri Windows'a geri verir (pencere kapanmadan önce, ana iş parçacığında).
 pub fn unregister(hwnd: Hwnd) {
     let removed = {
@@ -286,6 +297,8 @@ pub fn unregister(hwnd: Hwnd) {
         let _ = RemoveWindowSubclass(hwnd.raw(), Some(proc), SUBCLASS_ID);
         SHAppBarMessage(ABM_REMOVE, &mut d);
     }
+    // Ada bu dock'un yanındaysa ("Zody'yi Dock'ta aç") erişilmez kalmasın: başka dock'a ya da ekranın üstüne geçer.
+    crate::island::dock_changed(true);
 }
 
 /// Bütün dock'ların yerini iade eder (kapanışta).

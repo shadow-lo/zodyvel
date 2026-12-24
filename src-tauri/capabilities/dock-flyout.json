@@ -28,6 +28,7 @@
     "allow-dock-tiles",
     "allow-dock-tray-click",
     "allow-dock-tray-list",
+    "allow-dock-tray-quit",
     "allow-dock-windows-calendar",
     "allow-get-settings",
     "allow-mixer-icon",

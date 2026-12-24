@@ -5,16 +5,20 @@
   // çıkış aygıtları listesi de yalnız karoya tıklanınca alınır.
   import { onMount, untrack } from 'svelte';
   import { data, openWindowsSettings, readControls, readOutputs, setControl, setOutput, setVolume, type IslandContext } from '../../lib/store.svelte';
+  import type { PixelIcon } from '../../lib/pixel';
   import type { AudioOutput, ControlsState } from '../../lib/types';
   import { dropLyrics, ensureLyrics, hasLyrics } from '../../lib/lyrics-store.svelte';
   import LyricsPanel from '../parts/LyricsPanel.svelte';
   import MusicCard from '../parts/MusicCard.svelte';
   import { openShot, snipRegion, takeShot } from '../../lib/shot';
+  import Px from '../parts/Px.svelte';
 
   let { ctx }: { ctx: IslandContext } = $props();
 
   type Toggle = 'wifi' | 'bluetooth' | 'dark';
   type Icon = Toggle | 'speaker' | 'moon' | 'focus';
+  /** Piksel temasındaki simgeler. */
+  const PIXEL: Record<Icon, PixelIcon> = { wifi: 'wifi', bluetooth: 'bt', speaker: 'vol', moon: 'moon', dark: 'half', focus: 'bell' };
   type Page = 'wifi' | 'bluetooth' | 'sound' | 'nightlight' | 'notifications';
 
   // L1: sağ sütun "Kontroller" ya da "Sözler". Sözler açıksa ve bir şey çalıyorsa sözlerle açılır.
@@ -218,7 +222,7 @@
 </script>
 
 {#snippet icon(name: Icon)}
-  <svg viewBox="0 0 24 24" aria-hidden="true">
+  <Px name={PIXEL[name]}><svg viewBox="0 0 24 24" aria-hidden="true">
     {#if name === 'wifi'}
       <path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0" /><circle class="fill" cx="12" cy="19.2" r="1.2" />
     {:else if name === 'bluetooth'}
@@ -232,7 +236,7 @@
     {:else}
       <path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10 20a2 2 0 0 0 4 0M3 3l18 18" />
     {/if}
-  </svg>
+  </svg></Px>
 {/snippet}
 
 {#snippet lyr()}
@@ -247,7 +251,7 @@
     </button>
     {#if page}
       <button class="chev" title="Windows ayarlarında aç" aria-label="{label} ayarları" onclick={() => openWindowsSettings(page)}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6.5 8 9.5l3-3" /></svg>
+        <Px name="down"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6.5 8 9.5l3-3" /></svg></Px>
       </button>
     {/if}
   </div>
@@ -258,7 +262,7 @@
     <button class="main" onclick={() => openWindowsSettings(page)} title="Windows ayarlarında açılır">
       <span class="ti">{@render icon(name)}</span>
       <span class="tx"><b>{label}</b><small>{note}</small></span>
-      <svg class="out" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h6v6M12 4l-7 7" /></svg>
+      <Px name="ne"><svg class="out" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h6v6M12 4l-7 7" /></svg></Px>
     </button>
   </div>
 {/snippet}
@@ -275,7 +279,7 @@
     <div class="vol" class:muted={ctl?.volume?.muted} class:off={!ctl?.volume} data-scroll {onwheel}>
       <button class="mute" disabled={!ctl?.volume} onclick={toggleMute} aria-label={ctl?.volume?.muted ? 'Sesi aç' : 'Sesi kapat'} title={ctl?.volume?.muted ? 'Sesi aç' : 'Sesi kapat'}>
         {#if ctl?.volume?.muted}
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9.5l5 5M22 9.5l-5 5" /></svg>
+          <Px name="mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9.5l5 5M22 9.5l-5 5" /></svg></Px>
         {:else}
           {@render icon('speaker')}
         {/if}
@@ -303,10 +307,10 @@
       <!-- Ekran görüntüsü: tam ekran (ada görüntüye girmez) ve Windows'un bölge seçimi. -->
       <div class="shots">
         <button class="ib" class:busy={shooting} onclick={screenshot} disabled={shooting} title="Ekran görüntüsü al (bütün ekran)" aria-label="Ekran görüntüsü al">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" /><circle cx="12" cy="12.5" r="3.3" /></svg>
+          <Px name="cam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" /><circle cx="12" cy="12.5" r="3.3" /></svg></Px>
         </button>
         <button class="ib" onclick={snipRegion} title="Bölge seç (Windows ekran alıntısı)" aria-label="Bölge seçerek ekran görüntüsü al">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v14h14" /><path d="M3 7h14v14" /></svg>
+          <Px name="crop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v14h14" /><path d="M3 7h14v14" /></svg></Px>
         </button>
       </div>
     </div>
@@ -320,7 +324,7 @@
             <button class="main" onclick={toggleOutputs} aria-haspopup="menu" aria-expanded={picker} title="Ses çıkışını seç">
               <span class="ti">{@render icon('speaker')}</span>
               <span class="tx"><b>Ses çıkışı</b><small class:err={outputError !== null}>{outputSub()}</small></span>
-              <svg class="out drop" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg>
+              <Px name="down"><svg class="out drop" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg></Px>
             </button>
           </div>
           {@render toggleTile('wifi', 'Wi-Fi', 'wifi')}
@@ -334,12 +338,12 @@
           <div class="picker" role="menu" aria-label="Ses çıkışı" bind:this={pickerEl}>
             {#each outputs as output (output.id)}
               <button class="opt" class:sel={output.default} role="menuitemradio" aria-checked={output.default} onclick={() => chooseOutput(output)}>
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5" /></svg>
+                <Px name="ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5" /></svg></Px>
                 <span class="nm">{output.name}{#if output.kind}<small>{output.kind}</small>{/if}</span>
               </button>
             {/each}
             <button class="opt more" role="menuitem" onclick={soundSettings}>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h6v6M12 4l-7 7" /></svg>
+              <Px name="ne"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h6v6M12 4l-7 7" /></svg></Px>
               <span>Ses ayarları</span>
             </button>
           </div>
@@ -351,13 +355,13 @@
         {#if 'error' in shot}
           <span class="bt">{shot.error}</span>
         {:else}
-          <svg class="ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5" /></svg>
+          <Px name="ok"><svg class="ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5" /></svg></Px>
           <span class="bt" title={shot.name}>Kaydedildi</span>
           <button onclick={() => openShot('file')}>Aç</button>
           <button onclick={() => openShot('folder')}>Klasörde göster</button>
         {/if}
         <button class="x" onclick={closeShot} aria-label="Kapat">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+          <Px name="x"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg></Px>
         </button>
       </div>
     {/if}
@@ -371,10 +375,13 @@
     padding: 0 10px 10px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    /* Satır ekranın boyunda kalır: uzun sözler sütunu büyütüp çizgiyi, düğmeleri ve ses düzeyini adanın dışına itmesin. */
+    grid-template-rows: minmax(0, 1fr);
     gap: 10px;
   }
   .left {
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     justify-content: space-between;

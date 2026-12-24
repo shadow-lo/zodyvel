@@ -18,7 +18,7 @@
   let list: HTMLElement | undefined = $state();
 
   const theme = (s: Settings | undefined) => {
-    if (s) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout);
+    if (s) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
   };
 
   async function apply(next: Show | null | undefined) {

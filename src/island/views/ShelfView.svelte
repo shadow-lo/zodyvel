@@ -12,6 +12,7 @@
   import { dropText, folderLabel, kindLabel, outside, pastThreshold, sendChip, sentText, sessionSub, xferActive, xferPercent, xferText } from '../../lib/shelf';
   import { data, phoneSendFile, phoneXferCancel, shelfDragOut, shelfRemove, shelfReveal, shelfSend, shelfTarget, type IslandContext } from '../../lib/store.svelte';
   import type { ShelfItem } from '../../lib/types';
+  import Px from '../parts/Px.svelte';
 
   interface Props {
     ctx: IslandContext;
@@ -156,7 +157,7 @@
   <section class="card shelf">
     {#if dragging !== null && !hot}
       <div class="drop" aria-live="polite">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 19h14" /></svg>
+        <Px name="tray"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 19h14" /></svg></Px>
         <b>Bırak: {dragging} dosya rafa</b>
         <small>{sessions.length ? 'Ya da soldaki bir oturumun adına bırak.' : 'Dosyalar yerinde kalır; raf yalnız yerlerini hatırlar.'}</small>
       </div>
@@ -201,9 +202,9 @@
             >
               <span class="kind" class:dir={item.dir}>
                 {#if item.dir}
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg>
+                  <Px name="folder" size={33}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg></Px>
                 {:else}
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z" /><path d="M13.5 3.5V8H18" /></svg>
+                  <Px name="file" size={33}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z" /><path d="M13.5 3.5V8H18" /></svg></Px>
                 {/if}
                 <em>{kindLabel(item)}</em>
               </span>

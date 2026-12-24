@@ -42,10 +42,19 @@ export class Warmup {
     this.#wasStage = on;
     return on || (was && this.#s.island.level === 0);
   });
+  /** Ada üst kenarla Dock arasında yer değiştirdi: pencere de taşındığı için şekil geçişsiz, yeni yerinde çizilir. */
+  #wasDock = false;
+  #moved = $derived.by(() => {
+    void this.#s.size;
+    const dock = this.#s.dock;
+    const was = this.#wasDock;
+    this.#wasDock = dock;
+    return dock !== was;
+  });
   morph = $derived.by(() =>
-    this.#s.reduce || this.staged ? 0 : this.#s.less ? (this.grow ? MORPH_MS : SHRINK_MS) : this.grow ? MORPH_MS : this.collapse ? CLOSE_MS : SHRINK_MS,
+    this.#s.reduce || this.staged || this.#moved ? 0 : this.#s.less ? (this.grow ? MORPH_MS : SHRINK_MS) : this.grow ? MORPH_MS : this.collapse ? CLOSE_MS : SHRINK_MS,
   );
-  inset = $derived.by(() => insetFor(this.#s.size));
+  inset = $derived.by(() => insetFor(this.#s.size, this.#s.dock));
   radius = $derived.by(() => radiusFor(this.#s.size));
   // Boştaki siyah şeritte kenar çizgisi yok; çentikte, peek'te ve açık adada 1 px.
   edge = $derived.by(() => this.#s.island.level === 0 && !this.#s.notch.on && this.#s.greetSize === null ? 0 : 1);
@@ -55,6 +64,7 @@ export class Warmup {
   #morphTimer: ReturnType<typeof setTimeout> | undefined;
   #reported: Size = NOTCH;
   #sent = '';
+  #sentDock = false;
   // Ada bir üst seviyeye açılırken içerik, büyüme başladıktan iki kare sonra kurulur: bileşenlerin ilk
   // çizimi animasyonun ilk karesini geciktirmez. Kapanırken ve bölüm değişirken hemen güncellenir.
   shown = $state<{ level: number; tab: Tab; write?: boolean; search?: boolean }>({ level: 0, tab: 'ai' });
@@ -76,8 +86,7 @@ export class Warmup {
   constructor(s: IslandShell) {
     this.#s = s;
     $effect(() => {
-      void this.inset.x;
-      void this.inset.y;
+      void this.inset;
       void this.radius;
       const ms = this.morph;
       untrack(() => {
@@ -91,7 +100,11 @@ export class Warmup {
       const size = s.size;
       const level = s.island.level;
       const duration = this.morph;
+      const dock = s.dock;
       untrack(() => {
+        // Yer değişti: Rust alanı kendisi taşıdı, aynı alan yeni yeriyle yeniden bildirilir.
+        if (dock !== this.#sentDock) this.#sent = '';
+        this.#sentDock = dock;
         // Sahnede bölge taşma payıyla başlar, süre dolunca Rust onu kartın kendisine indirir.
         if (s.stage.on) this.#report(level, size, s.stage.size, IN_MS + 60);
         else this.#report(level, duration ? morphArea(this.#reported, size) : size, size, duration + 40);
@@ -133,7 +146,8 @@ export class Warmup {
   // bırakmasın. Rust bu alanın dışındaki tıklamaları alttaki uygulamaya geçirir.
   #report(level: number, during: Size, s: Size, ms: number) {
     const width = window.innerWidth || 740;
-    const rect = (r: Size) => ({ x: Math.max(0, (width - r.w) / 2), y: 0, w: r.w, h: r.h });
+    const rect = (r: Size) =>
+      this.#s.dock ? { x: 0, y: insetFor(r, true).t, w: r.w, h: r.h } : { x: Math.max(0, (width - r.w) / 2), y: 0, w: r.w, h: r.h };
     const same = during.w === s.w && during.h === s.h;
     const area = { level, ...rect(during), settle: same ? null : { ...rect(s), ms } };
     const key = JSON.stringify(area);
@@ -158,6 +172,7 @@ export class Warmup {
       do await idle(3000);
       // Kapanış animasyonu bitmeden ısıtma çizimi yapılmaz (takılma o kareye düşmesin).
       while ((s.island.level !== 0 || this.leaving) && !this.stop);
+      if (s.greeter.greeting === 'tree' || s.greeter.greeting === 'winter') await s.greeter.settled();
       if (this.stop) return;
       this.warm = item;
       await frames2();

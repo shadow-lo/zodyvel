@@ -4,6 +4,7 @@
   import { seconds, tickSeconds } from '../../../lib/seconds.svelte';
   import { data, musicControl } from '../../../lib/store.svelte';
   import type { NowPlaying } from '../../../lib/types';
+  import Px from '../Px.svelte';
 
   let { music, onopen }: { music: NowPlaying | null; onopen: () => void } = $props();
 
@@ -28,20 +29,20 @@
   <span class="line" aria-hidden="true"><i style:transform="scaleX({progress})"></i></span>
   <div class="ctl">
     <button aria-label="Önceki parça" disabled={!music.canPrev} onclick={() => musicControl('prev')}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="2" height="10" rx="1" /><path d="M13 3.6v8.8a.6.6 0 0 1-.9.5L6 8.5a.6.6 0 0 1 0-1l6.1-4.4a.6.6 0 0 1 .9.5Z" /></svg>
+      <Px name="prev"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="2" height="10" rx="1" /><path d="M13 3.6v8.8a.6.6 0 0 1-.9.5L6 8.5a.6.6 0 0 1 0-1l6.1-4.4a.6.6 0 0 1 .9.5Z" /></svg></Px>
     </button>
     <button class="play" aria-label={music.playing ? 'Duraklat' : 'Oynat'} disabled={!music.canToggle} onclick={() => musicControl('toggle')}>
-      <svg viewBox="0 0 16 16" aria-hidden="true">
+      <Px name={music.playing ? 'pause' : 'play'}><svg viewBox="0 0 16 16" aria-hidden="true">
         {#if music.playing}<rect x="4" y="3" width="3" height="10" rx="1" /><rect x="9" y="3" width="3" height="10" rx="1" />{:else}<path d="M5 3.5v9a.6.6 0 0 0 .9.5l7.2-4.5a.6.6 0 0 0 0-1L5.9 3a.6.6 0 0 0-.9.5Z" />{/if}
-      </svg>
+      </svg></Px>
     </button>
     <button aria-label="Sonraki parça" disabled={!music.canNext} onclick={() => musicControl('next')}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="11" y="3" width="2" height="10" rx="1" /><path d="M3 3.6v8.8a.6.6 0 0 0 .9.5L10 8.5a.6.6 0 0 0 0-1L3.9 3.1a.6.6 0 0 0-.9.5Z" /></svg>
+      <Px name="next"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="11" y="3" width="2" height="10" rx="1" /><path d="M3 3.6v8.8a.6.6 0 0 0 .9.5L10 8.5a.6.6 0 0 0 0-1L3.9 3.1a.6.6 0 0 0-.9.5Z" /></svg></Px>
     </button>
   </div>
 {:else}
   <button class="top" onclick={onopen}>
-    <span class="cover quiet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></svg></span>
+    <span class="cover quiet" aria-hidden="true"><Px name="music"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></svg></Px></span>
     <span class="tx"><span class="t">Şu an sessiz</span><span class="a">Bir şarkı açınca burada</span></span>
   </button>
 {/if}

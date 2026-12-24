@@ -50,7 +50,6 @@ pub struct After {
 }
 
 /// Bir dock'un (bir ekranın) saklanma durumu.
-#[derive(Clone, Copy)]
 struct Slot {
     hwnd: Hwnd,
     hiding: Hiding,
@@ -60,12 +59,14 @@ struct Slot {
     generation: u64,
     /// Titreme süzgeci.
     settle: Settle,
+    /// "Dock açık kaldı" kaydına son yazılan sebep (yalnız ayrıntılı kayıt açıkken dolar); dock inince unutulur.
+    told: String,
 }
 
 impl Slot {
     fn new(hwnd: Hwnd) -> Slot {
         // Dock dışarıda açılır; yeri kaydolurken belli olur.
-        Slot { hwnd, hiding: Hiding::default(), applied: (Shape::Out, super::appbar::reserves(hwnd)), generation: 0, settle: Settle::default() }
+        Slot { hwnd, hiding: Hiding::default(), applied: (Shape::Out, super::appbar::reserves(hwnd)), generation: 0, settle: Settle::default(), told: String::new() }
     }
 }
 
@@ -120,7 +121,7 @@ pub fn request_reveal(dock: Hwnd) {
     super::winwatch::post_reveal();
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
@@ -193,6 +194,12 @@ fn exe_of(hwnd: HWND) -> String {
     if ok { String::from_utf16_lossy(&buf[..len as usize]) } else { String::new() }
 }
 
+/// Windows'un Başlat menüsü ya da araması şu an önde mi (izleyiciyi beklemeden bakar).
+pub fn shell_panel_front() -> bool {
+    let front = unsafe { GetForegroundWindow() };
+    !front.is_invalid() && hide::is_shell_panel(&exe_of(front))
+}
+
 fn own_process(hwnd: HWND) -> bool {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
@@ -240,7 +247,9 @@ fn front() -> Option<Seen> {
     }
     let root = unsafe { GetAncestor(fg, GA_ROOT) };
     let root = if root.is_invalid() { fg } else { root };
-    if own_process(root) {
+    // Kendi Başlat menümüz Windows'unki gibi davranır: çekilmiş dock çıkar.
+    let menu = crate::start::is_menu(root.0 as isize);
+    if own_process(root) && !menu {
         note_panel(false);
         return None;
     }
@@ -252,7 +261,8 @@ fn front() -> Option<Seen> {
     }
     let panel = hide::is_shell_panel(&exe);
     note_panel(panel);
-    let desktop = root == unsafe { GetShellWindow() } || win::is_desktop(root) || win::not_fullscreen(root);
+    let panel = panel || menu;
+    let desktop = hide::is_desktop_front(root == unsafe { GetShellWindow() }, &class);
     let style = unsafe { GetWindowLongPtrW(root, GWL_STYLE) } as u32;
     let rect = win::window_rect(Hwnd::new(root)).unwrap_or_default();
     let monitor = win::monitor_of(Hwnd::new(root));
@@ -296,21 +306,26 @@ fn flyout_here(monitor: Rect) -> bool {
 }
 
 /// Bu dock kullanımda mı: fare üstünde, sağ tık menüsü ya da takvim/ses paneli açık, karolar düzenleniyor.
-fn busy(dock: Hwnd, monitor: Rect) -> bool {
+/// Kullanımdaysa ilk bulunan sebep (tanı kaydına yazılır).
+fn busy(dock: Hwnd, monitor: Rect) -> Option<&'static str> {
     if super::editing() {
-        return true;
+        return Some("düzenleme");
     }
     // Çekilmiş dock'un penceresi tam boydadır ama yalnız ince şeridi görünür.
-    let Some(rect) = super::appbar::visible_rect(dock) else { return false };
+    let rect = super::appbar::visible_rect(dock)?;
     if win::cursor().is_some_and(|(x, y)| rect.contains(x, y)) {
-        return true;
+        return Some("fare");
     }
     if flyout_here(monitor) {
-        return true;
+        return Some("panel");
+    }
+    // Ada bu dock'taki Zody'den açık: kapanana kadar dock dışarıda kalır.
+    if crate::island::open_at_dock(monitor) {
+        return Some("ada");
     }
     // Pencere önizleme kartı açık (fare kartın üstünde olabilir; kart kapanınca yeniden bakılır).
     if super::peek::shown() {
-        return true;
+        return Some("önizleme");
     }
     // Yerel açılır menü (sınıf #32768) dock'un üstünde ya da kenarında.
     let mut after: Option<HWND> = None;
@@ -319,11 +334,11 @@ fn busy(dock: Hwnd, monitor: Rect) -> bool {
             break;
         }
         if unsafe { IsWindowVisible(menu) }.as_bool() && win::window_rect(Hwnd::new(menu)).is_some_and(|r| near(rect, r)) {
-            return true;
+            return Some("menü");
         }
         after = Some(menu);
     }
-    false
+    None
 }
 
 fn hiding_of(dock: Hwnd) -> Option<Hiding> {
@@ -344,8 +359,11 @@ pub fn evaluate() -> After {
     for (dock, label, monitor) in bars {
         crate::backdrop::unminimize(dock);
         let Some(hiding) = hiding_of(dock) else { return after };
-        let busy = busy(dock, monitor);
+        let used = busy(dock, monitor);
+        let busy = used.is_some();
         let mut why = String::new();
+        // Öndeki pencere bu ekrandaysa: (dikdörtgeni, sebep). Dock buna rağmen dışarıda kalırsa yazılır.
+        let mut stay: Option<(Rect, String)> = None;
         let next = match &seen {
             Some(seen) => {
                 let front = Front { here: seen.monitor == Some(monitor), game: seen.front.game || d3d, ..seen.front.clone() };
@@ -354,7 +372,7 @@ pub fn evaluate() -> After {
                 // Tanı (yalnız ayrıntılı kayıt açıkken ve karar değişince yazılır): pencere başlığı yazılmaz, sınıf yazılır.
                 if crate::debuglog::enabled() {
                     why = format!(
-                        "dock saklanma: dock={label} örtü={cover:?} ön=[{} büyük={} kenarlık={} ekranda={} masaüstü={} {:?}] ekran={monitor:?} büyütülmüş-var={zoomed} oyun={} panel={} meşgul={busy} kip={mode:?}",
+                        "dock saklanma: dock={label} örtü={cover:?} ön=[{} büyük={} kenarlık={} ekranda={} masaüstü={} {:?}] ekran={monitor:?} büyütülmüş-var={zoomed} oyun={} panel={} meşgul={} kip={mode:?}",
                         class_of_foreground(),
                         front.zoomed,
                         front.framed,
@@ -363,6 +381,7 @@ pub fn evaluate() -> After {
                         front.rect,
                         front.game,
                         seen.panel,
+                        used.unwrap_or("hayır"),
                     );
                 }
                 let step = with(|t| t.slot(dock).settle.step(hiding.cover(), cover, front.desktop, now)).unwrap_or(Step::Keep);
@@ -377,7 +396,21 @@ pub fn evaluate() -> After {
                     }
                     Step::Keep => hiding,
                 };
-                next.with_panel(seen.panel, busy)
+                let next = next.with_panel(seen.panel, busy);
+                if !why.is_empty() && front.here && !front.desktop {
+                    let reason = format!(
+                        "örtü={cover:?} bekliyor={} ön=[{} büyük={} kenarlık={}] büyütülmüş-var={zoomed} kip={mode:?} çağrıldı={} panel={} meşgul={}",
+                        matches!(step, Step::Wait(_)),
+                        class_of_foreground(),
+                        front.zoomed,
+                        front.framed,
+                        next.called(),
+                        seen.panel,
+                        used.unwrap_or("hayır"),
+                    );
+                    stay = Some((front.rect, reason));
+                }
+                next
             }
             None => {
                 with(|t| t.slot(dock).settle.forget());
@@ -390,8 +423,35 @@ pub fn evaluate() -> After {
         if !why.is_empty() && shape != before {
             crate::debuglog::line(format!("{why} → {shape:?}"));
         }
+        if let Some((rect, reason)) = stay {
+            note_stay(dock, &label, monitor, shape, rect, reason);
+        }
     }
     after
+}
+
+/// Tanı: öndeki pencere dock'un üstüne geliyor ama dock dışarıda. Aynı sebep bir kez yazılır; pencerenin yeri sebep
+/// sayılmaz (sürüklerken satır yağmasın).
+fn note_stay(dock: Hwnd, label: &str, monitor: Rect, shape: Shape, front: Rect, reason: String) {
+    if shape != Shape::Out {
+        with(|t| t.slot(dock).told.clear());
+        return;
+    }
+    let crosses = |r: Rect| r.left < front.right && r.right > front.left && r.top < front.bottom && r.bottom > front.top;
+    if !super::appbar::visible_rect(dock).is_some_and(crosses) {
+        return;
+    }
+    let fresh = with(|t| {
+        let told = &mut t.slot(dock).told;
+        let fresh = *told != reason;
+        if fresh {
+            told.clone_from(&reason);
+        }
+        fresh
+    });
+    if fresh == Some(true) {
+        crate::debuglog::line(format!("dock açık kaldı: dock={label} {reason} pencere={front:?} ekran={monitor:?}"));
+    }
 }
 
 impl After {
@@ -401,7 +461,7 @@ impl After {
     }
 }
 
-fn class_of_foreground() -> String {
+pub(super) fn class_of_foreground() -> String {
     let fg = unsafe { GetForegroundWindow() };
     class_of(unsafe { GetAncestor(fg, GA_ROOT) })
 }
@@ -431,7 +491,7 @@ pub fn look() -> bool {
     for (dock, label, monitor) in super::appbar::bars() {
         let Some(hiding) = hiding_of(dock) else { return false };
         if hiding.watching() {
-            watching |= commit(dock, &label, monitor, hiding.look(busy(dock, monitor)));
+            watching |= commit(dock, &label, monitor, hiding.look(busy(dock, monitor).is_some()));
         }
     }
     watching
@@ -457,6 +517,10 @@ fn commit(dock: Hwnd, label: &str, monitor: Rect, next: Hiding) -> bool {
     };
     if before != target {
         apply(&app, dock, label, monitor, before.0, target, generation);
+        // Dock'ta duran ada: dock çıkınca üstüne hemen yer açılır, saklanınca sıradaki açılışta alta iner.
+        if before.0 != target.0 {
+            crate::island::dock_changed(target.0 == Shape::Out);
+        }
     }
     next.watching()
 }

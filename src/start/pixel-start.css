@@ -1,0 +1,264 @@
+/* Başlat menüsünün Piksel görünümü (design/piksel-baslat, 24.12.2026): yalnız `.px-start`, yani tema Piksel iken menünün
+   kökü. Yer, boy ve boşluk bugünkü gibi; yalnız zemin, renk, simge, rakam ve seçilinin ışığı değişir. Renkler (--px-*,
+   --accent …) lib/pixel.ts tablosundan köke yazılır. Süren hareket yok. */
+[data-theme='pixel'] .px-start {
+  --text: #f3f5ff;
+  --text-2: #c9cee6;
+  --text-3: #a2a9c8;
+  --line: rgb(190 204 255 / 0.14);
+  --surface: rgb(190 204 255 / 0.075);
+  --surface-2: rgb(190 204 255 / 0.12);
+  --surface-3: rgb(190 204 255 / 0.18);
+  --mint: #dff4ff;
+  /* Turuncu ve mercan yok; anlam taşıyan sarı, yeşil ve kırmızı aynen (styles/pixel.css ile aynı kural). */
+  --working: var(--accent);
+  --st-working: var(--accent);
+  --coral: var(--accent-soft);
+  --px-rim: linear-gradient(118deg, #fff 0, rgb(var(--px-glow)) 26%, rgb(var(--px-glow) / 0.35) 42%, transparent 62%);
+  --px-fill: linear-gradient(105deg, var(--px-hi), var(--px-hi2));
+  --px-pop: color-mix(in srgb, var(--px-sky) 88%, var(--accent));
+  --px-icon: #c4cae4;
+  box-shadow:
+    0 0 0 1px rgb(var(--px-glow) / 0.2),
+    0 -2px 14px rgb(0 0 0 / 0.3);
+}
+[data-theme='pixel'] .px-start[data-tone='candy'] {
+  --px-icon: #e6cfe0;
+}
+[data-theme='pixel'] .px-start[data-tone='winter'] {
+  --text: #f2faff;
+  --text-2: #c3dbeb;
+  --text-3: #9bbbd0;
+  --line: rgb(176 226 255 / 0.15);
+  --surface: rgb(176 226 255 / 0.08);
+  --surface-2: rgb(176 226 255 / 0.13);
+  --surface-3: rgb(176 226 255 / 0.19);
+  --px-icon: #b9d9ea;
+}
+
+/* ---- Zemin ---- */
+[data-theme='pixel'] .px-start > .ground {
+  background: var(--px-sky);
+}
+[data-theme='pixel'] .px-start > .ground > .px-ground {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  transform: none;
+  filter: none;
+}
+[data-theme='pixel'] .px-start > .ground::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(112deg, #fff 0, rgb(var(--px-glow)) 9%, rgb(var(--px-glow) / 0.3) 26%, transparent 48%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+/* ---- Kartlar ---- */
+[data-theme='pixel'] .px-start :is(.s-card, .zone > .tile) {
+  background: linear-gradient(180deg, rgb(190 204 255 / 0.05), rgb(190 204 255 / 0.012)), var(--px-card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+/* Kış: karoların üst kenarında duran ince kar. */
+[data-theme='pixel'] .px-start.snowy .zone > .tile:not(.gone)::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 6px;
+  background: var(--px-cap-l) 12px 0 no-repeat, var(--px-cap-r) calc(100% - 13px) 0 no-repeat;
+  pointer-events: none;
+}
+
+/* ---- Seçili olan ve ana düğme ---- */
+[data-theme='pixel'] .px-start :is(.tabs > .mark, .row.on, .s-btn.main, .play, .keys > .main, .week > .today, .list > .has > .pic) {
+  background: var(--px-fill);
+  color: #fff;
+}
+[data-theme='pixel'] .px-start :is(.row.on, .s-btn.main, .play, .keys > .main, .week > .today, .list > .has > .pic) {
+  position: relative;
+}
+[data-theme='pixel'] .px-start :is(.tabs > .mark, .row.on, .s-btn.main, .play, .keys > .main, .week > .today, .list > .has > .pic)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: var(--px-rim);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+[data-theme='pixel'] .px-start .tabs > .mark {
+  border-radius: 12px;
+  box-shadow:
+    0 0 16px 1px rgb(var(--px-glow) / 0.42),
+    -7px -3px 30px 3px rgb(var(--px-glow) / 0.3);
+}
+[data-theme='pixel'] .px-start :is(.s-btn.main, .play, .keys > .main) {
+  box-shadow: 0 0 14px rgb(var(--px-glow) / 0.32);
+}
+[data-theme='pixel'] .px-start :is(.s-btn.main, .play, .keys > .main):hover {
+  background: linear-gradient(105deg, color-mix(in srgb, var(--px-hi) 82%, #fff), color-mix(in srgb, var(--px-hi2) 82%, #fff));
+}
+[data-theme='pixel'] .px-start :is(.play, .keys > button) {
+  border-radius: 11px;
+}
+[data-theme='pixel'] .px-start .s-btn:not(.main) {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* ---- Simgeler ---- */
+[data-theme='pixel'] .px-start :is(.bar .tab, .mini .g, .row .ic, .menu .pxi, .s-head > em, .find > .pxi) {
+  color: var(--px-icon);
+}
+[data-theme='pixel'] .px-start .bar .tab:is(:hover, .on, .open) {
+  color: #fff;
+}
+[data-theme='pixel'] .px-start.colors :is(.bar .tab, .mini .g, .row .ic, .menu button, .pic) > .pxi {
+  color: var(--tc);
+}
+[data-theme='pixel'] .px-start .menu .armed > .pxi {
+  color: inherit;
+}
+/* 22 px çizilir, 18 px yer kaplar. */
+[data-theme='pixel'] .px-start .s-head > em > svg.px {
+  margin: -2px;
+}
+@keyframes px-hop {
+  40% {
+    translate: 0 -3px;
+  }
+  70% {
+    translate: 0 1px;
+  }
+}
+[data-theme='pixel'] .px-start:not(.less-motion, .reduce-motion) :is(.bar .tab, .list > button):hover .pxi {
+  animation: px-hop 300ms var(--ease);
+}
+[data-theme='pixel'] .px-start .px-spk {
+  position: absolute;
+  left: calc(50% - 2px);
+  top: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+/* ---- Rakam (lib/pixel.ts led): yazı saydam durur, kareler maskeyle soldan çizilir; --lp bir karenin boyu ---- */
+[data-theme='pixel'] .px-start [data-led] {
+  --lp: 3px;
+  position: relative;
+  color: transparent;
+}
+[data-theme='pixel'] .px-start [data-led]::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--lw) * var(--lp));
+  height: calc(5 * var(--lp));
+  margin: auto 0;
+  background: linear-gradient(180deg, #fff, var(--accent-soft));
+  mask: var(--led) 0 0 / 100% 100% no-repeat;
+}
+[data-theme='pixel'] .px-start .s-head > em > [data-led] {
+  --lp: 2px;
+}
+[data-theme='pixel'] .px-start strong[data-led] {
+  --lp: 6px;
+}
+[data-theme='pixel'] .px-start .large b[data-led] {
+  --lp: 4px;
+}
+[data-theme='pixel'] .px-start time[data-led] {
+  --lp: 8px;
+  margin-left: 0;
+}
+[data-theme='pixel'] .px-start .big > time[data-led] {
+  --lp: 10px;
+}
+/* Hesap sonucu ortalı durur. */
+[data-theme='pixel'] .px-start .num[data-led] {
+  --lp: 6px;
+}
+[data-theme='pixel'] .px-start .num[data-led]::after {
+  inset: 0;
+  margin: auto;
+}
+
+/* ---- Çubuk, halka ve sütunlar küçük parçalardan ---- */
+[data-theme='pixel'] .px-start :is(.rows > div > i, .tile .bar, .ghost .bar) {
+  height: 5px;
+  border-radius: 0;
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+}
+[data-theme='pixel'] .px-start :is(.rows > div > i, .bar) > i {
+  border-radius: 0;
+}
+[data-theme='pixel'] .px-start :is(.tile, .ghost) .bar > i {
+  background: linear-gradient(90deg, var(--accent), var(--accent-soft));
+}
+/* Müzik çubuğu bir piksel kalınlaşır; altındaki süre yerinde kalsın. */
+[data-theme='pixel'] .px-start .bar + .time {
+  margin-top: 4px;
+}
+[data-theme='pixel'] .px-start .ring {
+  mask: repeating-conic-gradient(#000 0 13deg, transparent 13deg 18deg);
+}
+[data-theme='pixel'] .px-start .ring[width='104'] {
+  mask: repeating-conic-gradient(#000 0 7deg, transparent 7deg 10deg);
+}
+[data-theme='pixel'] .px-start .ring circle {
+  stroke-linecap: butt;
+}
+[data-theme='pixel'] .px-start .days > span > i {
+  border-radius: 0;
+  mask:
+    repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px) intersect,
+    repeating-linear-gradient(0deg, #000 0 4px, transparent 4px 5px);
+}
+[data-theme='pixel'] .px-start :is(.days i > i, li > i, .next > i) {
+  border-radius: 0;
+}
+[data-theme='pixel'] .px-start .next > i {
+  mask: repeating-linear-gradient(#000 0 4px, transparent 4px 5.2px);
+}
+[data-theme='pixel'] .px-start :is([role='checkbox'] > i) {
+  border-radius: 4px;
+}
+[data-theme='pixel'] .px-start .zody .fx i {
+  border-radius: 0;
+}
+
+/* ---- Düzenleme ve küçük menüler ---- */
+[data-theme='pixel'] .px-start :is(.menu, .sizes, .ghost, .tip, .body > .note) {
+  background: var(--px-pop);
+}
+[data-theme='pixel'] .px-start :is(.tile > .x, .list .mark) {
+  border-radius: 6px;
+  background: var(--px-hi);
+}
+[data-theme='pixel'] .px-start .tile > .x:hover {
+  background: var(--st-error);
+}
+[data-theme='pixel'] .px-start .list .mark {
+  box-shadow: 0 0 0 2px var(--px-sky);
+}
+[data-theme='pixel'] .px-start .sizes button.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+[data-theme='pixel'] .px-start .tile:is(.sel, :focus-visible) > .frame {
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    0 0 16px rgb(var(--px-glow) / 0.3);
+}
+[data-theme='pixel'] .px-start .grip::after {
+  border-radius: 0;
+}

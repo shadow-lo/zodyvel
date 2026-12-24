@@ -28,7 +28,7 @@ impl Row {
         Self { id: format!("{action}|{value}"), icon: icon.into(), label: label.chars().take(48).collect(), danger: false }
     }
 
-    fn danger(mut self) -> Self {
+    pub fn danger(mut self) -> Self {
         self.danger = true;
         self
     }
@@ -116,7 +116,13 @@ fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Panel kapanınca içerik (pencere başlıkları, dosya yolları) bellekte tutulmaz.
 pub fn clear() {
+    super::quit::forget();
     *locked(&MENU) = None;
+}
+
+/// Bu satır şu an gösterilen menüde mi.
+pub fn shows(id: &str) -> bool {
+    locked(&MENU).as_ref().is_some_and(|m| m.view.has(id))
 }
 
 /// Menüyü gösterir. `at`: tıklanan dock penceresi ve düğmenin yeri; None ise açık panelin yerinde.
@@ -229,8 +235,11 @@ pub fn dock_menu_pick(app: AppHandle, id: String) -> Result<(), String> {
         let shown = menu.as_ref().filter(|m| m.view.has(&id)).ok_or("Menü öğesi bulunamadı.")?;
         shown.target(&id)
     };
-    super::dock_flyout_hide(app.clone());
     let (action, value) = id.split_once('|').ok_or("Menü öğesi bulunamadı.")?;
+    // Tepsi simgesinde paneli `tray::menu_pick` kapatır: uygulama, Zodyvel hâlâ öndeyken öne getirilmeli.
+    if !action.starts_with("tray-") {
+        super::dock_flyout_hide(app.clone());
+    }
     let (action, value) = (action.to_owned(), value.to_owned());
     std::thread::spawn(move || {
         let _ = act(app, &action, value, target);

@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { barFor, FLAT_GAP, FLAT_H, hasSubRow, insetFor, LARGEST, MINI, morphArea, NOTCH, OVERSHOOT, radiusFor, sizeFor, WINDOW } from '../src/island/levels';
+import { barFor, HIDDEN, FLAT_GAP, FLAT_H, hasSubRow, insetFor, LARGEST, MINI, morphArea, NOTCH, OVERSHOOT, radiusFor, sizeFor, WINDOW } from '../src/island/levels';
 import { TABS } from '../src/lib/tabs';
 
 describe('ada geometrisi', () => {
   it('kırpma payı adayı pencerenin üst ortasına koyar', () => {
-    expect(insetFor(NOTCH)).toEqual({ x: 310, y: 454 });
-    expect(insetFor(WINDOW)).toEqual({ x: 0, y: 0 });
+    expect(insetFor(NOTCH)).toEqual({ t: 0, r: 310, b: 454, l: 310 });
+    expect(insetFor(WINDOW)).toEqual({ t: 0, r: 0, b: 0, l: 0 });
+  });
+
+  it("Dock'ta ada pencerenin sol altına yaslanır; kapalıyken hiç alan kaplamaz", () => {
+    expect(insetFor(MINI, true)).toEqual({ t: WINDOW.h - MINI.h, r: WINDOW.w - MINI.w, b: 0, l: 0 });
+    expect(insetFor(HIDDEN, true)).toEqual({ t: WINDOW.h, r: WINDOW.w, b: 0, l: 0 });
+    expect(insetFor(WINDOW, true)).toEqual(insetFor(WINDOW));
+    expect(sizeFor(0, 'ai', HIDDEN)).toEqual(HIDDEN);
   });
 
   it('büyürken bölge yayın taşma payını da kapsar, pencereyi aşmaz', () => {

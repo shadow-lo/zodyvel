@@ -12,11 +12,13 @@
   import type { SourceState } from '../../lib/sources';
   import { hub, sourceRefresh } from '../../lib/sources.svelte';
   import { data } from '../../lib/store.svelte';
+  import type { PixelIcon } from '../../lib/pixel';
   import { themeOf } from '../../lib/theme';
   import GithubRow from '../parts/GithubRow.svelte';
   import LocalRepos from '../parts/LocalRepos.svelte';
   import SourceZody from '../parts/SourceZody.svelte';
   import { isWarm } from '../../lib/warm';
+  import Px from '../parts/Px.svelte';
 
   interface Props {
     state: SourceState;
@@ -44,6 +46,8 @@
     ) as Record<GithubTab, number>,
   );
   const unread = $derived(Object.fromEntries(TABS.map(t => [t.id, t.id !== 'repos' && inTab(source.items, t.id).some(i => i.unread)])) as Record<GithubTab, boolean>);
+  /** Piksel temasındaki simgeler. */
+  const PIXEL: Record<GithubTab, PixelIcon> = { repos: 'book', ci: 'x', review: 'eye', notif: 'bell' };
   const LABEL: Record<GithubTab, string> = { repos: 'Depolarım', ci: 'Kırık CI', review: 'İnceleme', notif: 'Bildirim' };
   const SUB: Record<GithubTab, string> = { repos: 'değişiklikli', ci: 'PR ve dallar', review: 'seni bekliyor', notif: 'okunmamış dahil' };
   // Ayrıntı açılınca depolar bir kez taranır (yoklama yok).
@@ -77,7 +81,7 @@
 </script>
 
 {#snippet icon(id: GithubTab)}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <Px name={PIXEL[id]}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     {#if id === 'repos'}
       <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H19v-5" /><path d="M9 8h6" />
     {:else if id === 'ci'}
@@ -87,7 +91,7 @@
     {:else}
       <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
     {/if}
-  </svg>
+  </svg></Px>
 {/snippet}
 
 <div class="detail">
@@ -100,9 +104,9 @@
     </span>
     <span class="status {status.tone}"><i></i>{status.text}</span>
     <button class="refresh" class:spin={spinning} onclick={refresh} disabled={spinning || !(connected || local)} title="Şimdi yenile" aria-label="Yenile">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+      <Px name="loop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
         ><path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" /></svg
-      >
+      ></Px>
     </button>
   </header>
 

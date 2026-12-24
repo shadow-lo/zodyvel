@@ -37,7 +37,7 @@
     min-width: 200px;
     margin: 0 auto;
     background: var(--island);
-    border-radius: 0 0 18px 18px;
+    border-radius: calc(18px * var(--top-r, 0)) calc(18px * var(--top-r, 0)) 18px 18px;
     box-shadow: 0 0 0 1px var(--wa-5);
     color: #fff;
     /* Üstten düşerek gelir: çentik kabı büyürken içerik hafif yukarıdan yerine oturur. */
@@ -148,7 +148,7 @@
   @keyframes drop {
     from {
       opacity: 0;
-      transform: translateY(-14px) scale(0.96);
+      transform: translateY(calc(-14px * var(--way, 1))) scale(0.96);
     }
     to {
       opacity: 1;

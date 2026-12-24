@@ -30,6 +30,7 @@ pub mod marker;
 pub mod menu;
 pub mod panels;
 pub mod power;
+pub mod quit;
 pub mod screens;
 pub mod tasks;
 pub mod tray;
@@ -52,6 +53,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWin
 
 use crate::settings::{self, BROWSER_ARGS};
 use crate::win::{self, Hwnd};
+use crate::winkey;
 
 pub const LABEL: &str = "dock";
 
@@ -79,6 +81,12 @@ pub struct DockPrefs {
     /// Eski kayıt (sürüm 1): dar çizilen karolar. `migrate` `looks`a taşır, yeniden yazılmaz.
     #[serde(skip_serializing)]
     pub narrow: Vec<String>,
+    /// Zody'yi Dock'ta aç (varsayılan kapalı): ada ekranın üstünde değil, Dock'taki Zody'nin yanında durur.
+    pub zody_here: bool,
+    /// Dock'ta arama tuşu dursun mu (varsayılan açık).
+    pub search_button: bool,
+    /// Tema (`DOCK_THEMES`): adayla aynı (varsayılan), sade ya da Piksel. Yalnız görünüş; bilinmeyen değer "same" olur.
+    pub theme: String,
     /// Kaydın sürümü (`migrate`); eski kayıtta yok, 0 sayılır.
     pub revision: u32,
 }
@@ -96,11 +104,16 @@ impl Default for DockPrefs {
             widgets: ["music", "weather", "water", "system"].map(String::from).to_vec(),
             looks: BTreeMap::new(),
             narrow: Vec::new(),
+            zody_here: false,
+            search_button: true,
+            theme: DOCK_THEMES[0].into(),
             revision: 0,
         }
     }
 }
 
+/// src/dock/pixel-dock.ts `DOCK_THEMES` ile aynı; ilki varsayılan.
+const DOCK_THEMES: [&str; 3] = ["same", "plain", "pixel"];
 /// `migrate`'in son sürümü.
 const REVISION: u32 = 2;
 /// Sürüm 1'in varsayılan listesi (o sürümdeki bütün karolar).
@@ -125,7 +138,12 @@ impl DockPrefs {
         self
     }
 
-    /// Bilinmeyen ve yinelenen karolar atılır (elle değiştirilmiş dosya, eski sürüm).
+    /// Açık ve "Sade" Dock'un adayı izleyen hâli; değişecek bir şey yoksa None.
+    fn follow_island(self) -> Option<Self> {
+        (self.enabled && self.theme == "plain").then(|| Self { theme: DOCK_THEMES[0].into(), ..self })
+    }
+
+    /// Bilinmeyen tema, bilinmeyen ve yinelenen karolar atılır (elle değiştirilmiş dosya, eski sürüm).
     fn clean(mut self) -> Self {
         for list in [&mut self.widgets, &mut self.narrow] {
             let mut seen: Vec<String> = Vec::new();
@@ -138,6 +156,9 @@ impl DockPrefs {
             });
         }
         self.looks.retain(|id, look| TILE_IDS.contains(&id.as_str()) && TILE_FORMS.contains(&look.form.as_str()));
+        if !DOCK_THEMES.contains(&self.theme.as_str()) {
+            self.theme = DOCK_THEMES[0].into();
+        }
         self
     }
 }
@@ -233,7 +254,7 @@ struct Runtime {
     /// Açık uygulama izleyicisi (yalnız dock açıkken).
     watcher: Option<winwatch::Watcher>,
     /// Win+1…9 kancası (yalnız `wants_keys` iken).
-    keys: Option<hotkeys::Hotkeys>,
+    keys: Option<winkey::Digits>,
     error: Option<String>,
 }
 
@@ -302,6 +323,7 @@ fn release_taskbar(rt: &mut Runtime) {
 /// kurulur/kapanır (kapatma ana iş parçacığını bekler, ana iş parçacığı da `dock_get` ile bu kilidi isteyebilir).
 fn apply(app: &AppHandle, prefs: DockPrefs) {
     appbar::set_size(prefs.size == DockSize::Large, prefs.style != DockStyle::Bar);
+    ZODY_HERE.store(prefs.enabled && prefs.zody_here, Ordering::Release);
     let dock = app.state::<Dock>();
     let mut rt = dock.0.lock().unwrap_or_else(|p| p.into_inner());
     rt.prefs = prefs.clone();
@@ -346,9 +368,7 @@ fn apply(app: &AppHandle, prefs: DockPrefs) {
         badges::stop();
     }
     if !wants_keys(&prefs) {
-        if let Some(keys) = rt.keys.take() {
-            keys.stop();
-        }
+        rt.keys = None;
     } else if rt.keys.is_none() {
         rt.keys = start_keys(app);
     }
@@ -364,6 +384,7 @@ fn apply(app: &AppHandle, prefs: DockPrefs) {
         close_window(app);
     }
     winwatch::set_screens(screen_targets(&prefs));
+    crate::island::dock_changed(true);
     let _ = app.emit("dock://state", state);
 }
 
@@ -379,13 +400,9 @@ fn screen_targets(prefs: &DockPrefs) -> Option<Vec<winwatch::Screen>> {
 
 /// Win+1…9: kanca iş parçacığı basışları kanala yazar, ayrı bir iş parçacığı dock tıklamasıyla aynı işi yapar (kanca
 /// geri çağrısı hızlı dönmeli). Kanca durunca gönderen düşer, işçi de kendiliğinden biter.
-fn start_keys(app: &AppHandle) -> Option<hotkeys::Hotkeys> {
-    let (tx, rx) = std::sync::mpsc::channel::<hotkeys::Press>();
-    let keys = hotkeys::Hotkeys::start(tx)?;
-    hotkeys::set_active(true);
-    if crate::debuglog::enabled() {
-        eprintln!("dock kısayolları: {:?}", keys.via());
-    }
+fn start_keys(app: &AppHandle) -> Option<winkey::Digits> {
+    let (tx, rx) = std::sync::mpsc::channel::<winkey::Press>();
+    let keys = winkey::digits(tx)?;
     let app = app.clone();
     std::thread::Builder::new()
         .name("zodyvel-dock-keys-act".into())
@@ -398,7 +415,7 @@ fn start_keys(app: &AppHandle) -> Option<hotkeys::Hotkeys> {
     Some(keys)
 }
 
-fn on_press(app: &AppHandle, press: hotkeys::Press) {
+fn on_press(app: &AppHandle, press: winkey::Press) {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let foreground = unsafe { GetForegroundWindow() }.0 as u64;
     let items = winwatch::items_near(foreground);
@@ -435,7 +452,10 @@ fn sync_windows(app: &AppHandle, which: screens::Screens) {
                 if let Ok(raw) = window.hwnd() {
                     let hwnd = Hwnd::new(raw);
                     let (rect, scale) = (monitor.rect, monitor.scale);
-                    let _ = app.run_on_main_thread(move || appbar::update(hwnd, rect, scale));
+                    let _ = app.run_on_main_thread(move || {
+                        appbar::update(hwnd, rect, scale);
+                        crate::island::dock_changed(true);
+                    });
                 }
             }
             None => open_one(app, &label, &monitor),
@@ -470,8 +490,13 @@ fn open_one(app: &AppHandle, label: &str, monitor: &crate::display::Monitor) {
     };
     // Dock'a dosya ya da program bırakınca sabitlenir (geçersiz olan sessizce atlanır, sınır 12).
     let drops = app.clone();
+    let at = label.to_owned();
     window.on_window_event(move |event| {
-        if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+        if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
+            // "Zody'yi Dock'ta aç" seçiliyken Zody'ye bırakılan dosya rafa gider.
+            if drop_on_zody(&drops, &at, position.x, paths) {
+                return;
+            }
             for path in paths {
                 let _ = crate::apps::add(&drops, path.to_string_lossy().into_owned(), String::new());
             }
@@ -486,6 +511,7 @@ fn open_one(app: &AppHandle, label: &str, monitor: &crate::display::Monitor) {
         crate::backdrop::frameless(hwnd);
         appbar::register(hwnd, &label, rect, scale, tuck::reserving());
         win::show_without_focus(hwnd);
+        crate::island::dock_changed(true);
         // Yer belli oldu: saklanma ilk kez değerlendirilsin (ör. dock açılırken büyütülmüş pencere varsa).
         winwatch::poke_hide();
     });
@@ -500,6 +526,7 @@ fn close_one(app: &AppHandle, label: &str) {
         let (done, wait) = std::sync::mpsc::channel();
         let ran = app.run_on_main_thread(move || {
             appbar::unregister(hwnd);
+            spots(|s| s.retain(|(h, _)| *h != hwnd));
             let _ = done.send(());
         });
         if ran.is_ok() {
@@ -584,9 +611,7 @@ pub fn shutdown(app: &AppHandle) {
         if shutting_down { hider.abandon() } else { hider.stop() }
     }
     // Bekçi kendiliğinden çıkar: işaret yoksa bir şey yapmaz, çubuk daha gelmediyse denemeyi sürdürür.
-    if let Some(keys) = rt.keys.take() {
-        keys.stop();
-    }
+    rt.keys = None;
     if let Some(watcher) = rt.watcher.take() {
         watcher.stop();
     }
@@ -704,6 +729,23 @@ pub async fn dock_set(app: AppHandle, prefs: DockPrefs) -> Result<DockState, Str
     .map_err(|e| e.to_string())?
 }
 
+/// Kış daveti: Dock açık mı. `set` ile, "Sade" seçilmiş Dock adayla aynı temaya döner (ada Piksel olunca o da olur).
+/// Kapalı Dock açılmaz, kaydı değişmez.
+#[tauri::command]
+pub async fn dock_pixel(app: AppHandle, set: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let prefs = current_prefs(&app);
+        let on = prefs.enabled;
+        if let Some(next) = prefs.follow_island().filter(|_| set) {
+            save(&app, &next)?;
+            apply(&app, next);
+        }
+        Ok(on)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Dock karoları düzenleniyor (`widgets::widgets_edit`): dock dışarıda kalır, karolar taşınır, ayarlanır, kaldırılır.
 static EDIT: AtomicBool = AtomicBool::new(false);
 
@@ -744,7 +786,9 @@ pub fn adjust(app: &AppHandle) {
     let _ = app.emit_to(LABEL, "dock://adjust", ());
 }
 
-pub use appbar::top_on;
+pub use appbar::{space_on, top_on};
+/// Öndeki pencere bizim yüzümüzden değişti (Windows olayı kendi pencerelerimizi bildirmez): saklanmaya yeniden bakılır.
+pub use winwatch::poke_hide as front_changed;
 
 /// Dock pencerelerini en üst sıranın önüne alır (masaüstü düzenleme yüzeyinin üstünde kalsınlar).
 pub fn raise() {
@@ -787,10 +831,14 @@ pub fn dock_shape(window: WebviewWindow) -> hide::Shape {
 }
 
 /// Dock'taki Başlat düğmesi (D6): Windows'un kendi Başlat menüsünü açar ya da kapatır. Windows tuşuna basılmış
-/// gibi (`SendInput`, enjekte edilmiş tuş; Win+1…9 kancası enjekte tuşlara dokunmaz). Windows çubuğu gizliyken de
+/// gibi (`SendInput`, enjekte edilmiş tuş; kanca `OWN` damgalı tuşlara dokunmaz). Windows çubuğu gizliyken de
 /// Başlat açılır. Menü düğmeye basan farenin inişiyle zaten kapandıysa yeniden açılmaz (`hide::start_press`).
+/// Başlat menüsü modülü açıksa bizimki açılır (start/mod.rs).
 #[tauri::command]
 pub fn dock_start_menu() {
+    if crate::start::button() {
+        return;
+    }
     if !hide::start_press(tuck::panel_open(), tuck::panel_closed_within(std::time::Duration::from_millis(450))) {
         return;
     }
@@ -799,7 +847,7 @@ pub fn dock_start_menu() {
     };
     let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_LWIN, dwFlags: flags, ..Default::default() } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_LWIN, dwFlags: flags, dwExtraInfo: crate::winkey::OWN, ..Default::default() } },
     };
     let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
@@ -811,13 +859,27 @@ struct ShortcutMsg {
     id: Option<String>,
 }
 
-/// Dock'taki arama düğmesi: F6 arama çubuğuyla aynı yol (Özellikler › Arama çubuğu kapalıysa ada yok sayar).
+/// Dock'taki arama düğmesi: F6 arama çubuğu, düğmesine basılan Dock'un ekranında. Kısayoldan farkı: ada tam ekran
+/// uygulama yüzünden ya da tepsiden gizliyse de açılır, çünkü kullanıcı onu açıkça istedi. Özellikler › Arama çubuğu
+/// kapalıysa (kapalı gelir) önce açılır: tuş ekranda durup hiçbir şey yapmıyordu. Tuşu istemeyen Ayarlar › Dock ›
+/// Arama tuşu'ndan kaldırır.
 #[tauri::command]
-pub fn dock_search(app: AppHandle) {
-    if let Some(shared) = app.try_state::<crate::island::Shared>() {
-        crate::island::prewarm(&app, &shared);
+pub fn dock_search(app: AppHandle, window: WebviewWindow) {
+    call_island(&app, &window);
+    if settings::current(&app).features.quick_search {
+        return open_search(&app);
     }
-    let _ = app.emit_to(crate::island::LABEL, "island://shortcut", ShortcutMsg { action: "search", id: None });
+    // Disk yazımı ana iş parçacığını tutmaz. Ada önce yeni ayarı (`settings://changed`), sonra isteği alır.
+    tauri::async_runtime::spawn_blocking(move || match settings::modify(&app, |s| s.features.quick_search = true) {
+        Ok(_) => open_search(&app),
+        // Ayar yazılamadı: sessiz kalmak yerine Ayarlar açılır.
+        Err(_) => settings::open_window(&app),
+    });
+}
+
+fn open_search(app: &AppHandle) {
+    crate::island::summon(app);
+    let _ = app.emit_to(crate::island::LABEL, "island://shortcut", ShortcutMsg { action: "dockSearch", id: None });
 }
 
 // --- D2: sabitler + açık uygulamalar -------------------------------------------------------------------
@@ -1073,12 +1135,162 @@ pub fn dock_zody_get() -> Option<ZodySummary> {
     ZODY.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
+/// "Zody'yi Dock'ta aç" açık ve Dock kullanımda (`apply` yazar; ada iş parçacıkları `Dock` kilidini beklemesin).
+static ZODY_HERE: AtomicBool = AtomicBool::new(false);
+
+pub fn zody_here() -> bool {
+    ZODY_HERE.load(Ordering::Acquire)
+}
+
+/// Zody düğmesinin yeri, dock penceresinin soluna göre (fiziksel piksel).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ZodySpot {
+    /// Düğmenin durduğu parçanın sol kenarı: ada kartı buna hizalanır.
+    edge: i32,
+    left: i32,
+    right: i32,
+    /// Arama düğmesinin iki kenarı (Ayarlar › Dock › Arama tuşu kapalıysa yok).
+    search: Option<(i32, i32)>,
+}
+
+impl ZodySpot {
+    /// Dock penceresinin soluna göre bu nokta adayı açıp kapatan bir düğmenin (Zody, arama) üstünde mi (saf, testli).
+    fn opens_island(&self, x: i32) -> bool {
+        (self.left..self.right).contains(&x) || self.search.is_some_and(|(left, right)| (left..right).contains(&x))
+    }
+}
+
+static ZODY_AT: Mutex<Vec<(Hwnd, ZodySpot)>> = Mutex::new(Vec::new());
+
+fn spots<R>(f: impl FnOnce(&mut Vec<(Hwnd, ZodySpot)>) -> R) -> R {
+    f(&mut ZODY_AT.lock().unwrap_or_else(|p| p.into_inner()))
+}
+
+fn spot_of(dock: Hwnd) -> Option<ZodySpot> {
+    spots(|s| s.iter().find(|(h, _)| *h == dock).map(|(_, at)| *at))
+}
+
+/// Dock, Zody ve arama düğmelerinin yerini bildirir (yalnız değişince; CSS pikseli). `search`: sol kenar ve genişlik.
+#[tauri::command]
+pub fn dock_zody_at(window: WebviewWindow, edge: f64, left: f64, width: f64, search: Option<(f64, f64)>) {
+    let (search_left, search_width) = search.unwrap_or_default();
+    if ![edge, left, width, search_left, search_width].iter().all(|v| v.is_finite() && (0.0..=20_000.0).contains(v)) {
+        return;
+    }
+    let (Some(dock), Ok(scale)) = (caller(&window), window.scale_factor()) else { return };
+    let px = |v: f64| (v * scale).round() as i32;
+    let at = ZodySpot { edge: px(edge), left: px(left), right: px(left + width), search: search.map(|(l, w)| (px(l), px(l + w))) };
+    let changed = spots(|s| {
+        // Adanın yeri yalnız Zody'ye bağlı: arama düğmesi gelip gidince ada kıpırdamaz.
+        let same = s.iter().any(|(h, old)| *h == dock && ZodySpot { search: at.search, ..*old } == at);
+        s.retain(|(h, _)| *h != dock);
+        s.push((dock, at));
+        !same
+    });
+    if changed {
+        crate::island::dock_changed(false);
+    }
+}
+
+/// Bu nokta (ekran pikseli) bir Dock'taki Zody'nin üstünde mi.
+pub fn on_zody(x: i32, y: i32) -> bool {
+    appbar::bars().into_iter().any(|(dock, ..)| {
+        let (Some(at), Some(rect)) = (spot_of(dock), appbar::visible_rect(dock)) else { return false };
+        rect.contains(x, y) && (rect.left + at.left..rect.left + at.right).contains(&x)
+    })
+}
+
+/// Bu nokta (ekran pikseli) bir Dock'un adayı açıp kapatan düğmelerinden birinde mi. Buraya basış adanın "dışarı
+/// tıklama"sı sayılmaz: basınca kapanıp bırakınca yeniden açılırdı.
+pub fn on_island_button(x: i32, y: i32) -> bool {
+    appbar::bars().into_iter().any(|(dock, ..)| {
+        let (Some(at), Some(rect)) = (spot_of(dock), appbar::visible_rect(dock)) else { return false };
+        rect.contains(x, y) && at.opens_island(x - rect.left)
+    })
+}
+
+/// Bu nokta Dock'u olan bir ekranda mı.
+pub fn covers_point(x: i32, y: i32) -> bool {
+    appbar::bars().iter().any(|(_, _, monitor)| monitor.contains(x, y))
+}
+
+/// Adanın Dock'taki yeri (fiziksel piksel).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZodyHome {
+    pub monitor: crate::win::Rect,
+    /// Kartın hizalanacağı sol kenar.
+    pub left: i32,
+    /// Kartın üstünde duracağı kenar: Dock'un üstü, Dock saklıysa ekranın altı.
+    pub floor: i32,
+}
+
+/// Ada hangi Dock'ta durur (saf, testli): Zody'sine tıklanan, yoksa adanın seçili ekranındaki, yoksa ana Dock.
+/// Açık Dock yoksa `None`: ada ekranın üstünde kalır.
+fn home_dock(docks: &[(bool, crate::win::Rect)], called: Option<crate::win::Rect>, chosen: crate::win::Rect) -> Option<usize> {
+    let on = |monitor| docks.iter().position(|(_, m)| *m == monitor);
+    called.and_then(on).or_else(|| on(chosen)).or_else(|| docks.iter().position(|(main, _)| *main)).or(if docks.is_empty() { None } else { Some(0) })
+}
+
+/// Ada Dock'ta duracaksa yeri; seçenek kapalıysa ya da Dock penceresi yoksa `None` (`island::relayout`).
+pub fn zody_home(called: Option<crate::win::Rect>, chosen: crate::win::Rect) -> Option<ZodyHome> {
+    if !zody_here() {
+        return None;
+    }
+    let bars = appbar::bars();
+    let docks: Vec<_> = bars.iter().map(|(_, label, monitor)| (label == LABEL, *monitor)).collect();
+    let (dock, _, monitor) = &bars[home_dock(&docks, called, chosen)?];
+    let hidden = ZodyHome { monitor: *monitor, left: monitor.left, floor: monitor.bottom };
+    if tuck::shape_of(*dock) != hide::Shape::Out {
+        return Some(hidden);
+    }
+    let Some(rect) = win::window_rect(*dock) else { return Some(hidden) };
+    Some(ZodyHome { left: rect.left + spot_of(*dock).map_or(0, |at| at.edge), floor: rect.top, ..hidden })
+}
+
+/// Ada Dock'tan açıldı ya da kapandı: o Dock'taki Zody basılı görünür; kapanınca saklanma yeniden değerlendirilir.
+pub fn zody_pressed(app: &AppHandle, open: bool) {
+    for (_, label, monitor) in appbar::bars() {
+        let _ = app.emit_to(label.as_str(), "dock://zody-open", ZodyOpen { on: open && crate::island::open_at_dock(monitor), label: &label });
+    }
+    if !open {
+        winwatch::poke_hide();
+    }
+}
+
+/// Dock'lar aynı olayı dinleyebildiği için etiket de taşınır (`tuck::ShapeMsg` gibi).
+#[derive(Clone, Serialize)]
+struct ZodyOpen<'a> {
+    label: &'a str,
+    on: bool,
+}
+
+/// Dosya Dock'a bırakıldı: Zody'nin üstündeyse rafa (`true`). `x`: dock penceresine göre fiziksel piksel.
+fn drop_on_zody(app: &AppHandle, label: &str, x: f64, paths: &[PathBuf]) -> bool {
+    if !zody_here() {
+        return false;
+    }
+    let Some((dock, _, monitor)) = appbar::bars().into_iter().find(|(_, l, _)| l == label) else { return false };
+    if !spot_of(dock).is_some_and(|at| (at.left..at.right).contains(&(x.round() as i32))) {
+        return false;
+    }
+    crate::island::call_to(app, monitor);
+    crate::shelf::drop_on_zody(app, paths)
+}
+
+/// Ada bu Dock'un bir düğmesinden açılacak: "Zody'yi Dock'ta aç" seçiliyse o Dock'un yanına geçer; belleği ısınır.
+fn call_island(app: &AppHandle, window: &WebviewWindow) {
+    if let Some((_, _, monitor)) = caller(window).and_then(|dock| appbar::bars().into_iter().find(|(h, ..)| *h == dock)) {
+        crate::island::call_to(app, monitor);
+    }
+    if let Some(shared) = app.try_state::<crate::island::Shared>() {
+        crate::island::prewarm(app, &shared);
+    }
+}
+
 /// Zody modülüne tıklandı: ada açılır/kapanır (kısayoldaki "toggle" ile aynı yol).
 #[tauri::command]
-pub fn dock_zody_open(app: AppHandle) {
-    if let Some(shared) = app.try_state::<crate::island::Shared>() {
-        crate::island::prewarm(&app, &shared);
-    }
+pub fn dock_zody_open(app: AppHandle, window: WebviewWindow) {
+    call_island(&app, &window);
     let _ = app.emit_to(crate::island::LABEL, "island://shortcut", ShortcutMsg { action: "toggle", id: None });
 }
 
@@ -1454,7 +1666,7 @@ pub fn dock_windows_calendar(app: AppHandle) {
     dock_flyout_hide(app);
     let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, dwExtraInfo: crate::winkey::OWN, ..Default::default() } },
     };
     let n = VIRTUAL_KEY(b'N' as u16);
     let none = KEYBD_EVENT_FLAGS(0);
@@ -1466,6 +1678,24 @@ pub fn dock_windows_calendar(app: AppHandle) {
 mod tests {
     use super::flyout_rect;
     use crate::win::Rect;
+
+    #[test]
+    fn winter_yes_only_touches_an_open_plain_dock() {
+        let dock = |enabled, theme: &str| super::DockPrefs { enabled, theme: theme.into(), ..Default::default() };
+        assert_eq!(dock(true, "plain").follow_island().unwrap(), dock(true, "same"));
+        assert_eq!(dock(true, "same").follow_island(), None);
+        assert_eq!(dock(true, "pixel").follow_island(), None);
+        assert_eq!(dock(false, "plain").follow_island(), None, "kapalı Dock açılmaz, kaydı değişmez");
+    }
+
+    #[test]
+    fn island_buttons() {
+        let at = super::ZodySpot { edge: 10, left: 20, right: 60, search: Some((110, 150)) };
+        assert!(at.opens_island(20) && at.opens_island(149));
+        // Aradaki Başlat ve düğmelerin dışı adayı kapatır.
+        assert!(!at.opens_island(80) && !at.opens_island(60) && !at.opens_island(150));
+        assert!(!super::ZodySpot { search: None, ..at }.opens_island(120), "arama tuşu kaldırıldı");
+    }
 
     #[test]
     fn polish_switches() {
@@ -1483,7 +1713,13 @@ mod tests {
         // Eski kayıt yeni alan olmadan okunur.
         let old: DockPrefs = serde_json::from_str(r#"{"enabled":true,"screens":"all"}"#).unwrap();
         assert!(!old.screen_windows);
+        assert!(!old.zody_here, "Zody eskisi gibi üstte açılır");
+        assert!(old.search_button, "arama tuşu eskisi gibi görünür");
         assert_eq!(old.size, super::DockSize::Large);
+        assert_eq!(old.theme, "same", "Dock adanın temasını izler");
+        for (saved, kept) in [("plain", "plain"), ("pixel", "pixel"), ("neon", "same")] {
+            assert_eq!(DockPrefs { theme: saved.into(), ..old.clone() }.clean().theme, kept);
+        }
         assert_eq!(old.widgets, ["music", "weather", "water", "system"]);
         // Değiştirilmemiş eski varsayılan bir kez altıya çıkar; kullanıcının listesi ve sonraki seçimi kalır.
         let all = old.clone().migrate();
@@ -1494,6 +1730,23 @@ mod tests {
         let odd: DockPrefs = serde_json::from_str(r#"{"widgets":["timer","x","timer","music"],"size":"compact"}"#).unwrap();
         assert_eq!(odd.clean().widgets, ["timer", "music"]);
         assert!(serde_json::from_str::<DockPrefs>(r#"{"widgets":[]}"#).unwrap().clean().widgets.is_empty());
+    }
+
+    #[test]
+    fn island_goes_to_a_dock_only_when_there_is_one() {
+        use super::home_dock;
+        let a = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let b = Rect { left: 1920, top: 0, right: 3840, bottom: 1080 };
+        let c = Rect { left: -1920, top: 0, right: 0, bottom: 1080 };
+        // Dock yok (kapalı, çöktü): üstte kalır.
+        assert_eq!(home_dock(&[], None, a), None);
+        assert_eq!(home_dock(&[], Some(a), a), None);
+        let both = [(false, b), (true, a)];
+        assert_eq!(home_dock(&both, None, b), Some(0), "adanın seçili ekranı");
+        assert_eq!(home_dock(&both, Some(a), b), Some(1), "tıklanan Dock önce gelir");
+        assert_eq!(home_dock(&both, None, c), Some(1), "seçili ekranda Dock yok: ana Dock");
+        assert_eq!(home_dock(&both, Some(c), b), Some(0), "tıklanan ekran çıkarıldı");
+        assert_eq!(home_dock(&[(false, b)], None, a), Some(0));
     }
 
     #[test]

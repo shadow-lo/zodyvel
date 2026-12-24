@@ -12,7 +12,7 @@
   type Motion = 'full' | 'less' | 'off';
   interface Prefs {
     island: { motion?: Motion };
-    appearance: { theme: string; surface: string; layout: string };
+    appearance: { theme: string; surface: string; layout: string; pixelTone?: string };
     shortcuts: { ask?: string };
   }
 
@@ -50,7 +50,7 @@
 
   function prefs(s: Prefs | undefined) {
     if (!s) return;
-    applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout);
+    applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
     motion = s.island.motion ?? 'full';
     keyName = s.shortcuts.ask ?? '';
   }

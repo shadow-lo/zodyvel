@@ -1,6 +1,6 @@
 [package]
 name = "zodyvel"
-version = "0.13.0"
+version = "0.13.1"
 description = "Zodyvel: AI ajanları, müzik ve sistem yükü için hafif Windows adası"
 edition = "2024"
 publish = false

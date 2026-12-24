@@ -11,6 +11,7 @@
   import AgendaSheet from '../parts/AgendaSheet.svelte';
   import AgendaTimeline from '../parts/AgendaTimeline.svelte';
   import WeekCard from '../parts/WeekCard.svelte';
+  import Px from '../parts/Px.svelte';
 
   let { ctx }: { ctx: IslandContext } = $props();
 
@@ -110,7 +111,7 @@
             <span class="t2">{e.title}</span>
             <span class="t3 tnum">
               {range(e, next.start)}
-              {#if looped(e)}<span class="rep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg>{repeatLabel(e)}</span>{/if}
+              {#if looped(e)}<span class="rep"><Px name="loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg></Px>{repeatLabel(e)}</span>{/if}
             </span>
           </button>
           {#if big}
@@ -135,11 +136,11 @@
           </span>
           <span class="grow"></span>
           <button class="add" onclick={() => newPlan()}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Plan
+            <Px name="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></Px>Plan
           </button>
         </div>
         <button class="loop" role="switch" aria-checked={loopOn} disabled={!plans.some(p => p.time)} onclick={() => loopDay(sel, !loopOn)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg>
+          <Px name="loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg></Px>
           <span class="grow">Döngü: {dayName === 'Bugün' ? 'bugünün' : 'bu günün'} düzeni her gün</span>
           <span class="sw" class:on={loopOn}></span>
         </button>

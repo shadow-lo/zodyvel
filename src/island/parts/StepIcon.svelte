@@ -2,6 +2,7 @@
   // Adımın simgesi: bitti ✓, sürüyor (çalışıyorsa dönen halka), olmadı ×; yoksa türün simgesi.
   // `boxed` (ayrıntıdaki zaman çizgisi): simge renksiz küçük bir kutuda (sade B); sürmekte olan beyaz çerçeveli.
   import type { AgentStep } from '../../lib/types';
+  import Px from './Px.svelte';
 
   let { step, spinning = false, boxed = false }: { step: AgentStep; spinning?: boolean; boxed?: boolean } = $props();
 </script>
@@ -10,21 +11,21 @@
   {#if step.state === 'now' && spinning}
     <span class="spinner"></span>
   {:else if step.state === 'done' && step.kind !== 'prompt'}
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></svg>
+    <Px name="ok"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></svg></Px>
   {:else if step.state === 'failed'}
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
+    <Px name="x"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg></Px>
   {:else if step.kind === 'read'}
-    <svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z" /><path d="M9 12h6M9 16h4" /></svg>
+    <Px name="doc"><svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z" /><path d="M9 12h6M9 16h4" /></svg></Px>
   {:else if step.kind === 'edit' || step.kind === 'write'}
-    <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+    <Px name="pen"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></Px>
   {:else if step.kind === 'bash'}
-    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
+    <Px name="term"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg></Px>
   {:else if step.kind === 'question' || step.kind === 'approval'}
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" /></svg>
+    <Px name="bang"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" /></svg></Px>
   {:else if step.kind === 'prompt'}
-    <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" /></svg>
+    <Px name="say"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" /></svg></Px>
   {:else}
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /></svg>
+    <Px name="point"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /></svg></Px>
   {/if}
 </span>
 

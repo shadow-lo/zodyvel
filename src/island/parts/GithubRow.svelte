@@ -7,6 +7,8 @@
   import { ago, type SourceItem } from '../../lib/sources';
   import { sourceAction } from '../../lib/sources.svelte';
   import { fadeText } from '../../lib/fade-text';
+  import type { PixelIcon } from '../../lib/pixel';
+  import Px from './Px.svelte';
 
   interface Props {
     item: SourceItem;
@@ -20,6 +22,8 @@
 
   const SHORT: Record<string, string> = { open: 'Günlük', rerun: 'Yeniden', fix_with_claude: 'Claude', mark_read: 'Okundu' };
   const KIND = $derived(item.tag ?? 'fixed');
+  /** Piksel temasındaki simgeler; diğerleri onay işareti. */
+  const PIXEL: Record<string, PixelIcon> = { ci_failed: 'x', review: 'eye', notif: 'bell' };
   const CHIP: Record<string, string> = { ci_failed: 'CI kırık', review: 'İnceleme', notif: 'Bildirim', fixed: 'CI düzeldi' };
 
   let asking = $state<RowButton | null>(null);
@@ -46,7 +50,7 @@
 <div class="gh {KIND}" class:unread={item.unread} class:pinned={item.tag === 'ci_failed' || asking !== null}>
   <button class="main" onclick={() => void sourceAction('github', item.id, 'open')} title={`${item.title} · ${item.summary}`}>
     <span class="st" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <Px name={PIXEL[KIND] ?? 'ok'} size={KIND === 'notif' || KIND === 'review' ? 15 : undefined}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         {#if KIND === 'ci_failed'}
           <path d="m8 8 8 8M16 8l-8 8" />
         {:else if KIND === 'review'}
@@ -56,7 +60,7 @@
         {:else}
           <path d="m6 12.5 4 4 8-9" />
         {/if}
-      </svg>
+      </svg></Px>
     </span>
     <span class="tx">
       <b use:fadeText={item.summary}>{item.summary || item.title}</b>

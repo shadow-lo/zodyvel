@@ -25,7 +25,7 @@ use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, HWND_TOP, KillTimer, LWA_ALPHA, MA_NOACTIVATE, RegisterClassW, SW_HIDE, SW_SHOWNA,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow,
+    SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow,
     WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_TIMER, WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED,
     WS_EX_NOACTIVATE,
 };
@@ -45,6 +45,9 @@ static DRAGGING: AtomicBool = AtomicBool::new(false);
 static LEVEL: AtomicU8 = AtomicU8::new(0);
 /// Fare şeritteyken gizlendi; imleç çıkınca yeniden gösterilecek.
 static WAITING: AtomicBool = AtomicBool::new(false);
+
+/// Ada Dock'ta ("Zody'yi Dock'ta aç"): üstte şerit olmadığı için bu pencere hiç görünmez.
+static DOCKED: AtomicBool = AtomicBool::new(false);
 
 const WATCH_TIMER: usize = 1;
 /// Gizliyken imlecin şeritten çıkıp çıkmadığına bakma aralığı (yalnız fare şeritteyken çalışır).
@@ -100,6 +103,24 @@ fn place(rect: Rect, show: bool) {
     }
 }
 
+/// Dinlenme hâli: şeridin üstünde; ada Dock'taysa gizli.
+fn rest(parent: Hwnd) {
+    if DOCKED.load(Ordering::Relaxed) {
+        let Some(catcher) = hwnd(&CATCHER) else { return };
+        let flags = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+        unsafe {
+            let _ = SetWindowPos(catcher.raw(), None, 0, 0, 0, 0, flags);
+        }
+    } else {
+        place(notch(parent), true);
+    }
+}
+
+/// Ada Dock'a geçti ya da üste döndü (`island::relayout`, ardından `relayout`u da çağırır).
+pub fn set_docked(on: bool) {
+    DOCKED.store(on, Ordering::Relaxed);
+}
+
 fn hide() {
     if let Some(catcher) = hwnd(&CATCHER) {
         unsafe {
@@ -142,13 +163,13 @@ fn wait_for_cursor_to_leave(catcher: Hwnd) {
 fn watch_tick(catcher: Hwnd) {
     let Some(parent) = hwnd(&PARENT) else { return };
     let open = LEVEL.load(Ordering::Relaxed) > 0;
-    if open || !cursor_on_notch(parent) {
+    if open || DOCKED.load(Ordering::Relaxed) || !cursor_on_notch(parent) {
         unsafe {
             let _ = KillTimer(Some(catcher.raw()), WATCH_TIMER);
         }
         WAITING.store(false, Ordering::Relaxed);
         if !open {
-            place(notch(parent), true);
+            rest(parent);
             notify_strip("stripLeave");
         }
     }
@@ -163,10 +184,10 @@ pub fn level_changed(level: u8) {
     }
     if level > 0 {
         hide();
-    } else if cursor_on_notch(parent) {
+    } else if !DOCKED.load(Ordering::Relaxed) && cursor_on_notch(parent) {
         wait_for_cursor_to_leave(catcher);
     } else {
-        place(notch(parent), true);
+        rest(parent);
     }
 }
 
@@ -177,7 +198,7 @@ pub fn relayout() {
     if DRAGGING.load(Ordering::Relaxed) || WAITING.load(Ordering::Relaxed) || LEVEL.load(Ordering::Relaxed) > 0 {
         return;
     }
-    place(notch(parent), true);
+    rest(parent);
 }
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -337,6 +358,6 @@ fn finish() {
         hide();
         place(notch(parent), false);
     } else {
-        place(notch(parent), true);
+        rest(parent);
     }
 }

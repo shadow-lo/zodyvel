@@ -7,6 +7,8 @@
   // taraması. Boşta hiçbir şey kıpırdamaz; hapta (alive=false) zamanlayıcı ya da dinleyici kurulmaz.
   import { onMount, tick, untrack } from 'svelte';
   import type { ZodyMood } from '../lib/types';
+  import { hatPaths, markPath, pixelMood, zodyPaths, ZODY_BIG } from '../lib/pixel';
+  import { usePixel } from '../lib/pixel-look';
   import { gaze, PLAYS, reactionFor, tapReaction, type Expression, type Play, type Reaction } from './persona';
 
   interface Props {
@@ -88,6 +90,13 @@
   /** Yarı kapalı göz yalnız kapsül biçiminde (kısa ifadeler ve diğer durumlar önüne geçer). */
   const drowsy = $derived(tired && shape === 'pill');
   const tracking = $derived(alive && size >= TRACK_MIN && mood !== 'working' && mood !== 'sleep' && !drowsy);
+  // Piksel teması (yalnız adada): aynı durumlar kare haritadan. Çerçeve ve ekran yerinde durur; göz kırpma, tarama ve
+  // bakış bugünkü gibi yalnız gözlerde.
+  const px = usePixel();
+  const art = $derived(px?.on ? zodyPaths(pixelMood(mood, exp, drowsy), bare ? 'bare' : size >= ZODY_BIG ? 'big' : 'small') : null);
+  /** Kış renginde bere, büyükte atkı da. Kapalı haptaki Zody yalnız gözdür, onda yok. */
+  const hat = $derived(px?.on && px.tone.effect === 'snow' && !bare ? hatPaths(size >= ZODY_BIG) : null);
+  const mark = $derived(px?.on ? markPath(mood) : null);
   const lx = $derived(tracking ? gx * 4 : 0);
   const ly = $derived(tracking ? gy * 3 : 0);
 
@@ -246,6 +255,16 @@
 >
   <div class="layer jump">
     <svg class="layer" viewBox="0 0 100 100" aria-hidden="true">
+      {#if art}
+        {#if !bare}<g class="frame">
+          <path d={art.screen} fill="#0c0e1a" /><path d={art.frame} fill="var(--zb)" /><path d={art.cheek} fill="#ff8fb0" />
+        </g>{/if}
+        <path d={art.mouth} fill={eye} opacity=".75" />
+        <g class="look" style:transform="translate({lx.toFixed(1)}px, {ly.toFixed(1)}px)">
+          {#key blinkKey}<g class="eyes" class:blink={blinkKey > 0}><path d={art.eyes} fill={eye} /></g>{/key}
+        </g>
+        {#if hat}<g>{#each hat as h (h.fill)}<path d={h.d} fill={h.fill} />{/each}</g>{/if}
+      {:else}
       <defs>
         <radialGradient id="{uid}h"><stop offset="0" stop-color={eye} stop-opacity=".55" /><stop offset=".55" stop-color={eye} stop-opacity=".16" /><stop offset="1" stop-color={eye} stop-opacity="0" /></radialGradient>
         <linearGradient id="{uid}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="eye-top" /><stop offset="1" stop-color={eye} /></linearGradient>
@@ -268,12 +287,15 @@
         {/key}
       </g>
       {#if !bare}<path class="glare" d="M18 26 L40 26 L26 46 L18 46 Z" />{/if}
+      {/if}
     </svg>
   </div>
 
   <!-- Sağ üstteki küçük işaret: onayda ünlem, bitince yıldızcık, müzikte nota, uykuda "z". -->
   {#if size >= BADGE_MIN && !bare}
-    {#if mood === 'attention'}
+    {#if px?.on}
+      {#if mark}<svg class="layer mark" viewBox="0 0 100 100" aria-hidden="true"><path d={mark} fill={EYE[mood]} /></svg>{/if}
+    {:else if mood === 'attention'}
       <svg class="layer mark" viewBox="0 0 100 100" aria-hidden="true">
         <circle cx="90" cy="12" r="7.5" fill={EYE.attention} />
         <rect x="88.7" y="7.4" width="2.6" height="5.6" rx="1.2" fill="#2a1d05" />

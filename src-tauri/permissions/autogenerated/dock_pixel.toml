@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-pixel"
+description = "Enables the dock_pixel command without any pre-configured scope."
+commands.allow = ["dock_pixel"]
+
+[[permission]]
+identifier = "deny-dock-pixel"
+description = "Denies the dock_pixel command without any pre-configured scope."
+commands.deny = ["dock_pixel"]

@@ -37,6 +37,19 @@ export const demoMenu = {
   ],
 };
 
+/** Gizli simgenin menüsü (`/flyout.html?panel=menu&tepsi`): "Uygulamayı kapat" tarayıcıda hep soruya düşer. */
+export const demoTrayMenu = {
+  key: 'tray:ornek',
+  name: 'Sohbet',
+  note: 'Bildirim alanı',
+  icon: demoIcons['pin:tarayici']!,
+  windows: [],
+  sections: [
+    { title: null, rows: [row('tray-open|a', 'window', 'Aç'), row('tray-reveal|a', 'folder', 'Dosya konumunu aç')] },
+    { title: null, rows: [row('tray-own|a', 'list', 'Uygulamanın kendi menüsü'), row('tray-quit|a', 'close', 'Uygulamayı kapat', true)] },
+  ],
+};
+
 /** Ses paneli (`/flyout.html?panel=volume`). */
 export const demoVolume = {
   controls: { wifi: true, wifiName: 'Ev', bluetooth: true, volume: { level: 64, muted: false, device: 'Kulaklık (Bluetooth)' }, dark: false },

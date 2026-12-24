@@ -6,6 +6,8 @@
   // Anahtarlar tanımı hemen kaydeder (bir dahaki sefere de öyle başlar). Dalgalı ışık yok (yalnız onay, raf ve
   // AI ayrıntısında; 9 Kasım). Saniyelik sayaç yalnız mod çalışırken ve bu ekran açıkken ilerler.
   import { clockText } from '../../lib/clock-cards';
+  import { led } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
   import { call, inTauri } from '../../lib/ipc';
   import { data, startTyping, todayApply, type IslandContext } from '../../lib/store.svelte';
   import {
@@ -23,6 +25,7 @@
   import type { AppRef, ModeDef, ModeIcon } from '../../lib/types';
   import ModeGlyph from '../parts/ModeGlyph.svelte';
   import Ring from '../parts/Ring.svelte';
+  import Px from '../parts/Px.svelte';
 
   let { ctx }: { ctx: IslandContext } = $props();
 
@@ -35,6 +38,7 @@
   const sel = $derived(modes.find(m => m.id === selId) ?? null);
   const showRun = $derived(run !== null && run.id === selId);
 
+  const px = usePixel();
   const now = $derived(seconds.now);
   $effect(() => {
     if (!run || run.paused) return;
@@ -145,7 +149,7 @@
       {/each}
       {#if modes.length < MAX_MODES}
         <button class="row add" onclick={newMode}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Yeni mod
+          <Px name="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></Px>Yeni mod
         </button>
       {/if}
     </div>
@@ -191,14 +195,14 @@
           <div class="big">
             <Ring {ratio} size={124} stroke={3.4} color="var(--k)" />
             <span class="n">
-              <b class="tnum">{left !== null ? clockText(left) : clockText(elapsed)}</b>
+              <b class="tnum" {...led(!!px?.on, clockText(left ?? elapsed))}>{clockText(left ?? elapsed)}</b>
               <small>{left !== null ? `kaldı · ${minutesText(run.minutes)}` : 'geçti · süresiz'}</small>
             </span>
           </div>
           <div class="col">
             <div class="on-list">
               {#each modeActions(sel, focusOn && run.focus !== null) as a (a)}
-                <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>{a}</div>
+                <div><Px name="ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></Px>{a}</div>
               {:else}
                 <div class="muted">Bu mod yalnız süre tutuyor.</div>
               {/each}
@@ -231,7 +235,7 @@
           <span class="nm"><b>{sel.name}</b><small>{modeActions(sel, focusOn).length ? 'Başlayınca aşağıdakiler bir kez yapılır.' : 'Yalnız süre tutar; eylem seçebilirsin.'}</small></span>
           <span class="grow"></span>
           <button class="ib" title="Adı, simgesi, rengi" aria-label="Modu düzenle" onclick={() => sel && (editing = { ...sel })}>
-            <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+            <Px name="pen"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></Px>
           </button>
         </div>
         <div>
@@ -270,7 +274,7 @@
         </div>
         <div class="go2">
           <button class="start" disabled={run !== null} onclick={() => sel && apply({ op: 'modeStart', id: sel.id })}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z" /></svg>Başlat · {durationLabel(sel.minutes)}
+            <Px name="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z" /></svg></Px>Başlat · {durationLabel(sel.minutes)}
           </button>
           <span class="hint">{run ? 'Önce açık modu bitir.' : sel.closeApps.length ? 'Bitince Bitiş bildirimi; kapanan uygulamalar sorulur.' : 'Bitince Bitiş bildirimi ve ses.'}</span>
         </div>

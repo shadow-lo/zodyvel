@@ -51,6 +51,11 @@ pub fn fanout<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, make: i
     if matches!(event, "music://now" | "system://widget") {
         open.extend(crate::dock::tile_labels(app));
     }
+    // Başlat menüsünün şeridi (müzik ve Zody) yalnız menü açıkken beslenir; açılışta kendisi sorar.
+    // Sistem yükü yalnız Bilgisayar kartı alandaysa gider.
+    if (matches!(event, "music://now" | "agents://summary") && crate::start::is_open()) || (event == "system://widget" && crate::system::menu_watches(app)) {
+        open.push(crate::start::LABEL.into());
+    }
     if open.is_empty() {
         return;
     }
@@ -576,7 +581,7 @@ pub fn widgets_typing(window: WebviewWindow, app: AppHandle, on: bool) {
 }
 
 /// Widget'a tıklayınca açılabilecek ada sekmeleri (`lib/tabs.ts`); başka hedef yok sayılır.
-const TARGETS: [&str; 9] = ["ai", "music", "today", "todos", "agenda", "meters", "pc", "zody", "ask"];
+const TARGETS: [&str; 10] = ["ai", "music", "today", "todos", "agenda", "meters", "pc", "zody", "github", "ask"];
 
 #[derive(Clone, Serialize)]
 struct OpenMsg {
@@ -587,7 +592,7 @@ struct OpenMsg {
 /// Widget'tan adaya geçiş: ada ilgili sekmede açılır (kapalı modülün sekmesini ada kendisi eler).
 #[tauri::command]
 pub fn widgets_open(window: WebviewWindow, app: AppHandle, target: String) {
-    if !(is_ours(&window) || crate::dock::is_dock(window.label())) || !TARGETS.contains(&target.as_str()) {
+    if !(is_ours(&window) || crate::dock::is_dock(window.label())) {
         return;
     }
     // Zody'ye sor çubuğu kendi penceresinde. Pencere komutun içinde kurulursa ana iş parçacığı kilitlenir: ayrı kurulur.
@@ -595,10 +600,19 @@ pub fn widgets_open(window: WebviewWindow, app: AppHandle, target: String) {
         std::thread::spawn(move || crate::ask::toggle(&app));
         return;
     }
-    if let Some(shared) = app.try_state::<crate::island::Shared>() {
-        crate::island::prewarm(&app, &shared);
+    open_on_island(&app, &target);
+}
+
+/// Adayı verilen sekmede açar; bilinmeyen sekmede hiçbir şey yapmaz.
+pub fn open_on_island(app: &AppHandle, target: &str) -> bool {
+    if target == "ask" || !TARGETS.contains(&target) {
+        return false;
     }
-    let _ = app.emit_to(crate::island::LABEL, "island://shortcut", OpenMsg { action: "openTab", id: target });
+    if let Some(shared) = app.try_state::<crate::island::Shared>() {
+        crate::island::prewarm(app, &shared);
+    }
+    let _ = app.emit_to(crate::island::LABEL, "island://shortcut", OpenMsg { action: "openTab", id: target.to_owned() });
+    true
 }
 
 // ───────────────────────── Çekmece (W2) ─────────────────────────

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
 };
@@ -68,6 +68,36 @@ impl HitRect {
     }
 }
 
+/// Ada nerede durur.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Place {
+    /// Ekranın üst ortası.
+    #[default]
+    Top,
+    /// Dock'taki Zody'nin üstünde ayrı kart (Ayarlar › Dock › "Zody'yi Dock'ta aç"). Kapalıyken hiçbir şey çizilmez.
+    Dock,
+}
+
+/// Boştaki adanın alanı: üstte ince şerit, Dock'ta boş.
+fn resting(place: Place) -> HitRect {
+    match place {
+        Place::Top => HitRect { x: (WINDOW_W - NOTCH_W) / 2.0, y: 0.0, w: NOTCH_W, h: NOTCH_H },
+        Place::Dock => HitRect { x: 0.0, y: WINDOW_H, w: 0.0, h: 0.0 },
+    }
+}
+
+/// Aynı boydaki alanın öbür yerdeki karşılığı (saf, testli): üstte ortalı, Dock'ta sol alta yaslı (levels.ts
+/// `insetFor` ile aynı). Arayüz yeni alanı bildirene kadar geçerlidir.
+fn anchored(hit: HitRect, place: Place) -> HitRect {
+    if hit.w <= 0.0 || hit.h <= NOTCH_H {
+        return resting(place);
+    }
+    match place {
+        Place::Top => HitRect { x: (WINDOW_W - hit.w) / 2.0, y: 0.0, ..hit },
+        Place::Dock => HitRect { x: 0.0, y: WINDOW_H - hit.h, ..hit },
+    }
+}
+
 #[derive(Debug)]
 pub struct IslandState {
     pub level: u8,
@@ -88,12 +118,35 @@ pub struct IslandState {
     pub screen_id: String,
     /// Yeniden yerleşme bekliyor (ekran değişti ya da ayar değişti); imleç iş parçacığı yapar.
     pub relayout: bool,
+    /// Dock'taki yer kaydı (uygulama açıldı, Dock saklandı): ada görünmezken uygulanır, açık kart zıplamaz.
+    pub nudge: bool,
+    pub place: Place,
+    /// Adanın durduğu ekran.
+    pub monitor: Option<Rect>,
+    /// Zody'sine tıklanan Dock'un ekranı: ada kapanana kadar orada durur.
+    pub called: Option<Rect>,
+    /// Dock'taki arama tuşuna basıldı: ada gizliyken de (tam ekran uygulama, tepsiden gizleme) kapanana kadar görünür.
+    pub summoned: Option<Instant>,
+}
+
+/// Çağrılan adanın açılması için beklenen süre; arayüz açmazsa ada yeniden gizlenir.
+const SUMMON_WAIT: Duration = Duration::from_secs(2);
+
+impl IslandState {
+    /// Dock kipinde ekranda adaya ait hiçbir şey yok.
+    pub fn at_rest(&self) -> bool {
+        self.level == 0 && self.settle.is_none() && self.hit.w <= 0.0
+    }
+
+    pub fn summoned(&self) -> bool {
+        self.summoned.is_some_and(|at| self.level > 0 || at.elapsed() < SUMMON_WAIT)
+    }
 }
 
 impl Default for IslandState {
     fn default() -> Self {
         // Arayüz ilk bildirimini yapana kadar boştaki şerit boyutu varsayılır.
-        let hit = HitRect { x: (WINDOW_W - NOTCH_W) / 2.0, y: 0.0, w: NOTCH_W, h: NOTCH_H };
+        let hit = resting(Place::Top);
         Self {
             level: 0,
             level_since: Instant::now(),
@@ -107,6 +160,11 @@ impl Default for IslandState {
             screen: Mode::Primary,
             screen_id: String::new(),
             relayout: false,
+            nudge: false,
+            place: Place::Top,
+            monitor: None,
+            called: None,
+            summoned: None,
         }
     }
 }
@@ -114,7 +172,12 @@ impl Default for IslandState {
 /// Ada hapta dinlenirken WebView2'den GPU/doku önbelleklerini bırakmasını ister; açılınca normale döner.
 /// Ölçüm: ada açılıp kapandıktan sonra WebView2 GPU süreci ~30 MB fazlasını tutmaya devam ediyordu.
 pub fn set_memory_low(app: &AppHandle, low: bool) {
-    let Some(window) = app.get_webview_window(LABEL) else { return };
+    set_memory_low_of(app, LABEL, low);
+}
+
+/// Aynısı, istenen pencere için (Başlat menüsü).
+pub fn set_memory_low_of(app: &AppHandle, label: &str, low: bool) {
+    let Some(window) = app.get_webview_window(label) else { return };
     let _ = window.with_webview(move |webview| unsafe {
         let Ok(core) = webview.controller().CoreWebView2() else { return };
         if let Ok(core) = core.cast::<ICoreWebView2_19>() {
@@ -142,14 +205,14 @@ impl Shared {
 }
 
 /// Pencere bölgesini ada şekline göre ayarlar.
-pub fn apply_region(hwnd: Hwnd, hit: HitRect) {
+pub fn apply_region(hwnd: Hwnd, hit: HitRect, place: Place) {
     let scale = scale(hwnd);
     // Şerit yalnız 6 px yüksek: alt köşeleri hafifçe yuvarlanır. Bildirimli çentik (seviye 0 ama
     // daha yüksek) ve açık ada için yarıçap arayüzdekiyle aynı.
     // Bölge kenarı yumuşatılmaz: tam aynı yarıçap arayüzün yumuşak köşe piksellerini keser ve köşe (özellikle
     // bildirimde) tırtıklı görünürdü. Küçük yarıçap köşede 2–3 px dışarıda kalır; tıklama yeri değişmez sayılır.
     let radius = radius_for(hit.h) * 0.7;
-    win::set_region(hwnd, hit.to_physical(scale), (radius * scale).round() as i32);
+    win::set_region(hwnd, hit.to_physical(scale), (radius * scale).round() as i32, place == Place::Dock);
 }
 
 /// Bölgeyi ana iş parçacığında, **o anki** son alanla uygular. `island_update` de ana iş parçacığında
@@ -158,9 +221,9 @@ pub fn apply_region(hwnd: Hwnd, hit: HitRect) {
 pub fn apply_current_region(app: &AppHandle) {
     let _ = app.run_on_main_thread(|| {
         if let Some(shared) = SHARED.get()
-            && let (Some(hwnd), hit) = shared.with(|s| (s.hwnd, s.hit))
+            && let (Some(hwnd), hit, place) = shared.with(|s| (s.hwnd, s.hit, s.place))
         {
-            apply_region(hwnd, hit);
+            apply_region(hwnd, hit, place);
         }
     });
 }
@@ -206,9 +269,17 @@ pub fn island_update(
         return Err("Geçersiz ada geometrisi".into());
     }
     let hit = HitRect { x, y, w, h };
-    let (hwnd, wake_memory, opening) = shared.with(|s| {
+    let (hwnd, wake_memory, opening, place, turned) = shared.with(|s| {
         // Ada camı: kapalıyken açılmaya başlıyor (bölge daha çentik boyunda).
         let opening = s.level == 0 && level > 0;
+        let turned = opening || (s.level > 0 && level == 0);
+        // Başka ekranın Dock'undan açılmıştı: kapanınca kendi ekranına döner.
+        if turned && !opening && s.called.take().is_some() {
+            s.nudge = true;
+        }
+        if turned && !opening {
+            s.summoned = None;
+        }
         if s.level != level {
             s.level_since = Instant::now();
         }
@@ -219,7 +290,7 @@ pub fn island_update(
         if wake {
             s.memory_low = false;
         }
-        (s.hwnd, wake, opening)
+        (s.hwnd, wake, opening, s.place, turned)
     });
     if wake_memory {
         set_memory_low(&app, false);
@@ -229,7 +300,10 @@ pub fn island_update(
         if opening {
             crate::island_glass::capture(hwnd);
         }
-        apply_region(hwnd, hit);
+        apply_region(hwnd, hit, place);
+    }
+    if turned && place == Place::Dock {
+        crate::dock::zody_pressed(&app, level > 0);
     }
     if level == 0 {
         set_typing(&app, &shared, false);
@@ -287,8 +361,12 @@ pub fn prewarm(app: &AppHandle, shared: &Shared) {
 /// önce bunu sorar.
 #[tauri::command]
 pub fn island_pointer_inside(shared: State<'_, Shared>) -> bool {
-    let (hwnd, target) = shared.with(|s| (s.hwnd, s.settle.map_or(s.hit, |(_, hit)| hit)));
+    let (hwnd, target, place) = shared.with(|s| (s.hwnd, s.settle.map_or(s.hit, |(_, hit)| hit), s.place));
     let Some(hwnd) = hwnd else { return false };
+    // Karttan Dock'taki Zody'ye inen imleç adadan çıkmış sayılmaz: tıklama kapatır, kapanıp yeniden açmaz.
+    if place == Place::Dock && win::cursor().is_some_and(|(x, y)| crate::dock::on_zody(x, y)) {
+        return true;
+    }
     match (win::cursor(), win::window_rect(hwnd)) {
         (Some((cx, cy)), Some(window)) => target.to_physical(scale(hwnd)).offset(window.left, window.top).inflate(2, 2).contains(cx, cy),
         _ => false,
@@ -353,15 +431,81 @@ fn display_changed() {
     }
 }
 
-/// Adayı seçilen ekranın üst ortasına yerleştirir; boyutu ekran ölçeği ve ada boyutuyla hesaplanır.
+/// Dock açıldı, kapandı, boyu ya da görünümü değişti (`now`), yahut yalnız Zody'nin yeri kaydı. Seçenek kapalıyken
+/// ve ada üstteyken bir şey yapmaz.
+pub fn dock_changed(now: bool) {
+    let Some(shared) = SHARED.get() else { return };
+    let asked = shared.with(|s| {
+        if s.place == Place::Top && !crate::dock::zody_here() {
+            return false;
+        }
+        if now {
+            s.relayout = true;
+        } else {
+            s.nudge = true;
+        }
+        true
+    });
+    if asked {
+        shared.wake();
+    }
+}
+
+/// Bir Dock'un Zody'sinden açılacak: ada kapalıysa önce o Dock'un yanına geçer (ana iş parçacığında).
+pub fn call_to(app: &AppHandle, dock: Rect) {
+    if !crate::dock::zody_here() {
+        return;
+    }
+    let shared = app.state::<Shared>();
+    let closed = shared.with(|s| {
+        let closed = s.level == 0;
+        if closed {
+            s.called = Some(dock);
+        }
+        closed
+    });
+    if closed {
+        relayout(app);
+        // İmleç iş parçacığı adanın yeni ekranını öğrensin (tam ekran denetimi).
+        shared.with(|s| s.relayout = true);
+        shared.wake();
+    }
+}
+
+/// Dock'taki arama tuşu: ada gizliyse görünür olur (imleç iş parçacığı uygular).
+pub fn summon(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    shared.with(|s| s.summoned = Some(Instant::now()));
+    shared.wake();
+}
+
+/// Bu ekranın Dock'undan açılmış ada ekranda mı (`dock/tuck.rs`: Dock bu sürede saklanmaz).
+pub fn open_at_dock(monitor: Rect) -> bool {
+    SHARED.get().is_some_and(|shared| shared.with(|s| s.place == Place::Dock && s.level > 0 && s.monitor == Some(monitor)))
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct PlaceMsg {
+    dock: bool,
+}
+
+/// Arayüz açılışta sorar (sonraki değişiklikler `island://place` ile gelir): ada Dock'ta mı.
+#[tauri::command]
+pub fn island_place(shared: State<'_, Shared>) -> bool {
+    shared.with(|s| s.place == Place::Dock)
+}
+
+/// Adayı seçilen ekranın üst ortasına ya da ("Zody'yi Dock'ta aç" seçiliyse) Dock'taki Zody'nin üstüne yerleştirir;
+/// boyutu ekran ölçeği ve ada boyutuyla hesaplanır. Dock penceresi yoksa ada her durumda üstte durur.
 /// Yeri zaten doğruysa pencereye dokunmaz (kendi taşımamızın ölçek mesajı döngü kurmaz).
 /// Adanın şimdi durduğu ekranı döndürür.
 pub fn relayout(app: &AppHandle) -> Option<Rect> {
     let window = app.get_webview_window(LABEL)?;
     let shared = app.state::<Shared>();
-    let (hwnd, mode, id, level) = shared.with(|s| {
+    let (hwnd, mode, id, level, called) = shared.with(|s| {
         s.relayout = false;
-        (s.hwnd, s.screen, s.screen_id.clone(), s.level)
+        s.nudge = false;
+        (s.hwnd, s.screen, s.screen_id.clone(), s.level, s.called)
     });
     let hwnd = hwnd?;
     let monitors = win::monitors();
@@ -371,8 +515,27 @@ pub fn relayout(app: &AppHandle) -> Option<Rect> {
         (Mode::Cursor, _) => win::window_rect(hwnd).map(|r| ((r.left + r.right) / 2, r.top)),
         _ => None,
     };
-    let monitor = display::choose(&monitors, mode, &id, point)?;
-    let target = display::placement(monitor, WINDOW_W, WINDOW_H, size_factor());
+    let chosen = display::choose(&monitors, mode, &id, point)?;
+    let home = crate::dock::zody_home(called, chosen.rect).and_then(|h| monitors.iter().find(|m| m.rect == h.monitor).map(|m| (m, h)));
+    let (monitor, target, place) = match home {
+        Some((m, h)) => (m, display::placement_dock(m, h.left, h.floor, WINDOW_W, WINDOW_H, size_factor()), Place::Dock),
+        None => (chosen, display::placement(chosen, WINDOW_W, WINDOW_H, size_factor()), Place::Top),
+    };
+    let moved = shared.with(|s| {
+        s.monitor = Some(monitor.rect);
+        let moved = s.place != place;
+        if moved {
+            s.place = place;
+            s.hit = anchored(s.hit, place);
+            s.settle = s.settle.map(|(at, hit)| (at, anchored(hit, place)));
+        }
+        moved
+    });
+    if moved {
+        crate::shelf::catcher::set_docked(place == Place::Dock);
+        crate::dock::zody_pressed(app, place == Place::Dock && level > 0);
+        let _ = app.emit_to(LABEL, "island://place", PlaceMsg { dock: place == Place::Dock });
+    }
     if win::window_rect(hwnd) != Some(target) {
         let _ = move_to(&window, target);
     }
@@ -454,6 +617,24 @@ mod tests {
         );
         let full = HitRect { x: 0.0, y: 0.0, w: WINDOW_W, h: WINDOW_H }.to_physical(1.5 * 1.3);
         assert_eq!((full.right, full.bottom), (window.right - window.left, window.bottom - window.top));
+    }
+
+    #[test]
+    fn moving_between_top_and_dock_keeps_the_size() {
+        // Boşta: üstte şerit, Dock'ta hiçbir şey.
+        let strip = IslandState::default().hit;
+        assert_eq!(anchored(strip, Place::Dock), HitRect { x: 0.0, y: WINDOW_H, w: 0.0, h: 0.0 });
+        assert_eq!(anchored(resting(Place::Dock), Place::Top), strip);
+        // Açık ada (Dock kapandı): aynı boyla üst ortaya döner.
+        let card = HitRect { x: 0.0, y: 140.0, w: 720.0, h: 320.0 };
+        assert_eq!(anchored(card, Place::Top), HitRect { x: 10.0, y: 0.0, w: 720.0, h: 320.0 });
+        assert_eq!(anchored(anchored(card, Place::Top), Place::Dock), card);
+        // Boş alan geçerli bir bildirimdir.
+        let r = resting(Place::Dock);
+        assert!(valid_rect(r.x, r.y, r.w, r.h));
+        let state = IslandState { hit: r, ..IslandState::default() };
+        assert!(state.at_rest());
+        assert!(!IslandState::default().at_rest());
     }
 
     #[test]

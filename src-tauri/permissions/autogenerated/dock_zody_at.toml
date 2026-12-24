@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-zody-at"
+description = "Enables the dock_zody_at command without any pre-configured scope."
+commands.allow = ["dock_zody_at"]
+
+[[permission]]
+identifier = "deny-dock-zody-at"
+description = "Denies the dock_zody_at command without any pre-configured scope."
+commands.deny = ["dock_zody_at"]

@@ -6,13 +6,17 @@
   // Odak döngüsü Modlar'a taşındı.
   import { clockText } from '../../lib/clock-cards';
   import { startTyping, todayApply } from '../../lib/store.svelte';
+  import { led } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
   import { MAX_METERS, MAX_TIMER_MIN, METER_COLORS, METER_PRESETS, timerLeft } from '../../lib/today';
   import type { MeterState } from '../../lib/types';
   import Ring from './Ring.svelte';
+  import Px from './Px.svelte';
 
   /** big: Gün › Zodymetre sayfası (ekranı doldurur, büyük halka); değilse küçük kart satırı. */
   let { meters, big = false }: { meters: MeterState[]; big?: boolean } = $props();
 
+  const px = usePixel();
   const now = $derived(seconds.now);
   const ticking = $derived(meters.some(m => m.endsAt !== null));
   $effect(() => {
@@ -108,7 +112,7 @@
       <div class="meter" class:done={s.done} style:--k={m.color || 'var(--accent)'}>
         <span class="dial">
           <Ring ratio={s.ratio} size={big ? 112 : 50} stroke={big ? 6 : 4} color="var(--k)" />
-          <span class="t">{s.done ? '✓' : clockText(s.left)}</span>
+          <span class="t" {...led(!!px?.on && !s.done, clockText(s.left))}>{#if s.done}<Px name="ok" size={big ? 28 : 14}>✓</Px>{:else}{clockText(s.left)}{/if}</span>
         </span>
         <span class="info">
           <b title={m.name}>{m.name}</b>
@@ -119,11 +123,11 @@
             </button>
             {#if s.paused || s.running}
               <button class="ib" title="Sıfırla" aria-label="{m.name} sıfırla" onclick={() => todayApply({ op: 'timerReset', id: m.id })}>
-                <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /></svg>
+                <Px name="loop"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /></svg></Px>
               </button>
             {/if}
             <button class="ib" title="Düzenle" aria-label="{m.name} düzenle" onclick={() => edit(m)}>
-              <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+              <Px name="pen"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></Px>
             </button>
           </span>
         </span>
@@ -131,7 +135,7 @@
     {/each}
     {#if meters.length < MAX_METERS}
       <button class="add" class:alone={meters.length === 0} title="Zodymetre ekle (en çok {MAX_METERS})" onclick={() => edit(null)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <Px name="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></Px>
         {#if meters.length === 0}<span>Zodymetre ekle</span>{/if}
       </button>
     {/if}

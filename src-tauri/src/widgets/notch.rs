@@ -110,7 +110,8 @@ impl Config {
             y: f.notch_y,
             desktop_only: f.drawer_scope == "desktop",
             animate: s.island.motion != "off",
-            palette: Palette::of(&s.appearance.surface),
+            // Piksel temasının ada rengi kendinden ve siyah (src/lib/pixel.ts).
+            palette: Palette::of(if s.appearance.layout == "pixel" { "siyah" } else { &s.appearance.surface }),
         }
     }
 

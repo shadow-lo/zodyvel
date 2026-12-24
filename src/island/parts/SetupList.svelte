@@ -13,7 +13,8 @@
   import { call, callOrThrow } from '../../lib/ipc';
   import { agentsTitle, markSetup, SETUP_ROWS, setupState } from '../../lib/peek';
   import { data, saveSettings } from '../../lib/store.svelte';
-  import { LAYOUTS, THEMES, layoutById } from '../../lib/theme';
+  import { PIXEL_TONES, pixelToneById } from '../../lib/pixel';
+  import { LAYOUTS, THEMES, layoutById, themeOf } from '../../lib/theme';
   import type { Inspection, Layout, Settings, SetupPreview, SetupRow, ZodyMood } from '../../lib/types';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -304,9 +305,15 @@
               </div>
               <div class="acts">
                 <span class="sws">
+                  {#if themeOf(data.settings.appearance.layout).tone}
+                    {#each PIXEL_TONES as t (t.id)}
+                      <button class="sw" class:on={pixelToneById(data.settings.appearance.pixelTone).id === t.id} style:--c={t.accent} title={t.name} aria-label={t.name} onclick={() => void save(s => (s.appearance.pixelTone = t.id))}></button>
+                    {/each}
+                  {:else}
                   {#each THEMES as t (t.id)}
                     <button class="sw" class:on={data.settings.appearance.theme === t.id} style:--c={t.accent} title={t.name} aria-label={t.name} onclick={() => void save(s => (s.appearance.theme = t.id))}></button>
                   {/each}
+                  {/if}
                 </span>
                 <span class="sp"></span>
                 <button class="white" onclick={() => void finish('reveal')}>Tamam</button>

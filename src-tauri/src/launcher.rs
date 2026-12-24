@@ -51,7 +51,7 @@ fn enabled(app: &AppHandle) -> Result<(), String> {
 // ───────────────────────────── saf kısım ─────────────────────────────
 
 /// Kaldırma/yardım kısayolları listede gürültü: atlanır.
-fn noise(name: &str) -> bool {
+pub fn noise(name: &str) -> bool {
     let n = name.to_lowercase();
     ["uninstall", "kaldır", "remove ", "readme", "release notes"].iter().any(|w| n.contains(w))
 }
@@ -196,7 +196,12 @@ pub fn launcher_release(index: State<'_, Index>) {
 #[tauri::command]
 pub fn launcher_web(app: AppHandle, query: String) -> Result<(), String> {
     enabled(&app)?;
-    let q = clean_query(&query)?;
+    search_web(&query)
+}
+
+/// Metni varsayılan tarayıcıda arar (F6 çubuğu ve Başlat menüsü).
+pub fn search_web(query: &str) -> Result<(), String> {
+    let q = clean_query(query)?;
     if let Some(exe) = default_browser()
         && let Some(args) = search_args(browser_kind(&exe), &q)
         && std::process::Command::new(&exe).args(&args).spawn().is_ok()
@@ -211,6 +216,11 @@ pub fn launcher_web(app: AppHandle, query: String) -> Result<(), String> {
 #[tauri::command]
 pub fn launcher_url(app: AppHandle, url: String) -> Result<(), String> {
     enabled(&app)?;
+    open_address(&url)
+}
+
+/// Yazılan adresi denetleyip açar.
+pub fn open_address(url: &str) -> Result<(), String> {
     let url = url.trim();
     let full = if url.contains("://") { url.to_owned() } else { format!("https://{url}") };
     if !ops::adres_gecerli(&full) {

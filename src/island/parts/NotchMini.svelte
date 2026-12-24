@@ -22,6 +22,9 @@
   import { meterItems, MINI_SIZE, type LiveItem, type MiniKind } from '../../lib/live';
   import { stepVerb } from '../../lib/steps';
   import type { AgentSession, AgentStep, MeterState, NowPlaying, ZodyMood } from '../../lib/types';
+  import { led } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
+  import Px from './Px.svelte';
   import Ring from './Ring.svelte';
 
   interface Props {
@@ -41,6 +44,7 @@
   }
   let { kind, session = null, music = null, art = null, meters = [], item = null, now, reduce = false, onaction }: Props = $props();
 
+  const px = usePixel();
   const size = $derived(MINI_SIZE[kind]);
 
   // Kendi saniyelik saati: yalnız AI turu ya da şarkı sürerken ve pencere açıkken (bileşen kapanınca durur).
@@ -101,7 +105,7 @@
 <div class="mini {kind}" class:still={reduce} style:width="{size.w}px">
   {#if kind === 'ai' && session}
     <span class="field" style:--c={tone} aria-hidden="true"></span>
-    <Zody {mood} size={64} body="var(--wa-16)" eyeColor={tone} />
+    <Zody {mood} size={64} body={px?.on ? '#b9c0dc' : 'var(--wa-16)'} eyeColor={tone} />
     <div class="txt">
       <span class="eyebrow">{statusText} · {elapsed}</span>
       <b class="title">{session.project}</b>
@@ -109,7 +113,7 @@
     </div>
     <div class="acts">
       <button class="x" title="Kapat" aria-label="Kapat" onclick={() => onaction({ op: 'close' })}>
-        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        <Px name="x"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></Px>
       </button>
       <!-- Tek düğme; kartın boş yeri ayrıntıyı açar (alttaki hap). -->
       {#if session.status === 'running'}
@@ -133,22 +137,22 @@
             class="src"
             title={`${music.app} penceresine geç`}
             onclick={() => onaction({ op: 'musicFocus' })}
-            >{music.app}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h9v9M18 6L7 17" /></svg></button
+            >{music.app}<Px name="ne" size={7}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h9v9M18 6L7 17" /></svg></Px></button
           >{/if}</span
       >
       <div class="ctl">
         <button class="c" title="Önceki" aria-label="Önceki" disabled={!music.canPrev} onclick={() => onaction({ op: 'music', action: 'prev' })}>
-          <svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg>
+          <Px name="prev"><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg></Px>
         </button>
         <button class="c pp" title={music.playing ? 'Duraklat' : 'Oynat'} aria-label={music.playing ? 'Duraklat' : 'Oynat'} disabled={!music.canToggle} onclick={() => onaction({ op: 'music', action: 'toggle' })}>
           {#if music.playing}
-            <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+            <Px name="pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg></Px>
           {:else}
-            <svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" /></svg>
+            <Px name="play"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" /></svg></Px>
           {/if}
         </button>
         <button class="c" title="Sonraki" aria-label="Sonraki" disabled={!music.canNext} onclick={() => onaction({ op: 'music', action: 'next' })}>
-          <svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z" /></svg>
+          <Px name="next"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z" /></svg></Px>
         </button>
       </div>
       {#if music.durationMs > 0}
@@ -172,7 +176,7 @@
     <div class="bd">
       <div class="rg" class:paused={!timer.running} style:--k={timer.color || 'var(--accent)'}>
         <Ring ratio={timer.ratio ?? 0} size={92} stroke={4.5} color={timer.color || 'var(--accent)'} />
-        <b>{timer.time}</b>
+        <b {...led(!!px?.on, timer.time)}>{timer.time}</b>
         <small>{timer.running ? 'kalan' : 'duraklatıldı'}</small>
       </div>
       <div class="tx">

@@ -21,6 +21,7 @@
   import Overview from './pages/Overview.svelte';
   import Shortcuts from './pages/Shortcuts.svelte';
   import Sources from './pages/Sources.svelte';
+  import StartMenu from './pages/StartMenu.svelte';
   import Startup from './pages/Startup.svelte';
   import Widgets from './pages/Widgets.svelte';
   import { BLOCKS, GROUPS, PAGES, topOf, type Top } from './pages';
@@ -39,7 +40,7 @@
   /** Birden çok bölümü olan üst sayfada başta küçük bölüm kısayolları (tıkla → o bölüme kaydır). */
   const chips = $derived(blocks.filter(b => !b.part).map(b => PAGES.find(p => p.id === b.page)!));
 
-  $effect(() => applyTheme(data.settings.appearance.theme, data.settings.appearance.surface, data.settings.appearance.layout));
+  $effect(() => applyTheme(data.settings.appearance.theme, data.settings.appearance.surface, data.settings.appearance.layout, data.settings.appearance.pixelTone));
 
   let main: HTMLElement | undefined = $state();
   // Üst sayfanın ilk bölümü istendiyse başa, değilse o bölüme kaydırır (aramadan gelindiyse flash ayrıca kaydırır).
@@ -170,6 +171,8 @@
           <Widgets />
         {:else if b.page === 'dock'}
           <Dock />
+        {:else if b.page === 'baslat'}
+          <StartMenu />
         {:else if b.page === 'baslangic'}
           <Startup />
         {:else if b.page === 'hakkinda'}

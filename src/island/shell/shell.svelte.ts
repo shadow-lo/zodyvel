@@ -9,6 +9,7 @@ import { sessionDots } from '../../lib/cockpit';
 import type { VolumeOsd } from '../../lib/types';
 import * as store from '../../lib/store.svelte';
 import { context, data, loadSettings, noteActivity, setSystemWatch } from '../../lib/store.svelte';
+import { pixelToneById } from '../../lib/pixel';
 import { applyTheme, themeOf } from '../../lib/theme';
 import { applyCoverTone } from '../../lib/cover';
 import { eqLive, motionLevel, osReducedMotion } from '../../lib/motion';
@@ -16,7 +17,7 @@ import { openTab as pickOpenTab, saveTab, savedTab } from '../../lib/recent';
 import { Greeter } from '../greeter.svelte';
 import { helloInfo, SETUP_ROWS, setupDot, setupState } from '../../lib/peek';
 import { hm, isoDay, nextPlan } from '../../lib/agenda';
-import { MINI, sizeFor, type Size } from '../levels';
+import { HIDDEN, MINI, sizeFor, type Size } from '../levels';
 import type { FieldState } from '../parts/ColorField.svelte';
 import { dockItems, pickScene, sceneField, type SceneInput } from '../../lib/scene';
 import { glanceHeight, glanceLines, JOBS_STRIP_H, menuOn, MUSIC_STRIP_H, musicStripOn, rowsMode, type GlanceLine, type JobChip } from '../../lib/glance';
@@ -33,6 +34,8 @@ import { Cursor } from './cursor.svelte';
 import { Router } from './router.svelte';
 import { Warmup } from './warm.svelte';
 import { IslandGlass } from './glass.svelte';
+import { TreeShow } from './tree.svelte';
+import { WinterShow } from './winter.svelte';
 import { linkDock } from './dock-link.svelte';
 
 export class IslandShell {
@@ -68,6 +71,9 @@ export class IslandShell {
   layout = $derived(data.settings.appearance.layout);
   /** T2 Sekmeler teması: grup yok, her sekme tek simge; ada mini olmadan doğrudan panel açılır. */
   flat = $derived(themeOf(this.layout).groups === 'flat');
+  /** Piksel teması: kare çizim (Px, Zody, PixelGround). Bileşenler bağlamdan okur (lib/pixel-look.ts). */
+  pixel = $derived(themeOf(this.layout).tone !== null);
+  pixelTone = $derived(pixelToneById(data.settings.appearance.pixelTone));
   /** Sekmeler teması: sabitlenen uygulamalar üst çubuğun sağında, her açık sekmede (TabsBar). */
   pinApps = $derived(this.flat ? (data.settings.apps ?? []) : []);
   /** Sekmeler › Açılış ekranı "Karşılama Ekranı" (Görünüm; yalnız bu temada): ilk sekme AI ayrıntısı yerine karşılama
@@ -91,6 +97,9 @@ export class IslandShell {
   eq = $derived(eqLive(data.settings.island, this.motion));
   reduce = $derived(this.motion === 'off');
   less = $derived(this.motion === 'less');
+  /** Ada üstte değil Dock'taki Zody'nin yanında durur (Ayarlar › Dock › "Zody'yi Dock'ta aç"). Yeri Rust seçer: Dock
+   *  kapalıysa ya da çöktüyse üste döner. */
+  dock = $state(false);
   // Onay kısayolları yalnız karar verilebilir bir kart ekrandayken etkin: Rust o sürece tuşları kaydeder.
   visible = $state(true);
 
@@ -101,12 +110,20 @@ export class IslandShell {
   router: Router;
   warm: Warmup;
   glass: IslandGlass;
+  tree: TreeShow;
+  winter: WinterShow;
 
-  greetSize = $derived.by(() => this.greeter.size(this.island.level, this.notch.on, this.notch.urgentOn));
+  greetSize = $derived.by(() => this.greeter.size(this.island.level, this.notch.on, this.greeter.greeting === 'tree' ? this.tree.blocked : this.greeter.greeting === 'winter' ? !this.winter.on : this.notch.urgentOn, this.dock));
   /** Kokpit uyanışı (K5) çentiğin canlı hapı yerine çizilir. */
   oobeOn = $derived.by(() => this.greeter.greeting === 'oobe' && this.island.level === 0 && !this.notch.urgentOn);
   wakeOn = $derived.by(() => this.greeter.greeting === 'wake' && this.island.level === 0 && !this.notch.urgentOn);
-  size = $derived.by(() => this.stage.on ? this.stage.box : this.greetSize ?? (this.island.search ? this.searchSize : sizeFor(this.island.level, this.tab, this.notch.size, this.layout, this.miniExtra, this.homeSize)));
+  // Boy aynıysa aynı nesne döner: çalan şarkının saniyesi boyu yeniden hesaplatır, şekil geçişi ve kar baştan başlamasın.
+  #lastSize: Size = HIDDEN;
+  size = $derived.by(() => {
+    const next = this.stage.on ? this.stage.box : this.greetSize ?? (this.island.search ? this.searchSize : sizeFor(this.island.level, this.tab, this.notch.size ?? (this.dock ? HIDDEN : null), this.layout, this.miniExtra, this.homeSize));
+    if (next.w !== this.#lastSize.w || next.h !== this.#lastSize.h) this.#lastSize = next;
+    return this.#lastSize;
+  });
   // Tek sahne mini ada (Faz 2, lib/scene.ts): bir anda tek sahne, geri kalanı renksiz alt satır.
   sceneIn = $derived.by((): SceneInput => {
     const f = data.settings.features;
@@ -209,6 +226,8 @@ export class IslandShell {
     this.router = new Router(this);
     this.warm = new Warmup(this);
     this.glass = new IslandGlass(this);
+    this.tree = new TreeShow(this);
+    this.winter = new WinterShow(this);
     // K2 açılış selamının yanındaki tek bilgi: onay bekliyorsa o, yoksa bugünkü sıradaki plan (saatli).
     $effect(() => {
       if (this.greeter.greeting !== 'hello') return;
@@ -248,7 +267,7 @@ export class IslandShell {
     });
     $effect(() => this.greeter.sync(data.settings.island.welcomed));
     // Tema: ayarlar değişince (settings://changed) ada da yeniden boyanır.
-    $effect(() => applyTheme(data.settings.appearance.theme, data.settings.appearance.surface, data.settings.appearance.layout));
+    $effect(() => applyTheme(data.settings.appearance.theme, data.settings.appearance.surface, data.settings.appearance.layout, data.settings.appearance.pixelTone));
     // Kapaktan renk (özellik): kapak değişince bir kez hesaplanır; kapalıyken renk silinir.
     $effect(() => {
       const on = data.settings.features.coverTint && data.settings.modules.music;
@@ -282,9 +301,19 @@ export class IslandShell {
 
   /** onMount: ayarlar, olay dinleyicileri ve açılış işleri; dönen işlev hepsini bırakır. */
   mount(): () => void {
-    void loadSettings().then(() => {
+    // Selam ve uyanış adanın yeri bilinince başlar. Sorulurken yer değişirse olaydaki yer geçerlidir.
+    let told = false;
+    const placed = on<{ dock: boolean }>('island://place', p => {
+      told = true;
+      this.dock = p.dock;
+    });
+    const place = call<boolean>('island_place').then(dock => {
+      if (!told) this.dock = dock === true;
+    });
+    void Promise.all([loadSettings(), place]).then(() => {
       this.greeter.start();
-      void this.notices.checkUpdated();
+      this.tree.start();
+      void this.notices.checkUpdated().then(() => this.winter.start());
       void this.notices.remoteStartupNote();
       // Selam kararı (greeter.start) verildikten sonra: prewarm selamın bitmesini bekler.
       void this.warm.prewarm();
@@ -293,6 +322,7 @@ export class IslandShell {
     });
     const { cursor, notices, router } = this;
     const stops = [
+      placed,
       store.watchSettings(),
       store.watchAgents(),
       store.watchMusic(),
@@ -316,6 +346,8 @@ export class IslandShell {
       on<VolumeOsd>('volume://osd', this.notch.volumeOsd),
       store.watchTasks(notices.taskFailed),
       watchRemote(),
+      on('island://tree', this.tree.preview),
+      on('island://winter', () => void this.winter.preview()),
       watchWinNotes(notices.winNote),
       watchChat(),
       watchSaved(),

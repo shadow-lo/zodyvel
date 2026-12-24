@@ -171,6 +171,8 @@ struct Say {
     text: String,
     /// Çubuk bu açılışta ilk kez soruyor: ada yeni bir görünüm başlatır (eski cevaplar çubuğa gelmez).
     fresh: bool,
+    /// Cevabın döneceği pencere: çubuk ya da Başlat menüsü.
+    to: &'static str,
 }
 
 /// Yerelde çözülemeyen soru/istek: ada penceresindeki Zody sohbet yoluna gider. Metin loglanmaz.
@@ -179,6 +181,11 @@ pub fn ask_send(app: AppHandle, text: String, fresh: bool) -> Result<(), String>
     if !enabled(&app) {
         return Err("Zody'ye sor kapalı.".into());
     }
+    say(&app, &text, fresh, LABEL)
+}
+
+/// Metni denetleyip adadaki sohbet yoluna verir; cevap `to` penceresine döner. Metin loglanmaz.
+pub fn say(app: &AppHandle, text: &str, fresh: bool, to: &'static str) -> Result<(), String> {
     let text: String = text.chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect();
     let text = text.trim().to_owned();
     if text.is_empty() {
@@ -187,7 +194,7 @@ pub fn ask_send(app: AppHandle, text: String, fresh: bool) -> Result<(), String>
     if app.get_webview_window(island::LABEL).is_none() {
         return Err("Ada hazır değil.".into());
     }
-    app.emit_to(island::LABEL, "ask://say", Say { text, fresh }).map_err(|_| "Zody'ye iletilemedi.".to_owned())
+    app.emit_to(island::LABEL, "ask://say", Say { text, fresh, to }).map_err(|_| "Zody'ye iletilemedi.".to_owned())
 }
 
 #[derive(Clone, Serialize)]

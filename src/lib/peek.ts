@@ -47,8 +47,8 @@ export function peekPlan(input: PeekInput): PeekPlan {
   return { peek: true, wave, holdMs: wave ? PEEK_WAVE_MS : PEEK_SHORT_MS };
 }
 
-/** `wake`: Kokpit'in uyanışı (K5): hap büyür, gözler açılır, "Kurulum için tıkla"; kurulum listesi zorla açılmaz. */
-export type Greeting = 'tour' | 'hello' | 'wake' | 'oobe';
+/** `winter`: güncelleyene bir kez sorulan kış daveti (lib/winter.ts). `tree`: 25 ve 26 Aralık'ın Noel ağacı (lib/tree.ts). `wake`: Kokpit'in uyanışı (K5): hap büyür, gözler açılır, "Kurulum için tıkla"; kurulum listesi zorla açılmaz. */
+export type Greeting = 'tour' | 'hello' | 'wake' | 'oobe' | 'tree' | 'winter';
 
 /**
  * Uygulama açılınca: ilk kez (ya da tur ayarlardan yeniden istendiyse) tanıtım turu; sonra kısa selam.

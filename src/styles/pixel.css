@@ -1,0 +1,444 @@
+/* Piksel teması (design/piksel/piksel-tema.html, 24.12.2026). Yalnız ada paketinde ve yalnız adanın içinde:
+   applyTheme Ayarlar, Dock, Başlat ve widget pencerelerinde de çalışır, onlara bu dosya yüklenmez. Renkler (--px-*,
+   --accent …) lib/pixel.ts tablosundan köke yazılır. Yerleşim ve boylar Sekmeler ile aynı; süren hareket yok. */
+[data-theme='pixel'] .island {
+  color: var(--text);
+  --text: #f3f5ff;
+  --text-2: #c9cee6;
+  --text-3: #a2a9c8;
+  --line: rgb(190 204 255 / 0.12);
+  --line-strong: rgb(190 204 255 / 0.24);
+  --surface: rgb(190 204 255 / 0.075);
+  --surface-2: rgb(190 204 255 / 0.11);
+  --surface-3: rgb(190 204 255 / 0.16);
+  --glass: linear-gradient(180deg, rgb(190 204 255 / 0.05), rgb(190 204 255 / 0.012));
+  --glass-base: var(--px-card);
+  --card-r: 22px;
+  --r-m: 14px;
+  --r-s: 10px;
+  --mint: #dff4ff;
+  /* Seçili öğe: bir kenarda ışık çizgisi ve dışa taşan ışık. */
+  --px-rim: linear-gradient(118deg, #fff 0, rgb(var(--px-glow)) 26%, rgb(var(--px-glow) / 0.35) 42%, transparent 62%);
+  --px-fill: linear-gradient(105deg, var(--px-hi), var(--px-hi2));
+  --px-tab: #aeb4cf;
+  /* Diğer temalardaki turuncu ve mercan (çalışıyor, müzik, AI aracı) burada temanın renginde. Anlam taşıyan sarı, yeşil ve
+     kırmızı ile kapaktan gelen renk aynen kalır. --st-* kökte hesaplandığı için burada yeniden yazılır. */
+  --working: var(--accent);
+  --st-working: var(--accent);
+  --coral: var(--accent-soft);
+  --st-music: var(--cover, var(--accent-soft));
+  --cover-fallback: linear-gradient(135deg, var(--accent-soft), var(--accent) 55%, var(--px-hi));
+  --tool-claude: var(--accent);
+  --tool-codex: var(--text-2);
+  --tool-other: var(--accent-2);
+  --ag-claude: var(--tool-claude);
+  --ag-codex: var(--tool-codex);
+  --ag-other: var(--tool-other);
+}
+/* Kış: yazılar ve çizgiler de buz mavisine döner; kar island/parts/PixelSnow.svelte'te. */
+[data-theme='pixel'] .island[data-tone='winter'] {
+  --text: #f2faff;
+  --text-2: #c3dbeb;
+  --text-3: #9bbbd0;
+  --line: rgb(176 226 255 / 0.14);
+  --line-strong: rgb(176 226 255 / 0.28);
+  --surface: rgb(176 226 255 / 0.08);
+  --surface-2: rgb(176 226 255 / 0.12);
+  --surface-3: rgb(176 226 255 / 0.18);
+  --glass: linear-gradient(180deg, rgb(200 236 255 / 0.07), rgb(200 236 255 / 0.012));
+  --px-tab: #a9c9dc;
+}
+
+/* ---- Kartlar ---- */
+[data-theme='pixel'] .island :is(.card, .chat, .clock .clock, section.todo, .plans, section.list, div.meter, .tg, button.day, div.vol:not([role='status'])):where(:not(.card *, .side *, .ghost)) {
+  background: var(--glass), var(--px-card);
+  border-color: var(--line);
+}
+[data-theme='pixel'] .island :is(.tg, button.day, div.meter, section.list, div.vol:not([role='status'])) {
+  border-radius: 18px;
+}
+[data-theme='pixel'] .island .field-box {
+  opacity: 0.5;
+}
+
+/* ---- Seçili olan ---- */
+[data-theme='pixel'] .island .tbar .ic {
+  color: var(--px-tab);
+  border-radius: 12px;
+  padding: 0 5px;
+}
+[data-theme='pixel'] .island .tbar .ic.named {
+  padding: 0 11px 0 8px;
+}
+[data-theme='pixel'] .island .tbar .ic:is(:hover, .on) {
+  color: #fff;
+}
+[data-theme='pixel'] .island .tbar .ss i {
+  border-radius: 1.5px;
+}
+[data-theme='pixel'] .island .tbar .ind {
+  border-radius: 12px;
+  background: var(--px-fill);
+  box-shadow:
+    0 0 16px 1px rgb(var(--px-glow) / 0.42),
+    -7px -3px 30px 3px rgb(var(--px-glow) / 0.38);
+}
+[data-theme='pixel'] .island :is(.tbar .ind, .ses.sel, .tg.on, button.day.sel, .meter .go, button.start)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: var(--px-rim);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+[data-theme='pixel'] .island :is(.ses.sel, .tg.on, button.day.sel, .meter .go, button.start) {
+  position: relative;
+  border-color: transparent;
+}
+[data-theme='pixel'] .island .ses {
+  border-radius: 14px;
+}
+[data-theme='pixel'] .island :is(.ses.sel, .tg.on, button.day.sel):is(button, div) {
+  background: linear-gradient(105deg, color-mix(in srgb, var(--px-hi) 80%, transparent), color-mix(in srgb, var(--px-hi2) 55%, transparent));
+  box-shadow: 0 0 18px rgb(var(--px-glow) / 0.22);
+}
+[data-theme='pixel'] .island .tg.on .ti {
+  background: rgb(var(--px-glow) / 0.3);
+}
+[data-theme='pixel'] .island :is(.meter .go, button.start) {
+  border-radius: 12px;
+  background: var(--px-fill);
+  color: #fff;
+}
+[data-theme='pixel'] .island .chat :is(form, .bar.ask) {
+  background: rgb(190 204 255 / 0.09);
+  border-radius: 14px;
+}
+
+/* ---- Simgeler ve Zody ---- */
+[data-theme='pixel'] .island .tg .main > svg.px {
+  margin-left: auto;
+}
+/* Akıştaki tekrar simgesi bloğun köşesinde, raftaki tür etiketi simgenin üstünde okunaklı dursun. */
+[data-theme='pixel'] .island .blk > svg.px {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: var(--text-3);
+}
+[data-theme='pixel'] .island .kind em {
+  background: #2a2d42;
+}
+[data-theme='pixel'] .island .zody .fx i {
+  border-radius: 0;
+}
+/* Posta kartının köşesindeki Zody'nin durum halkası satır içi olduğundan yalnız köşe noktası gibi görünüyordu. */
+[data-theme='pixel'] .island .corner .sz {
+  box-shadow: none;
+}
+/* Üzerine gelince simge bir kez zıplar; yalnız Animasyon Tam iken. */
+@keyframes px-hop {
+  40% {
+    translate: 0 -3px;
+  }
+  70% {
+    translate: 0 1px;
+  }
+}
+[data-theme='pixel'] .island[data-motion='full'] .tbar .ic:hover svg.px {
+  animation: px-hop 300ms var(--ease);
+}
+/* Sekme değişince sıçrayan kareler (island/pixel-pop.ts). */
+[data-theme='pixel'] .island .px-spk {
+  position: absolute;
+  left: calc(50% - 2px);
+  top: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+/* ---- Piksel rakam (lib/pixel.ts led): yazı saydam durur, kareler maskeyle çizilir; --lp bir karenin boyu ---- */
+[data-theme='pixel'] .island.island [data-led] {
+  color: transparent;
+}
+[data-theme='pixel'] .island .hm[data-led],
+[data-theme='pixel'] .island b[data-led] {
+  position: relative;
+}
+[data-theme='pixel'] .island [data-led]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--lw) * var(--lp));
+  height: calc(5 * var(--lp));
+  transform: translate(-50%, -50%);
+  background: linear-gradient(180deg, #fff, var(--accent-soft));
+  mask: var(--led) 0 0 / 100% 100% no-repeat;
+}
+[data-theme='pixel'] .island .hm[data-led] {
+  --lp: 7px;
+}
+/* Saatli süreler (1:05:00) halkaya sığsın diye kareler küçülür. */
+[data-theme='pixel'] .island .meter .t[data-led] {
+  --lp: 2px;
+}
+[data-theme='pixel'] .island .big :is(.meter .t, .n b)[data-led] {
+  --lp: round(down, min(4px, 80px / var(--lw)), 1px);
+}
+
+/* ---- Çubuk ve halkalar küçük parçalardan ---- */
+[data-theme='pixel'] .island :is(.gauge > svg, .dial .ring, .runr .ring) {
+  mask:
+    radial-gradient(circle closest-side, #000 69%, transparent 70%),
+    repeating-conic-gradient(#000 0 7deg, transparent 7deg 10deg);
+}
+[data-theme='pixel'] .island :is(.gauge > svg, .ring) circle {
+  stroke-linecap: butt;
+}
+[data-theme='pixel'] .island :is(.slim .bar, .ctx .meter, .app .bar) {
+  height: 5px;
+  border-radius: 0;
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5.5px);
+}
+
+/* ---- Bildirim kartı, ara boy, küçük pencereler, ses göstergesi: ortak zemin (--kg: island/pixel-card.ts) ---- */
+[data-theme='pixel'] .island :is(.stage > .bg, .notch .pill:is(.open, .mini), .vol[role='status']) {
+  background: var(--kg, none) 100% 100% / 560px 300px no-repeat, var(--px-sky);
+}
+/* Kenar ışığı durum renginde; soldan alta doğru söner. */
+[data-theme='pixel'] .island .stage > .bg::before,
+[data-theme='pixel'] .island .notch .pill:not(.quiet)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0 1.5px 1.5px;
+  background: linear-gradient(64deg, #fff 0, var(--k) 14%, color-mix(in srgb, var(--k) 40%, transparent) 34%, transparent 58%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+/* Kapalı hap: çizgi altta ve iki yanda aynı kalınlıkta. Durum çizgisi olan hapta onu .line çizer. */
+[data-theme='pixel'] .island .notch .pill:not(.open, .mini, .quiet)::after,
+[data-theme='pixel'] .island .notch .pill:not(.open, .mini, .quiet) > .line {
+  inset: 0;
+  height: auto;
+  padding: 0;
+  border: solid var(--k);
+  border-width: 0 2px 2px;
+  border-radius: inherit;
+  background: none;
+  mask: none;
+}
+[data-theme='pixel'] .island .notch .pill:not(.open, .mini, .quiet):has(> .line)::after {
+  display: none;
+}
+/* Dock'taki kartın üst kenarı da serbest. */
+[data-theme='pixel'] .island.at-dock .stage > .bg::before,
+[data-theme='pixel'] .island.at-dock .notch .pill:is(.open, .mini)::after {
+  padding: 1.5px;
+}
+[data-theme='pixel'] .island .stage > .bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(150px 90px at 0 100%, color-mix(in srgb, var(--k) 26%, transparent), transparent);
+}
+
+/* ---- Bildirimler ---- */
+/* Kalan süre: çizgi bugünkü gibi scaleX ile kısalır, üstündeki sabit desen onu parçalara böler. */
+[data-theme='pixel'] .island .stage > .life {
+  height: 3px;
+  border-radius: 0;
+  background: none;
+  opacity: 1;
+}
+[data-theme='pixel'] .island .stage > .life::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--k);
+}
+[data-theme='pixel'] .island .stage:has(> .life):not(.leaving)::after {
+  content: '';
+  position: absolute;
+  left: 26px;
+  right: 26px;
+  bottom: 5px;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, transparent 0 4px, var(--px-sky) 4px 6px);
+  pointer-events: none;
+}
+/* Kart çentikten büyürken çizgi dışarıda kalmasın. Çizginin kendi hareketini NoticeStage yönetir (öncekileri iptal
+   eder), belirme bu yüzden ::before'da. */
+@keyframes px-in {
+  from {
+    opacity: 0;
+  }
+}
+[data-theme='pixel'] .island .stage > .life::before,
+[data-theme='pixel'] .island .stage:has(> .life)::after {
+  animation: px-in 160ms 380ms both;
+}
+[data-theme='pixel'] .island :is(.card-in .ac, .fin .btn, .wat .btn, .notch .pill .btn) {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.16);
+}
+[data-theme='pixel'] .island :is(.card-in .ac:not(.o), .fin .btn.ok, .wat .btn.ok) {
+  background: linear-gradient(105deg, color-mix(in srgb, var(--k) 62%, #fff), var(--k));
+  color: #10121f;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.5),
+    0 0 14px color-mix(in srgb, var(--k) 45%, transparent);
+}
+/* Komutun koyu zemini: gölgeyle büyür, kutunun boyu ("sığıyor mu" ölçüsü) değişmez. */
+[data-theme='pixel'] .island .card-in code {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 0.34);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.34);
+}
+[data-theme='pixel'] .island .stage li > i {
+  border-radius: 1px;
+}
+[data-theme='pixel'] .island .stage :is(.fin, .wat) .frame {
+  display: none;
+}
+[data-theme='pixel'] .island :is(.fin .pt, .wat .spk, .wat .drop) {
+  border-radius: 0;
+}
+[data-theme='pixel'] .island .fin .burst > svg.px {
+  position: absolute;
+  color: #fff;
+}
+[data-theme='pixel'] .island .wat .cup::after {
+  box-shadow: inset 0 0 0 2px #dfe7ff;
+}
+[data-theme='pixel'] .island .wat .rise {
+  mask:
+    repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px) intersect,
+    repeating-linear-gradient(#000 0 4px, transparent 4px 5px);
+}
+
+/* ---- Çentik, ara boy ve küçük pencereler ---- */
+/* Haptaki Zody'nin gözleri beyaz: yanındaki kareler tema renginde, ayrılsınlar. Yalnız gözlerin göründüğü bildirim
+   hapında ve minimal hapta durum rengi kalır, orada durumu başka gösteren yok. */
+[data-theme='pixel'] .island .notch .pill:not(.quiet, .mini) :is(.ic, .big, .mini-ic, .eyes) .zody path,
+[data-theme='pixel'] .island .notch .pill.quiet .eyes .zody path,
+[data-theme='pixel'] .island .notch .row > div.z .zody.idle path {
+  fill: #fff;
+}
+/* 15 px'lik hapta yüz dikeyde ortada: hiçbir ifade üstten ya da alttan kesilmez. */
+[data-theme='pixel'] .island .notch .pill.quiet .eyes .zody {
+  transform: translateY(0.8px);
+}
+[data-theme='pixel'] .island .notch .row > div.z .zody {
+  transform: translateY(-3.2px);
+}
+[data-theme='pixel'] .island .notch .row > div.z .zody.attention {
+  transform: translateY(-2px);
+}
+[data-theme='pixel'] .island .notch .cover {
+  border-radius: 3px;
+}
+[data-theme='pixel'] .island .notch .pill:is(.open, .mini) .cover {
+  border-radius: 12px;
+}
+[data-theme='pixel'] .island .notch .ses i,
+[data-theme='pixel'] .island .zd .dots b::before,
+[data-theme='pixel'] .island .zd .dots b::after {
+  border-radius: 1px;
+}
+/* Ses çubukları: üstlerindeki sabit çizgiler bölünmüş gösterir, oynayan çubuğa maske konmaz. */
+[data-theme='pixel'] .island .notch .eq {
+  position: relative;
+  gap: 1px;
+}
+[data-theme='pixel'] .island .notch .eq i {
+  width: 3px;
+  border-radius: 0;
+}
+[data-theme='pixel'] .island .notch .eq::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, #000 2px 3px);
+}
+/* Müzik ara boyu: çubuk satırı kalkınca üç satır 92 px'e sığar. */
+[data-theme='pixel'] .island .notch .pill.open .txt:has(.mctl) .steps {
+  display: none;
+}
+[data-theme='pixel'] .island .notch .pill .ring {
+  mask: repeating-conic-gradient(#000 0 28deg, transparent 28deg 36deg);
+}
+[data-theme='pixel'] .island :is(.notch .pill .rg > .ring, .notch .pill .big > .ring, .fin .burst > .ring) {
+  mask: repeating-conic-gradient(#000 0 9deg, transparent 9deg 12deg);
+}
+/* Rakamın eni sabit: hap saniyede bir boy değiştirmez. */
+[data-theme='pixel'] .island :is(.notch .tm, .rg b)[data-led] {
+  --lp: 2px;
+  position: relative;
+  display: inline-block;
+  min-width: calc(var(--lw) * var(--lp));
+  background: none;
+}
+[data-theme='pixel'] .island .notch :is(.rt .tm, .rg b)[data-led] {
+  --lp: round(down, min(3px, 72px / var(--lw)), 1px);
+}
+[data-theme='pixel'] .island .notch .mini .field {
+  background: radial-gradient(260px 150px at 0 60%, color-mix(in srgb, var(--c) 34%, transparent), transparent);
+}
+[data-theme='pixel'] .island .notch .mini .tr {
+  height: 5px;
+  border-radius: 0;
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+}
+[data-theme='pixel'] .island .notch .mini .tr i {
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--accent), var(--accent-soft));
+}
+[data-theme='pixel'] .island .notch .pill :is(.c.pp, .mc.pp, .ai .btn.main) {
+  background: linear-gradient(105deg, var(--px-hi), var(--px-hi2));
+  color: #fff;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.3),
+    0 0 14px rgb(var(--px-glow) / 0.35);
+}
+[data-theme='pixel'] .island .notch .pill :is(.c.pp, .mc.pp) {
+  border-radius: 11px;
+}
+[data-theme='pixel'] .island .notch .pill :is(.c.pp, .mc.pp, .ai .btn.main):hover {
+  filter: brightness(1.12);
+}
+[data-theme='pixel'] .island .notch .steps > i {
+  border-radius: 0;
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px);
+}
+[data-theme='pixel'] .island .notch .steps > i.now {
+  box-shadow: none;
+}
+
+/* ---- Ses göstergesi ---- */
+[data-theme='pixel'] .island .vol[role='status'] .bar {
+  width: 126px;
+  border-radius: 0;
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+}
+[data-theme='pixel'] .island .vol[role='status'] .bar i {
+  border-radius: 0;
+}
+[data-theme='pixel'] .island .vol[role='status']:not(.mute) .bar i {
+  background: linear-gradient(90deg, var(--accent), var(--accent-soft));
+}

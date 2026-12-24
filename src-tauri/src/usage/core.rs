@@ -273,9 +273,18 @@ impl Ledger {
     /// `root` altındaki `.jsonl` dosyalarının yeni satırlarını okur. `since`'ten önce değişmiş dosyalar
     /// açılmaz ve unutulur; daha eski satırlar atılır. Okunan dosya sayısını döner.
     pub fn refresh(&mut self, root: &Path, since: u64) -> usize {
+        self.refresh_while(root, since, &|| true).unwrap_or(0)
+    }
+
+    /// `refresh`, ama `still` yanlış dönünce yarıda bırakır (`None`). Yarım okuma kaydı bozmaz: hiçbir dosya
+    /// unutulmaz, sonraki okuma kaldığı satırdan sürer.
+    pub fn refresh_while(&mut self, root: &Path, since: u64, still: &dyn Fn() -> bool) -> Option<usize> {
         let mut seen = HashSet::new();
         let mut read = 0;
         for path in jsonl_files(root, 4) {
+            if !still() {
+                return None;
+            }
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
             if modified < since {
@@ -289,16 +298,19 @@ impl Ledger {
             if meta.len() == log.offset {
                 continue;
             }
-            if feed(&path, log).is_ok() {
+            if feed(&path, log, still).is_ok() {
                 read += 1;
             }
+        }
+        if !still() {
+            return None;
         }
         self.files.retain(|path, _| seen.contains(path));
         for log in self.files.values_mut() {
             log.msgs.retain(|m| m.at >= since);
             log.edits.retain(|e| e.at >= since);
         }
-        read
+        Some(read)
     }
 
     /// Kayıtları doğrudan ekler (testler için).
@@ -346,12 +358,12 @@ impl Ledger {
     }
 }
 
-fn feed(path: &Path, log: &mut FileLog) -> std::io::Result<()> {
+fn feed(path: &Path, log: &mut FileLog, still: &dyn Fn() -> bool) -> std::io::Result<()> {
     let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(log.offset))?;
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut buf = Vec::new();
-    loop {
+    while still() {
         buf.clear();
         let n = reader.read_until(b'\n', &mut buf)?;
         // Yarım satır (araç hâlâ yazıyor): bir dahaki okumaya kalır.
@@ -366,6 +378,7 @@ fn feed(path: &Path, log: &mut FileLog) -> std::io::Result<()> {
             None => {}
         }
     }
+    Ok(())
 }
 
 fn jsonl_files(root: &Path, depth: u32) -> Vec<PathBuf> {
@@ -687,6 +700,17 @@ mod tests {
         assert_eq!(ledger.refresh(&dir, 0), 1);
         assert_eq!(ledger.summary(span, span, span, &[]).today.messages, 2);
         assert_eq!(ledger.refresh(&dir, 0), 0, "değişmeyen dosya yeniden okunmaz");
+        // Yarıda bırakılan okuma bir şey unutmaz, sonraki okuma eksik satırdan sürer.
+        let three = assistant("m3", "2026-10-15T09:02:00Z", "s1", "/w/Demo", "claude-opus-4-5", usage);
+        std::fs::write(&file, format!("{one}\n{{\"type\":\"user\"}}\n{two}\n{three}\n")).unwrap();
+        for (since, stop_at) in [(u64::MAX, 0), (u64::MAX, 1), (0, 1)] {
+            let asked = std::cell::Cell::new(0);
+            let still = || asked.replace(asked.get() + 1) < stop_at;
+            assert_eq!(ledger.refresh_while(&dir, since, &still), None);
+            assert_eq!(ledger.summary(span, span, span, &[]).today.messages, 2, "{since} {stop_at}");
+        }
+        ledger.refresh(&dir, 0);
+        assert_eq!(ledger.summary(span, span, span, &[]).today.messages, 3);
         // Pencereden eski dosya unutulur.
         assert_eq!(ledger.refresh(&dir, u64::MAX), 0);
         assert_eq!(ledger.summary(span, span, span, &[]).today.messages, 0);

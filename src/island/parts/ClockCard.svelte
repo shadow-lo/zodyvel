@@ -1,10 +1,13 @@
 <script lang="ts">
   // Saat ve tarih. Saniye sayacı yok: her dakikanın başında bir kez güncellenir.
   import { onMount } from 'svelte';
+  import { led } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
   import { hhmm } from '../../lib/today';
 
   let { big = false }: { big?: boolean } = $props();
 
+  const px = usePixel();
   let now = $state(new Date());
   onMount(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -21,7 +24,7 @@
 </script>
 
 <div class="clock" class:big>
-  <div class="hm">{hhmm(now)}</div>
+  <div class="hm" {...led(!!px?.on, hhmm(now))}>{hhmm(now)}</div>
   <div class="dt">{date}</div>
 </div>
 

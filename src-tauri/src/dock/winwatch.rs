@@ -5,7 +5,8 @@
 //!
 //! Saklanma (D3, `tuck.rs`) de bu iş parçacığında çalışır: ön plan değişimi, küçültme, taşıma bitişi ve öndeki
 //! sürecin pencere yer/boyut değişimi (`EVENT_OBJECT_LOCATIONCHANGE`, yalnız öndeki süreç için kancalanır) gelince
-//! 50 ms içinde bir kez değerlendirilir; yeni durum kalıcı mı diye kısa süre sonra bir kez daha bakılır (`hide::Settle`).
+//! 50 ms içinde (olaylar hiç kesilmezse en geç 300 ms'de, `hide::Deferral`) bir kez değerlendirilir; yeni durum
+//! kalıcı mı diye kısa süre sonra bir kez daha bakılır (`hide::Settle`).
 //!
 //! Kapanan pencere: Windows "kapandı" dediğinde pencere bir süre daha görünür kalabiliyor ve sonra başka olay
 //! gelmiyordu; uygulamanın karesi dock'ta kalıyordu. Kapanması beklenen pencereye birkaç kez daha bakılır
@@ -14,6 +15,7 @@
 //! `HSHELL_GETMINRECT`: küçülen pencere dock'taki kendi düğmesine doğru küçülür (düğme yerlerini arayüz
 //! `dock_layout` ile bildirir).
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
@@ -39,6 +41,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PWSTR, w};
 
+use super::hide::{Deferral, HIDE_DEBOUNCE_MS};
 use super::tasks::{self, Item, Pin, WinInfo};
 
 const DIRTY: u32 = WM_APP + 0x31;
@@ -55,7 +58,6 @@ const LEAVE: u32 = WM_APP + 0x34;
 const LEAVE_TIMER: usize = 0x7A8;
 const HIDE_TIMER: usize = 0x7A6;
 const AWAY_TIMER: usize = 0x7A7;
-const HIDE_DEBOUNCE_MS: u32 = 50;
 /// Öndeki sürecin yer değişimi kancası ve süreci (ön plan değişince taşınır).
 static LOCATION_HOOK: AtomicIsize = AtomicIsize::new(0);
 static LOCATION_PID: AtomicU32 = AtomicU32::new(0);
@@ -450,9 +452,50 @@ fn follow_foreground(hwnd: HWND) {
     LOCATION_PID.store(pid, Ordering::SeqCst);
 }
 
+thread_local! {
+    /// Bekleyen değerlendirme. Yalnız izleyicinin iş parçacığı kullanır; her izleyici yeni bir iş parçacığı olduğu için
+    /// durum Dock kapatılıp açılınca eskisinden kalmaz.
+    static HIDE_WAIT: Cell<Deferral> = const { Cell::new(Deferral::new()) };
+    /// "Değerlendirme zorlandı" satırı yazılan süreçler (yalnız ayrıntılı kayıt açıkken dolar).
+    static FORCED_FOR: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+
+fn hide_wait<R>(f: impl FnOnce(&mut Deferral) -> R) -> R {
+    HIDE_WAIT.with(|cell| {
+        let mut wait = cell.get();
+        let out = f(&mut wait);
+        cell.set(wait);
+        out
+    })
+}
+
+/// Kısa süre sonra bir kez değerlendir. Olaylar kesilmezse erteleme sınırlıdır: kurulu zamanlayıcıya dokunulmaz.
 fn schedule_hide(hwnd: HWND) {
-    unsafe {
-        SetTimer(Some(hwnd), HIDE_TIMER, HIDE_DEBOUNCE_MS, None);
+    if !hide_wait(|w| w.event(super::tuck::now_ms())) {
+        note_forced();
+        return;
+    }
+    if unsafe { SetTimer(Some(hwnd), HIDE_TIMER, HIDE_DEBOUNCE_MS as u32, None) } == 0 {
+        // Kurulamadı: bekleyen sayılırsa sonraki olaylar da kurmazdı.
+        hide_wait(Deferral::clear);
+    }
+}
+
+/// Tanı: öndeki süreç olayları kesmeden gönderdi. Süreç başına bir satır.
+fn note_forced() {
+    if !crate::debuglog::enabled() {
+        return;
+    }
+    let pid = LOCATION_PID.load(Ordering::SeqCst);
+    let first = FORCED_FOR.with_borrow_mut(|seen| {
+        let first = !seen.contains(&pid);
+        if first {
+            seen.push(pid);
+        }
+        first
+    });
+    if first {
+        crate::debuglog::line(format!("dock saklanma: olaylar kesilmedi, değerlendirme zorlandı ön=[{}]", super::tuck::class_of_foreground()));
     }
 }
 
@@ -550,12 +593,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             unsafe {
                 let _ = KillTimer(Some(hwnd), HIDE_TIMER);
             }
+            hide_wait(Deferral::clear);
             let after = super::tuck::evaluate();
             away_timer(hwnd, after.watching);
             if let Some(ms) = after.again {
                 unsafe {
                     SetTimer(Some(hwnd), HIDE_TIMER, ms, None);
                 }
+                hide_wait(Deferral::clear);
             }
             LRESULT(0)
         }
@@ -686,6 +731,31 @@ fn top_windows() -> Vec<u64> {
         let _ = EnumWindows(Some(each), LPARAM(&raw mut list as isize));
     }
     list
+}
+
+/// Exe yolu `path` olan uygulamanın dock'a girecek pencereleri, en üstteki önce. O an sayılır (liste beklenmez).
+pub fn windows_of(path: &str) -> Vec<u64> {
+    let own_pid = unsafe { GetCurrentProcessId() };
+    let mut exe_cache = HashMap::new();
+    top_windows()
+        .into_iter()
+        .filter_map(|h| describe(h, own_pid, &mut exe_cache))
+        .filter(|w| tasks::eligible(w) && !w.exe.is_empty() && w.exe.to_lowercase() == path.to_lowercase())
+        .map(|w| w.hwnd)
+        .collect()
+}
+
+/// Süreçlerin bütün üst düzey pencereleri (gizliler dahil).
+pub fn all_windows_of(pids: &[u32]) -> Vec<u64> {
+    top_windows().into_iter().filter(|&h| pids.contains(&pid_of(h))).collect()
+}
+
+/// Exe yolu `path` olan bir sürecin üst düzey penceresi (gizli olsa da) varsa o süreç: tepsi simgesinin sahibi.
+pub fn owner_of(path: &str) -> Option<u32> {
+    let mut seen: HashMap<u32, bool> = HashMap::new();
+    top_windows().into_iter().map(pid_of).find(|&pid| {
+        *seen.entry(pid).or_insert_with(|| exe_path(pid).is_some_and(|exe| exe.to_lowercase() == path.to_lowercase()))
+    })
 }
 
 fn describe(raw: u64, own_pid: u32, exe_cache: &mut HashMap<u32, String>) -> Option<WinInfo> {

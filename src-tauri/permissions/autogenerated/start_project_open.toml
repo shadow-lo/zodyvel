@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-project-open"
+description = "Enables the start_project_open command without any pre-configured scope."
+commands.allow = ["start_project_open"]
+
+[[permission]]
+identifier = "deny-start-project-open"
+description = "Denies the start_project_open command without any pre-configured scope."
+commands.deny = ["start_project_open"]

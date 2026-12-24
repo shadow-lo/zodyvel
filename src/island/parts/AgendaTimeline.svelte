@@ -5,6 +5,7 @@
   // saate yeni plan açar.
   import { hm, snapMinute, type Block } from '../../lib/agenda';
   import type { CalEvent } from '../../lib/types';
+  import Px from './Px.svelte';
 
   interface Props {
     blocks: Block[];
@@ -118,7 +119,7 @@
           {#if on}<span class="fill" style:width="{((nowMinute - b.start) / (b.end - b.start)) * 100}%"></span>{/if}
           {#if w > 40}<b>{b.event.title}</b><small class="tnum">{moving ? hm(dragged(b)) : hm(b.start)}</small>{/if}
           {#if b.event.repeat && b.event.repeat !== 'none' && w > 74}
-            <svg class="rp" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg>
+            <Px name="loop"><svg class="rp" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg></Px>
           {/if}
         </button>
       {/if}

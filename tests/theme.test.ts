@@ -16,8 +16,8 @@ describe('tema', () => {
   it('tema kaydı: Zody kök ve varsayılan, Saat ve Kokpit Zody\'den türer', () => {
     expect(THEME_DEFS[0]!.id).toBe('zody');
     expect(THEME_DEFS[0]!.extends).toBeUndefined();
-    for (const d of THEME_DEFS.slice(1)) expect(d.extends).toBe('zody');
-    expect(THEME_DEFS.map(d => d.id)).toEqual(['zody', 'clock', 'cockpit', 'tabs']);
+    for (const d of THEME_DEFS.slice(1)) expect(d.extends).toBe(d.id === 'pixel' ? 'tabs' : 'zody');
+    expect(THEME_DEFS.map(d => d.id)).toEqual(['zody', 'clock', 'cockpit', 'tabs', 'pixel']);
     expect(themeOf('grid').id).toBe('zody');
   });
 

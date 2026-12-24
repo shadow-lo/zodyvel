@@ -154,6 +154,12 @@ pub struct IslandPrefs {
     /// Kokpit'in her gün selam ekranının en son gösterildiği gün ("2026-12-05", yerel saat; K5). Boş: hiç
     /// gösterilmedi. Biçim tutmazsa boşalır (selam bir kez daha görünür, başka zarar yok).
     pub greet_day: String,
+    /// Özel gün sürprizi (Ayarlar › Ada): 25 ve 26 Aralık'ta adada günde bir kez kısa bir Noel ağacı döner.
+    pub tree: bool,
+    /// Ağacın en son gösterildiği gün (yerel saat, `greet_day` ile aynı biçim). Boş: hiç gösterilmedi.
+    pub tree_day: String,
+    /// Güncelleyene bir kez sorulan kış daveti (src/lib/winter.ts): "" bakılmadı, "due" sorulacak, "done" bitti.
+    pub winter_ask: String,
     /// Kokpit kurulum listesinin biten satırları: "name", "agents", "practice", "reveal".
     pub setup: Vec<String>,
     /// Kurulum listesi açıldı ve henüz bitmedi: hapta mor nokta. Eski kurulumlarda yok (false): nokta çıkmaz.
@@ -195,6 +201,9 @@ impl Default for IslandPrefs {
             eq_anim: true,
             last_seen_version: String::new(),
             greet_day: String::new(),
+            tree: true,
+            tree_day: String::new(),
+            winter_ask: String::new(),
             setup: Vec::new(),
             setup_pending: false,
         }
@@ -499,8 +508,11 @@ pub struct Appearance {
     /// Eski görünüm sorusu kalktı; her zaman true.
     pub look_asked: bool,
     /// Tema = düzen (Faz 2b, K1): "zody" (üzerine gelince mini AI), "clock" (Saat ana ekranı), "cockpit" (AI oturumları
-    /// önde; sayfa sırası src/lib/groups.ts) ya da "tabs" (Sekmeler, varsayılan). Bilinmeyen değer "tabs" olur.
+    /// önde; sayfa sırası src/lib/groups.ts) "tabs" (Sekmeler, varsayılan)
+    /// ya da "pixel" (Sekmeler düzeni, piksel çizim). Bilinmeyen değer "tabs" olur.
     pub layout: String,
+    /// Piksel temasının rengi (Görünüm › Renk): `PIXEL_TONES`. Yalnız o temada etkili; yoksa ya da bilinmiyorsa "silver".
+    pub pixel_tone: String,
     /// Kokpit selamındaki ad (K2); boş: yalnız selam. Kırpılır, en çok MAX_NAME karakter.
     pub name: String,
     /// Ada zemini (Görünüm › Ada zemini): `true` buzlu cam, `false` düz. Şimdilik yalnız camı olan temada
@@ -563,7 +575,7 @@ pub const MAX_NAME: usize = 24;
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "tabs".into(), name: String::new(), glass: true, tabs_migrated: true, tabs_home: "ai".into(), home: HomePrefs::default() }
+        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "tabs".into(), name: String::new(), glass: true, tabs_migrated: true, tabs_home: "ai".into(), home: HomePrefs::default(), pixel_tone: PIXEL_TONES[0].into() }
     }
 }
 
@@ -639,6 +651,8 @@ impl NotchPrefs {
 }
 
 const THEMES: [&str; 6] = ["gece", "okyanus", "gunbatimi", "orman", "gul", "grafit"];
+/// src/lib/pixel.ts `PIXEL_TONES` ile aynı; ilki varsayılan.
+const PIXEL_TONES: [&str; 3] = ["silver", "candy", "winter"];
 const SURFACES: [&str; 3] = ["siyah", "grafit", "lacivert"];
 
 /// Genel kısayollar ("Ctrl+Alt+Z" biçiminde; boş: kapalı).
@@ -714,6 +728,8 @@ pub struct Settings {
     pub sites: SitesPrefs,
     /// Z7: iki hesabın limit kartları (adlar, 2. hesabın klasörü).
     pub limits: LimitPrefs,
+    /// Başlat menüsü (start/mod.rs): varsayılan kapalı; kapalıyken kanca, pencere ve iş parçacığı yok.
+    pub start: crate::start::StartPrefs,
 }
 
 /// Z7: iki AI aracı hesabının limit kartları. 1. kart varsayılan AI aracı klasörü; 2. kart `second_dir`
@@ -768,6 +784,7 @@ impl Default for Settings {
             phone_files: PhoneFiles::default(),
             sites: SitesPrefs::default(),
             limits: LimitPrefs::default(),
+            start: crate::start::StartPrefs::default(),
         }
     }
 }
@@ -840,6 +857,10 @@ impl Settings {
         self.island.last_seen_version = self.island.last_seen_version.trim().chars().take(32).collect();
         self.island.size = crate::display::clamp_size(self.island.size);
         self.island.greet_day = clean_day(&self.island.greet_day);
+        self.island.tree_day = clean_day(&self.island.tree_day);
+        if !["", "due", "done"].contains(&self.island.winter_ask.as_str()) {
+            self.island.winter_ask = "done".into();
+        }
         let mut rows: Vec<String> = Vec::new();
         for row in std::mem::take(&mut self.island.setup) {
             if SETUP_ROWS.contains(&row.as_str()) && !rows.contains(&row) {
@@ -871,8 +892,11 @@ impl Settings {
             self.appearance.tabs_home = "ai".into();
         }
         self.appearance.home.sanitize();
-        if !matches!(self.appearance.layout.as_str(), "zody" | "clock" | "cockpit" | "tabs") {
+        if !matches!(self.appearance.layout.as_str(), "zody" | "clock" | "cockpit" | "tabs" | "pixel") {
             self.appearance.layout = defaults.layout;
+        }
+        if !PIXEL_TONES.contains(&self.appearance.pixel_tone.as_str()) {
+            self.appearance.pixel_tone = defaults.pixel_tone;
         }
         let name: String = self.appearance.name.chars().filter(|c| !c.is_control()).collect();
         self.appearance.name = name.trim().chars().take(MAX_NAME).collect::<String>().trim_end().to_string();
@@ -880,6 +904,7 @@ impl Settings {
         self.clock.sanitize();
         self.notch.sanitize();
         self.win_notes.sanitize();
+        self.start.sanitize();
         self.sites.urls = crate::sites::clean(std::mem::take(&mut self.sites.urls));
         self.limits.first = self.limits.first.trim().chars().take(24).collect();
         self.limits.second = self.limits.second.trim().chars().take(24).collect();
@@ -1203,6 +1228,9 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
     }
     if next.win_notes != prev.win_notes {
         crate::win_notes::configure(app);
+    }
+    if next.start.enabled != prev.start.enabled {
+        crate::start::configure(app, next.start.enabled);
     }
     if next.power_wanted() != prev.power_wanted() {
         crate::power::set_enabled(app, next.power_wanted());
@@ -1691,6 +1719,17 @@ mod tests {
         assert_eq!(cockpit.appearance.layout, "cockpit", "Kokpit teması korunur");
         let tabs = Settings { appearance: Appearance { layout: "tabs".into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
         assert_eq!(tabs.appearance.layout, "tabs", "Sekmeler teması (T2) korunur");
+        assert_eq!(tabs.appearance.pixel_tone, "silver", "Piksel rengi varsayılanı Gümüş");
+        assert_eq!(old.appearance.pixel_tone, "silver", "alanı olmayan eski dosya açılır");
+        let pixel: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"layout":"pixel","pixelTone":"candy"}}"#).unwrap();
+        let pixel = pixel.sanitized();
+        assert_eq!((pixel.appearance.layout.as_str(), pixel.appearance.pixel_tone.as_str()), ("pixel", "candy"), "Piksel teması ve rengi korunur");
+        let odd_tone: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"layout":"pixel","pixelTone":"neon"}}"#).unwrap();
+        assert_eq!(odd_tone.sanitized().appearance.pixel_tone, "silver", "bilinmeyen Piksel rengi Gümüş olur");
+        for tone in PIXEL_TONES {
+            let kept = Settings { appearance: Appearance { pixel_tone: tone.into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
+            assert_eq!(kept.appearance.pixel_tone, tone, "her Piksel rengi korunur");
+        }
         assert_eq!(tabs.appearance.tabs_home, "ai", "açılış ekranı varsayılanı AI Yöneticisi");
         let home: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"tabsHome":"welcome"}}"#).unwrap();
         assert_eq!(home.sanitized().appearance.tabs_home, "welcome", "Karşılama Ekranı korunur");
@@ -1705,6 +1744,39 @@ mod tests {
         assert_eq!(named.appearance.name, "Deniz", "ad kırpılır, satır sonu atılır");
         let long = Settings { appearance: Appearance { name: "ş".repeat(40), ..Appearance::default() }, ..Settings::default() }.sanitized();
         assert_eq!(long.appearance.name.chars().count(), MAX_NAME);
+    }
+
+    #[test]
+    fn start_menu_is_off_in_old_files() {
+        let old: Settings = serde_json::from_str(r#"{"version":1}"#).unwrap();
+        assert_eq!(old.sanitized().start, crate::start::StartPrefs::default());
+        assert!(!Settings::default().start.enabled);
+        let odd: Settings = serde_json::from_str(r#"{"version":1,"start":{"enabled":true,"look":"x"}}"#).unwrap();
+        let odd = odd.sanitized().start;
+        assert_eq!((odd.enabled, odd.look.as_str()), (true, "island"));
+    }
+
+    #[test]
+    fn tree_defaults_on_and_day_sanitizes() {
+        // Eski dosyada alanlar yok: sürpriz açık, daha gösterilmemiş; öbür ayarlar korunur.
+        let old: Settings = serde_json::from_str(r#"{"version":1,"island":{"welcomed":true,"greet":false}}"#).unwrap();
+        assert!(old.island.tree);
+        assert_eq!(old.island.tree_day, "");
+        assert!(!old.island.greet);
+        let read = |json: &str| serde_json::from_str::<Settings>(json).unwrap().sanitized().island;
+        let kept = read(r#"{"version":1,"island":{"tree":false,"treeDay":"2026-12-25"}}"#);
+        assert!(!kept.tree);
+        assert_eq!(kept.tree_day, "2026-12-25");
+        assert_eq!(read(r#"{"version":1,"island":{"treeDay":"25 Aralık"}}"#).tree_day, "");
+    }
+
+    #[test]
+    fn winter_ask_defaults_empty_and_sanitizes() {
+        let read = |json: &str| serde_json::from_str::<Settings>(json).unwrap().sanitized().island.winter_ask;
+        assert_eq!(read(r#"{"version":1,"island":{"lastSeenVersion":"0.13.0"}}"#), "", "eski dosyada yok");
+        assert_eq!(read(r#"{"version":1,"island":{"winterAsk":"due"}}"#), "due");
+        assert_eq!(read(r#"{"version":1,"island":{"winterAsk":"done"}}"#), "done");
+        assert_eq!(read(r#"{"version":1,"island":{"winterAsk":"x"}}"#), "done", "bozuk kayıt soruyu yeniden açmaz");
     }
 
     #[test]

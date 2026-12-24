@@ -12,6 +12,8 @@
   import Warm from './parts/Warm.svelte';
   import Wake from './parts/Wake.svelte';
   import Hello from './parts/Hello.svelte';
+  import Tree from './parts/Tree.svelte';
+  import Winter from './parts/Winter.svelte';
   import { IslandShell } from './shell/shell.svelte';
   import type { Shot } from './shell/glass.svelte';
   import IslandStage from './shell/IslandStage.svelte';
@@ -19,11 +21,27 @@
   import NoticeStage from './parts/NoticeStage.svelte';
   import IslandGlance from './shell/IslandGlance.svelte';
   import { takeDir } from './bar';
+  import PixelGround from './parts/PixelGround.svelte';
+  import PixelSnow from './parts/PixelSnow.svelte';
+  import { providePixel } from '../lib/pixel-look';
+  import { paintCard } from './pixel-card';
 
   const s = new IslandShell();
   // Parça nesneleri hiç değişmez (yalnız içleri): kısa adlarla şablona açılır.
   const { notch, warm, cursor, greeter, stage } = s;
   onMount(() => s.mount());
+  providePixel({
+    get on() {
+      return s.pixel;
+    },
+    get tone() {
+      return s.pixelTone;
+    },
+  });
+
+  // Piksel: bildirim kartı ve küçük pencerelerin zemini renk başına bir kez çizilir (styles/pixel.css --kg).
+  let cardGround = $state<string | null>(null);
+  $effect(() => (s.pixel ? paintCard(s.pixelTone, url => (cardGround = url)) : undefined));
 
   // Ada camı: arka plan örneğini tuvale çizer (shell/glass.svelte.ts). Bulanıklığı CSS yapar.
   function paint(canvas: HTMLCanvasElement, shot: Shot) {
@@ -46,6 +64,7 @@
   class:reduce-motion={s.reduce}
   class:less-motion={s.less}
   class:resting={cursor.resting}
+  class:at-dock={s.dock}
   class:lit={s.field !== null}
   class:glass={s.glass.live}
   class:glass-pre={s.glass.enabled && (s.island.level > 0 || warm.leaving) && !s.glass.live}
@@ -55,8 +74,12 @@
   data-state-c
   style:--state-c={s.field ? `var(--st-${s.field.state})` : null}
   class:bare={s.island.level === 0 && !warm.leaving && (stage.on || (notch.on && (!notch.remoteOn && (notch.osdOn || notch.chargeOn || !notch.view.notice?.finish)) && !s.greetSize))}
-  style:--ix="{warm.inset.x}px"
-  style:--iy="{warm.inset.y}px"
+  data-tone={s.pixel ? s.pixelTone.id : null}
+  style:--kg={cardGround}
+  style:--it="{warm.inset.t}px"
+  style:--ir="{warm.inset.r}px"
+  style:--ib="{warm.inset.b}px"
+  style:--il="{warm.inset.l}px"
   style:--r="{warm.radius}px"
   style:--edge="{warm.edge}px"
   style:--morph="{warm.morph}ms"
@@ -68,6 +91,12 @@
     <canvas class="shot" use:paint={s.glass.shot} aria-hidden="true"></canvas>
   {/if}
   <div class="fill"></div>
+  {#if s.pixel && s.island.level > 0}
+    <div class="ground" transition:fade={{ duration: s.reduce ? 0 : 260 }}><PixelGround tone={s.pixelTone} /></div>
+    {#if s.pixelTone.effect === 'snow'}
+      <PixelSnow w={s.size.w} h={s.size.h} open={s.visible && s.island.level > 0} moving={s.motion === 'full'} dock={s.dock} fadeMs={s.reduce ? 0 : 260} />
+    {/if}
+  {/if}
   {#if s.field}
     <div class="field-box" style:height="{s.size.h}px" transition:fade={{ duration: s.reduce ? 0 : 280 }}>
       <ColorField state={s.field.state} strength={s.field.strength} detail={s.island.level === 2} reduce={s.reduce} />
@@ -100,6 +129,14 @@
   {:else if s.wakeOn}
     <div class="content" style:width="{s.size.w}px" style:height="{s.size.h}px" out:fade={{ duration: s.reduce ? 0 : 70 }}>
       <Wake ask={greeter.wakeAsk} reduce={s.reduce} onopen={() => greeter.beginTour()} />
+    </div>
+  {:else if s.tree.on}
+    <div class="content" style:width="{s.size.w}px" style:height="{s.size.h}px" out:fade={{ duration: s.reduce ? 0 : 200 }}>
+      <Tree still={s.motion !== 'full'} reduce={s.reduce} onclose={() => greeter.endTree()} />
+    </div>
+  {:else if s.winter.on}
+    <div class="content" style:width="{s.size.w}px" style:height="{s.size.h}px" out:fade={{ duration: s.reduce ? 0 : 200 }}>
+      <Winter state={s.winter.state} dock={s.winter.dock} moving={s.motion === 'full'} reduce={s.reduce} onyes={s.winter.yes} onno={s.winter.no} ontouch={s.winter.touch} />
     </div>
   {:else if stage.on && s.island.level === 0}
     <!-- Bildirim kartı (Morf): zemini, girişi ve çıkışı kendisi çizer; ada zemini bu sırada saydam. -->
@@ -142,17 +179,30 @@
     height: 460px;
     transform: translateX(-50%);
     background: color-mix(in srgb, var(--island), rgb(255 255 255) 7%);
-    clip-path: inset(0 var(--ix) var(--iy) var(--ix) round 0 0 var(--r) var(--r));
+    /* Üst kenar ekrana yapışık: üst köşeler düz, üstte kenar çizgisi yok (.at-dock ikisini de açar). */
+    --rt: 0px;
+    --et: 0px;
+    /* İçerik üstten iner ve üste kalkar; Dock'ta -1: alttan gelir, alta iner. */
+    --way: 1;
+    clip-path: inset(var(--it) var(--ir) var(--ib) var(--il) round var(--rt) var(--rt) var(--r) var(--r));
     transition: clip-path var(--morph) var(--shrink);
     contain: strict;
+  }
+  /* "Zody'yi Dock'ta aç": ada, pencerenin sol altına yaslı ayrı kart; dört köşesi yuvarlak. --top-r: çentik
+     parçalarının üst köşeleri de (parts/) yuvarlanır. */
+  .at-dock {
+    --rt: var(--r);
+    --et: var(--edge);
+    --way: -1;
+    --top-r: 1;
   }
   .fill {
     position: absolute;
     inset: 0;
     background: var(--island);
     clip-path: inset(
-      0 calc(var(--ix) + var(--edge)) calc(var(--iy) + var(--edge)) calc(var(--ix) + var(--edge))
-        round 0 0 calc(var(--r) - var(--edge)) calc(var(--r) - var(--edge))
+      calc(var(--it) + var(--et)) calc(var(--ir) + var(--edge)) calc(var(--ib) + var(--edge)) calc(var(--il) + var(--edge))
+        round calc(var(--rt) - var(--et)) calc(var(--rt) - var(--et)) calc(var(--r) - var(--edge)) calc(var(--r) - var(--edge))
     );
   }
   /* Şekil değişirken tek kırpma: dolgu gizli, dış katman ada renginde (kenar çizgisi varınca geri gelir). */
@@ -247,12 +297,17 @@
   .island.lit :global(.card .card) {
     background: none;
   }
+  .ground {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
   .field-box {
     position: absolute;
     z-index: 0;
-    left: var(--ix);
-    right: var(--ix);
-    bottom: var(--iy);
+    left: var(--il);
+    right: var(--ir);
+    bottom: var(--ib);
     pointer-events: none;
   }
   .content {
@@ -261,6 +316,12 @@
     top: 0;
     left: 50%;
     transform: translateX(-50%);
+  }
+  .at-dock .content {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    transform: none;
   }
   /* G4 kademeli belirme: önce simge çubuğu, sonra görünümün kartları --stagger (30 ms) arayla, opacity ve
      4 px kayma ile. translate/scale ayrı özellik: kartın kendi transform'u (ortalama vb.) bozulmaz.
@@ -282,7 +343,7 @@
   @keyframes rise {
     from {
       opacity: 0;
-      translate: var(--rise-x, 0) var(--rise-y, -4px);
+      translate: var(--rise-x, 0) var(--rise-y, calc(-4px * var(--way)));
       scale: 0.985;
     }
   }
@@ -309,13 +370,16 @@
       translate var(--leave) var(--leave-ease),
       scale var(--leave) var(--leave-ease);
   }
+  .at-dock .content.enter {
+    transform-origin: 0 100%;
+  }
   .drop {
     animation: drop 560ms var(--spring-open) both;
   }
   @keyframes drop {
     from {
       opacity: 0;
-      translate: 0 -26px;
+      translate: 0 calc(-26px * var(--way));
       scale: 0.94;
     }
   }
@@ -325,20 +389,20 @@
   @keyframes drop-less {
     from {
       opacity: 0;
-      translate: 0 -6px;
+      translate: 0 calc(-6px * var(--way));
     }
   }
   /* Kapanış: içerik silinmeden önce yukarı kalkıp küçülerek solar (şekil aynı anda çentiğe çekilir). Yarıda yeniden
      açılırsa geçiş geri döner. Bu sürede tıklama almaz. */
   .content.leaving {
     opacity: 0;
-    translate: 0 -12px;
+    translate: 0 calc(-12px * var(--way));
     scale: 0.96;
     pointer-events: none;
     animation: none;
   }
   .less-motion .content.leaving {
-    translate: 0 -4px;
+    translate: 0 calc(-4px * var(--way));
     scale: 1;
   }
   /* Kapanıştan hemen sonra çentik içeriği bir anda belirmez, şekil yerine otururken yumuşakça gelir. */

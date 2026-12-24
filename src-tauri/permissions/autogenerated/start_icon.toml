@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-icon"
+description = "Enables the start_icon command without any pre-configured scope."
+commands.allow = ["start_icon"]
+
+[[permission]]
+identifier = "deny-start-icon"
+description = "Denies the start_icon command without any pre-configured scope."
+commands.deny = ["start_icon"]

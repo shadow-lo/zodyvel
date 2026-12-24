@@ -659,6 +659,12 @@ export interface Settings {
     lastSeenVersion: string;
     /** Kokpit'in günlük selam ekranının en son gösterildiği yerel gün ('2026-12-05'; K5). '' = hiç. */
     greetDay: string;
+    /** Özel gün sürprizi: 25 ve 26 Aralık'ta adada günde bir kez kısa bir Noel ağacı döner (lib/tree.ts). */
+    tree: boolean;
+    /** Ağacın en son gösterildiği yerel gün. '' = hiç. */
+    treeDay: string;
+    /** Güncelleyene bir kez sorulan kış daveti (lib/winter.ts): 'due' sorulacak, 'done' bitti. */
+    winterAsk: '' | 'due' | 'done';
     /** Kokpit kurulum listesinin biten satırları (peek.ts SETUP_ROWS). */
     setup: SetupRow[];
     /** Kurulum listesi açıldı, henüz bitmedi: hapta mor nokta. */
@@ -685,8 +691,10 @@ export interface Settings {
     /** Eski görünüm sorusu kalktı; her zaman true. */
     lookAsked: boolean;
     /** Tema (Faz 2b, K1): 'zody' üzerine gelince mini AI; 'clock' en solda Saat ana ekranı; 'cockpit' AI önde,
-     *  sayfalar Kokpit · Bağlam · Medya · Gün · Araçlar · Zody (lib/groups.ts groupsFor); 'tabs' Sekmeler (varsayılan). */
+     *  sayfalar Kokpit · Bağlam · Medya · Gün · Araçlar · Zody (lib/groups.ts groupsFor); 'tabs' Sekmeler (varsayılan); 'pixel' Sekmeler düzeni, piksel çizim. */
     layout: Layout;
+    /** Piksel temasının rengi (Görünüm › Renk): 'silver' Gümüş (varsayılan), 'candy' Şeker ya da 'winter' Kış. Yalnız o temada etkili. */
+    pixelTone?: PixelToneId;
     /** Kokpit selamındaki ad (K2: "İyi akşamlar"); boş: yalnız selam. En çok 24 karakter (Rust kırpar). */
     name: string;
     /** Ada zemini (Görünüm): true buzlu cam, false düz. Şimdilik yalnız camı olan temada (Sekmeler) etkili. */
@@ -721,6 +729,17 @@ export interface Settings {
   sites?: { urls: string[] };
   /** Z7: iki hesabın limit kartları: adlar ve 2. hesabın AI aracı klasörü (boş: en son görülen diğer hesap). */
   limits?: { first: string; second: string; secondDir: string };
+  /** Başlat menüsü (Rust start::StartPrefs): varsayılan kapalı; görünüm 'island' Alttan ada ya da 'band' Bant. */
+  start?: {
+    enabled: boolean;
+    look: 'island' | 'band';
+    /** Sabitlenen uygulamalar, sırasıyla; null: hiç seçilmedi (ilk açılışta önerilenler konur). Yalnız menünün komutu yazar. */
+    pins?: { id: string; name: string }[] | null;
+    /** Projeyle birlikte açılacak uygulamalar. Yalnız menünün komutu yazar. */
+    projects?: { project: string; apps: { id: string; name: string }[] }[];
+    /** Widget'lar (Rust start/tiles.rs): alan başına sıra ve boy; null: hiç düzenlenmedi. Yalnız menünün komutu yazar. */
+    widgets?: StartWidgets;
+  };
 }
 
 /** Fare çentiğe gelince: 'peek' bir tık büyüyüp ayrıntıyı yazar (ara boy), 'open' ilgili sekmeyi açar,
@@ -731,6 +750,22 @@ export type NotchHover = 'peek' | 'open' | 'click' | 'mini';
 export interface NoteApp {
   id: string;
   name: string;
+}
+
+/** Başlat menüsünün bir karosu: S 1x1, M 2x1, L 2x2. */
+export interface StartTile {
+  id: 'sessions' | 'limit' | 'usage' | 'changes' | 'calendar' | 'todos' | 'timer' | 'music' | 'weather' | 'system' | 'note' | 'clock';
+  size: 'S' | 'M' | 'L';
+}
+
+export interface StartWidgets {
+  /** Alttan adanın alanı. */
+  island: StartTile[] | null;
+  /** Bandın iki kenarı. */
+  left: StartTile[] | null;
+  right: StartTile[] | null;
+  /** "Boş kalsın": boş alan öneri göstermez. */
+  hidden: boolean;
 }
 
 export interface WinNotePrefs {
@@ -767,7 +802,9 @@ export interface ClockPrefs {
 }
 
 /** Tema = düzen (Görünüm): Zody, Saat ya da Kokpit (K1; AI oturumları önde, design/tema-kokpit.html). */
-export type Layout = 'zody' | 'clock' | 'cockpit' | 'tabs';
+export type Layout = 'zody' | 'clock' | 'cockpit' | 'tabs' | 'pixel';
+/** Piksel temasının renkleri (lib/pixel.ts PIXEL_TONES; Rust `PIXEL_TONES` ile aynı). */
+export type PixelToneId = 'silver' | 'candy' | 'winter';
 
 /** Sekme çubuğundaki uygulama kısayolu. `target`: .exe/.lnk yolu ya da http(s) adresi. */
 export interface AppShortcut {
@@ -996,9 +1033,9 @@ export type ZodyMood = 'idle' | 'working' | 'attention' | 'done' | 'error' | 'mu
 export const defaultSettings: Settings = {
   version: 1,
   modules: { agents: true, music: true, system: true, today: true, modes: true, agenda: true, brain: false, phone: false, noAi: false, aiRestore: [], order: [] },
-  island: { hoverDelayMs: 140, reduceMotion: false, motion: 'full', sound: true, flash: true, hover: 'auto', peek: true, reveal: 'hover', greet: true, welcomed: false, lastSeenVersion: '', greetDay: '', setup: [], setupPending: false, barOpen: true, screen: 'primary', screenId: '', size: 100, volumeOsd: false, eqAnim: true },
+  island: { hoverDelayMs: 140, reduceMotion: false, motion: 'full', sound: true, flash: true, hover: 'auto', peek: true, reveal: 'hover', greet: true, welcomed: false, lastSeenVersion: '', greetDay: '', tree: true, treeDay: '', winterAsk: '', setup: [], setupPending: false, barOpen: true, screen: 'primary', screenId: '', size: 100, volumeOsd: false, eqAnim: true },
   sounds: { pack: 'zody', attention: true, done: true, error: true, timer: true, hello: false, respectQuiet: true, custom: {} },
-  appearance: { theme: 'gece', surface: 'siyah', look: 'new', lookAsked: true, layout: 'tabs', name: '', glass: true, tabsMigrated: true, tabsHome: 'ai', home: { preset: 'daily', daily: ['music', 'day', 'weather', 'water'], work: ['ai', 'day', 'limit', 'music'] } },
+  appearance: { theme: 'gece', surface: 'siyah', look: 'new', lookAsked: true, layout: 'tabs', name: '', glass: true, tabsMigrated: true, tabsHome: 'ai', pixelTone: 'silver', home: { preset: 'daily', daily: ['music', 'day', 'weather', 'water'], work: ['ai', 'day', 'limit', 'music'] } },
   shortcuts: { toggle: 'Ctrl+Alt+Z', approve: 'Ctrl+Alt+Enter', deny: 'Ctrl+Alt+Backspace', mute: 'Ctrl+Alt+M', write: 'Ctrl+Alt+Y', approval: 'Ctrl+Alt+O', terminal: 'Ctrl+Alt+T', stop: 'Ctrl+Alt+X', search: 'Ctrl+Shift+Space', tabs: 'Ctrl+Tab', ask: 'Ctrl+Alt+A', widgets: 'Ctrl+Alt+W' },
   features: defaultFeatures(),
   git: { folders: [] },
@@ -1009,6 +1046,7 @@ export const defaultSettings: Settings = {
   phoneFiles: { maxMb: 200 },
   sites: { urls: [] },
   limits: { first: '', second: '', secondDir: '' },
+  start: { enabled: false, look: 'island', pins: null },
 };
 
 /** Özelliklerin varsayılanı (Rust Features::default ile aynı); "Varsayılana dön" bunu kullanır. */

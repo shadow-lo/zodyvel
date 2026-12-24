@@ -5,7 +5,7 @@ import { call, callOrThrow } from '../lib/ipc';
 import { data, saveSettings } from '../lib/store.svelte';
 import type { Autostart, Inspection, Settings } from '../lib/types';
 
-export type Page = 'genel' | 'gorunum' | 'ada' | 'moduller' | 'ozellikler' | 'kaynaklar' | 'bildirim' | 'baglanti' | 'kisayol' | 'widget' | 'dock' | 'baslangic' | 'hakkinda' | 'zody' | 'isler';
+export type Page = 'genel' | 'gorunum' | 'ada' | 'moduller' | 'ozellikler' | 'kaynaklar' | 'bildirim' | 'baglanti' | 'kisayol' | 'widget' | 'dock' | 'baslat' | 'baslangic' | 'hakkinda' | 'zody' | 'isler';
 
 const PAGE_KEY = 'zodyvel.settings.page';
 function savedPage(): Page {

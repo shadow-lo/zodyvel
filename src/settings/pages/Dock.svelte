@@ -4,7 +4,9 @@
   import { onMount } from 'svelte';
   import Icon from '../Icon.svelte';
   import { data } from '../../lib/store.svelte';
-  import { go } from '../state.svelte';
+  import { go, update } from '../state.svelte';
+  import { dockLook, type DockTheme } from '../../dock/pixel-dock';
+  import { PIXEL_TONES, pixelToneById } from '../../lib/pixel';
   import { missingTiles } from '../../dock/tile-view';
   import { TILE_IDS, TILES, type Looks, type TileId } from '../../dock/tiles';
   import { call, callOrThrow, on } from '../../lib/ipc';
@@ -22,15 +24,19 @@
     size: 'large' | 'compact';
     widgets: TileId[];
     looks: Looks;
+    zodyHere: boolean;
+    searchButton: boolean;
+    theme: DockTheme;
   };
   type DockState = { prefs: DockPrefs; taskbarHidden: boolean; error: string | null };
 
   let dock = $state<DockState>({
-    prefs: { enabled: false, keepWindowsBar: false, autoHide: 'off', screens: 'primary', style: 'pill', screenWindows: false, size: 'large', widgets: [], looks: {} },
+    prefs: { enabled: false, keepWindowsBar: false, autoHide: 'off', screens: 'primary', style: 'pill', screenWindows: false, size: 'large', widgets: [], looks: {}, zodyHere: false, searchButton: true, theme: 'same' },
     taskbarHidden: false,
     error: null,
   });
   const weatherCity = $derived(data.settings.features.widgetWeather ? data.settings.features.weatherCity : '');
+  const pixel = $derived(dockLook(dock.prefs.theme, data.settings.appearance.layout).pixel);
   let busy = $state(false);
   let imported = $state<string | null>(null);
 
@@ -171,6 +177,50 @@
   </label>
 
   <label class="row" class:disabled={busy || !dock.prefs.enabled}>
+    <span class="ic"><Icon name="palette" /></span>
+    <span class="tx">
+      <b>Tema</b>
+      <small>
+        Adayla aynı: ada Piksel temasındayken Dock da küçük karelerden çizilir. Sade ve Piksel, ada hangi temada olursa
+        olsun Dock'un görünümünü sabitler. Boyu ve yeri değişmez.
+      </small>
+    </span>
+    <select
+      class="pick"
+      aria-label="Tema"
+      disabled={busy || !dock.prefs.enabled}
+      value={dock.prefs.theme ?? 'same'}
+      onchange={e => set({ theme: e.currentTarget.value as DockTheme })}
+    >
+      <option value="same">Adayla aynı</option>
+      <option value="plain">Sade</option>
+      <option value="pixel">Piksel</option>
+    </select>
+  </label>
+
+  {#if pixel}
+    <label class="row" class:disabled={busy || !dock.prefs.enabled}>
+      <span class="ic"><Icon name="palette" /></span>
+      <span class="tx">
+        <b>Piksel rengi</b>
+        <small>Adanın Piksel temasıyla ortak. Kış'ta köşelerde kar durur, fare Dock'a gelince kısa süre kar yağar.</small>
+      </span>
+      <select
+        class="pick"
+        aria-label="Piksel rengi"
+        disabled={busy || !dock.prefs.enabled}
+        value={pixelToneById(data.settings.appearance.pixelTone).id}
+        onchange={e => {
+          const id = pixelToneById(e.currentTarget.value).id;
+          void update(n => (n.appearance.pixelTone = id));
+        }}
+      >
+        {#each PIXEL_TONES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+      </select>
+    </label>
+  {/if}
+
+  <label class="row" class:disabled={busy || !dock.prefs.enabled}>
     <span class="ic"><Icon name="grid" /></span>
     <span class="tx">
       <b>Boy</b>
@@ -189,6 +239,44 @@
       <option value="large">Büyük</option>
       <option value="compact">Küçük</option>
     </select>
+  </label>
+
+  <label class="row" class:disabled={busy || !dock.prefs.enabled}>
+    <span class="ic"><Icon name="spark" /></span>
+    <span class="tx">
+      <b>Zody'yi Dock'ta aç</b>
+      <small>
+        Ada, Dock'taki Zody'nin yanında açılır; ekranın üstündeki Zody gizlenir. Bildirimler ve ses göstergesi de orada
+        çıkar. Dock kapalıyken ada yine üstte durur.
+      </small>
+    </span>
+    <input
+      class="switch"
+      type="checkbox"
+      role="switch"
+      disabled={busy || !dock.prefs.enabled}
+      checked={dock.prefs.zodyHere ?? false}
+      onchange={e => set({ zodyHere: e.currentTarget.checked })}
+    />
+  </label>
+
+  <label class="row" class:disabled={busy || !dock.prefs.enabled}>
+    <span class="ic"><Icon name="grid" /></span>
+    <span class="tx">
+      <b>Arama tuşu</b>
+      <small>
+        Başlat'ın yanındaki büyüteç, aramayı adada açar. "Arama çubuğu" özelliği kapalıysa ilk basışta açılır. Kapatınca
+        tuş Dock'tan kalkar{data.settings.shortcuts.search ? `; ${data.settings.shortcuts.search} kısayolu etkilenmez` : ''}.
+      </small>
+    </span>
+    <input
+      class="switch"
+      type="checkbox"
+      role="switch"
+      disabled={busy || !dock.prefs.enabled}
+      checked={dock.prefs.searchButton ?? true}
+      onchange={e => set({ searchButton: e.currentTarget.checked })}
+    />
   </label>
 </section>
 
@@ -254,7 +342,7 @@
 <section class="group">
   <h3>Bilmen gerekenler</h3>
   <p class="note">
-    Dock'ta Başlat, arama, sabitlenen ve açık uygulamalar, bildirim alanı simgeleri, ses, saat
+    Dock'ta Başlat, arama tuşu, sabitlenen ve açık uygulamalar, bildirim alanı simgeleri, ses, saat
     ve güç düğmesi var. Güç panelinde oturumu kapat, yeniden başlat ve kapat ikinci basışta çalışır. Sığmayan bildirim alanı simgeleri "^" düğmesinin arkasında durur.
   </p>
   <p class="note">

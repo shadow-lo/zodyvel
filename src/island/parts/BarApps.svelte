@@ -5,6 +5,7 @@
   // Önceki sağ kenar dikey şeridinin (AppRail) yerini aldı; ekran gövdesi artık tam genişlik.
   import { appIcon, appLetter, isWebApp, launchApp } from '../../lib/apps.svelte';
   import type { AppShortcut } from '../../lib/types';
+  import Px from './Px.svelte';
 
   /** `max`: gösterilecek kısayol (üst çubukta 4, Sekmeler'in alt satırında daha çok); liste Dock ile ortak, 12'ye kadar. */
   let { apps, onlaunch, onmanage, max = 4 }: { apps: AppShortcut[]; onlaunch: () => void; onmanage: () => void; max?: number } = $props();
@@ -41,7 +42,7 @@
       {#if icon}
         <img src={icon} alt="" draggable="false" />
       {:else if isWebApp(app)}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.4 2.4 2.4 13.6 0 16M12 4c-2.4 2.4-2.4 13.6 0 16" /></svg>
+        <Px name="globe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.4 2.4 2.4 13.6 0 16M12 4c-2.4 2.4-2.4 13.6 0 16" /></svg></Px>
       {:else}
         <b>{appLetter(app)}</b>
       {/if}

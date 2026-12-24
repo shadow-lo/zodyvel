@@ -5,6 +5,7 @@
   import { data, musicControl, musicFocus, musicSeek } from '../../lib/store.svelte';
   import type { NowPlaying } from '../../lib/types';
   import Vinyl from './Vinyl.svelte';
+  import Px from './Px.svelte';
 
   interface Props {
     music: NowPlaying;
@@ -75,17 +76,17 @@
   <div class="controls" data-no-open>
     <button class="skip" aria-label="10 saniye geri" title="10 sn geri" disabled={!music.canSeek} onclick={() => skip(-SKIP_MS)}>−10</button>
     <button aria-label="Önceki" title={music.canPrev ? 'Önceki parça' : 'Bu uygulamada önceki parça yok'} disabled={!music.canPrev} onclick={() => musicControl('prev')}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="2" height="10" rx="1" /><path d="M13 3.6v8.8a.6.6 0 0 1-.9.5L6 8.5a.6.6 0 0 1 0-1l6.1-4.4a.6.6 0 0 1 .9.5Z" /></svg>
+      <Px name="prev"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="2" height="10" rx="1" /><path d="M13 3.6v8.8a.6.6 0 0 1-.9.5L6 8.5a.6.6 0 0 1 0-1l6.1-4.4a.6.6 0 0 1 .9.5Z" /></svg></Px>
     </button>
     <button class="play" aria-label={music.playing ? 'Duraklat' : 'Oynat'} disabled={!music.canToggle} onclick={() => musicControl('toggle')}>
       {#if music.playing}
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1" /><rect x="9" y="3" width="3" height="10" rx="1" /></svg>
+        <Px name="pause"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="3" height="10" rx="1" /><rect x="9" y="3" width="3" height="10" rx="1" /></svg></Px>
       {:else}
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9a.6.6 0 0 0 .9.5l7.2-4.5a.6.6 0 0 0 0-1L5.9 3a.6.6 0 0 0-.9.5Z" /></svg>
+        <Px name="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9a.6.6 0 0 0 .9.5l7.2-4.5a.6.6 0 0 0 0-1L5.9 3a.6.6 0 0 0-.9.5Z" /></svg></Px>
       {/if}
     </button>
     <button aria-label="Sonraki" title={music.canNext ? 'Sonraki parça' : 'Bu uygulamada sonraki parça yok'} disabled={!music.canNext} onclick={() => musicControl('next')}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="11" y="3" width="2" height="10" rx="1" /><path d="M3 3.6v8.8a.6.6 0 0 0 .9.5L10 8.5a.6.6 0 0 0 0-1L3.9 3.1a.6.6 0 0 0-.9.5Z" /></svg>
+      <Px name="next"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="11" y="3" width="2" height="10" rx="1" /><path d="M3 3.6v8.8a.6.6 0 0 0 .9.5L10 8.5a.6.6 0 0 0 0-1L3.9 3.1a.6.6 0 0 0-.9.5Z" /></svg></Px>
     </button>
     <button class="skip" aria-label="10 saniye ileri" title="10 sn ileri" disabled={!music.canSeek} onclick={() => skip(SKIP_MS)}>+10</button>
   </div>
@@ -222,6 +223,8 @@
   }
   .lyr-slot {
     grid-area: lyr;
+    /* Kart ortalıyor; yuva kendi satırını doldurmazsa sözler kapağın ve düğmelerin üstüne taşar. */
+    align-self: stretch;
     min-height: 0;
   }
   .side .art {

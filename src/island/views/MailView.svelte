@@ -9,9 +9,11 @@
   // "Yenile" ve satır eylemleri. Dalgalı ışık yok (yalnız onay, raf, AI ayrıntısı).
   import { ago, countText, findMail, HOT_PRIMARY, MAIL_SLOTS, mailCards, splitAddress, syncedText, type SourceItem, type SourceState } from '../../lib/sources';
   import { hub, sourceAction, sourceRefresh } from '../../lib/sources.svelte';
+  import type { PixelIcon } from '../../lib/pixel';
   import { openSettings } from '../../lib/store.svelte';
   import MailMessage from '../parts/MailMessage.svelte';
   import SourceZody from '../parts/SourceZody.svelte';
+  import Px from '../parts/Px.svelte';
 
   let { state: src }: { state: SourceState } = $props();
 
@@ -79,6 +81,8 @@
     promotions: 'M3.5 12.5 11 5h8v8l-7.5 7.5zM15.5 8.5h.01',
     inbox: 'M4 13.5 6 6h12l2 7.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18zM4 13.5h4.5l1 2h5l1-2H20',
   };
+  /** Piksel temasında kategori simgeleri. */
+  const CAT_PIXEL: Record<string, PixelIcon> = { primary: 'say', updates: 'bang', promotions: 'star' };
   const hot = (key: string, unread: number) => key === 'primary' && unread >= HOT_PRIMARY;
 </script>
 
@@ -95,17 +99,17 @@
       {/each}
       {#if accounts.length < MAIL_SLOTS}
         <button class="accb plus" onclick={openSettings} title="Gmail hesabı ekle (Ayarlar › Kaynaklar)" aria-label="Gmail hesabı ekle">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          <Px name="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></Px>
         </button>
       {/if}
       <span class="grow"></span>
       <span class="hdr">{account?.status === 'connecting' ? 'bağlanıyor…' : syncedText(account?.syncedMs, now)}</span>
       <button class="btn ghost" onclick={() => sourceRefresh('mail')} title="Yenile">Yenile</button>
       <button class="btn new" onclick={compose} disabled={!account} title="Gmail'de yeni mail yaz (tarayıcıda açılır)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg>Yeni mail
+        <Px name="pen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></svg></Px>Yeni mail
       </button>
       <button class="btn ghost" onclick={() => openCat('inbox')} disabled={!account} title="Gmail'de aç">
-        Gmail <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5" /></svg>
+        Gmail <Px name="ne"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5" /></svg></Px>
       </button>
     </div>
 
@@ -147,7 +151,7 @@
         {#each cards as c (c.key)}
           <div class="card cat" class:hot={hot(c.key, c.unread)} data-k={c.key}>
             <button class="ch" onclick={() => showList(c.key)} title="{c.title} maillerini göster">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={CAT_ICON[c.key] ?? CAT_ICON.inbox} /></svg>{c.title}
+              <Px name={CAT_PIXEL[c.key] ?? 'mail'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={CAT_ICON[c.key] ?? CAT_ICON.inbox} /></svg></Px>{c.title}
             </button>
             {#if hot(c.key, c.unread)}
               <span class="corner"><SourceZody tile="mail" size={34} tone="attention" mood="attention" /></span>
@@ -162,7 +166,7 @@
                   </button>
                   {#if m.unread}
                     <button class="rd" onclick={() => act(m.id, 'mark_read')} title="Okundu yap" aria-label="Okundu yap">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+                      <Px name="ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg></Px>
                     </button>
                   {/if}
                 </div>

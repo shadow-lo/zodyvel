@@ -16,6 +16,7 @@ export const WINDOWS = {
   update: { entry: 'src/update/main.ts', desc: 'Güncelleme penceresi' },
   'remote-frame': { entry: 'src/frame/main.ts', desc: 'Uzaktan Kontrol çerçevesi' },
   ask: { entry: 'src/ask/main.ts', desc: "Zody'ye sor çubuğu" },
+  start: { entry: 'src/start/main.ts', desc: 'Başlat menüsü' },
   widgets: { entry: 'src/widgets/main.ts', desc: "Masaüstü widget'ları" },
   'widgets-drawer': { entry: 'src/widgets/drawer-main.ts', desc: "Masaüstü widget çekmecesi" },
   // D3b: her ekranın dock penceresi aynı arayüz (`dock-at-<ekran>`, src-tauri/src/dock/screens.rs).

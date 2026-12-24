@@ -18,8 +18,8 @@
   .glance {
     position: absolute;
     z-index: 3;
-    left: 50%;
-    bottom: calc(var(--iy) + 10px);
+    left: calc((100% + var(--il) - var(--ir)) / 2);
+    bottom: calc(var(--ib) + 10px);
     display: flex;
     align-items: center;
     gap: 7px;

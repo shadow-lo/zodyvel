@@ -57,6 +57,8 @@ Download the installer from the [latest release](https://github.com/shadow-lo/zo
 - 📈 **Two-account limit cards:** separate 5-hour and weekly usage for two different accounts, and an option to continue when the limit resets.
 - 🧩 **Desktop widgets (off by default):** clock, to-dos, music, timer, notes, system, weather and more, pinned to the desktop or in a drawer at the screen edge.
 - 🚢 **Dock (experimental, off by default):** a Zodyvel bar in place of the Windows taskbar, with window previews, calendar, sound and power panels. Turn it off and the Windows taskbar comes back.
+- 🪟 **Start menu (experimental, off by default):** opens with the Windows key: pinned apps, search, files, projects, power buttons and a widget area you arrange yourself. Turn it off and the Windows menu comes back.
+- 🕹️ **Pixel theme:** the island, Dock and Start menu drawn in pixels, in Silver, Candy or Winter. Winter brings snow and a hat for Zody.
 - ✅ **To-dos:** one list with #project tags and filters, add them by telling Zody; stored encrypted with Windows DPAPI.
 - 🎵 **Music:** anything that supports Windows media controls (Spotify, YouTube in a browser, Media Player…).
 - 📊 **System load:** the same CPU/RAM/GPU counters as Task Manager.

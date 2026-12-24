@@ -49,6 +49,11 @@ fn damga() -> usize {
     DAMGA.load(Ordering::SeqCst)
 }
 
+/// Bu damga Uzaktan Kontrol'ün gönderdiği bir girdinin mi (Windows tuşu kancası bunları yok sayar).
+pub fn zodynin(damga_bilgisi: usize) -> bool {
+    damga_bilgisi != 0 && damga_bilgisi == damga()
+}
+
 /// Kancanın Ctrl+Alt+Z ile görevi bitirdiği an (`saat_ms`); 0 = hiç. Aynı basışın genel kısayolu yutulur (14c L5).
 static DUR_Z_ANI: AtomicUsize = AtomicUsize::new(0);
 const DUR_Z_PENCERE_MS: usize = 1000;

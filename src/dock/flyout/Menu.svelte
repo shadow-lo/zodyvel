@@ -1,7 +1,7 @@
 <script lang="ts">
   // Dock'un sağ tık menüsü (src-tauri/src/dock/menu.rs): açık pencereler, uygulama işleri, uygulamanın kendi görevleri
   // ve son dosyalar. Rust yalnız ad ve kimlik gönderir; seçilen kimlik aynen geri gider.
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { call } from '../../lib/ipc';
   import { pinLetter } from '../../lib/pins';
   import type { MenuView } from './widgets';
@@ -39,7 +39,25 @@
     });
   });
 
+  // "Uygulamayı kapat" (src-tauri/src/dock/quit.rs): menü açık kalır, uygulama nazikçe kapanmazsa yerinde soru çıkar.
+  const QUIT = 'tray-quit|';
+  let quit = $state<'' | 'wait' | 'ask' | 'force' | 'stuck'>('');
+  let gone = false;
+  onDestroy(() => (gone = true));
+
+  const leave = () => close().then(() => call('dock_flyout_hide'));
+  async function quitApp(force: boolean) {
+    const id = view?.sections.flatMap(s => s.rows).find(r => r.id.startsWith(QUIT))?.id.slice(QUIT.length);
+    if (!id || quit === 'wait' || quit === 'force') return;
+    quit = force ? 'force' : 'wait';
+    const closed = await call<boolean>('dock_tray_quit', { id, force });
+    if (gone) return;
+    if (closed) void leave();
+    else quit = force ? 'stuck' : 'ask';
+  }
+
   async function pick(id: string) {
+    if (id.startsWith(QUIT)) return void quitApp(false);
     await close();
     void call('dock_menu_pick', { id });
   }
@@ -72,21 +90,33 @@
   <div class="menu" role="menu" aria-label={view.name} bind:this={list}>
     <div class="mh">
       {#if icon}<img src={icon} alt="" draggable="false" />{:else}<b class="ic">{pinLetter(view.name)}</b>{/if}
-      <span><b>{view.name}</b><small>{view.note}</small></span>
+      <span><b>{view.name}</b><small>{quit === 'ask' || quit === 'force' || quit === 'stuck' ? 'Hâlâ açık' : view.note}</small></span>
     </div>
-    {#each view.windows as w (w.hwnd)}
-      <div class="win">
-        <button type="button" class="mi" role="menuitem" title={w.title} onclick={() => pick(`win|${w.hwnd}`)}>{@render glyph('window')}<span>{w.title}</span></button>
-        <button type="button" class="x" title="Pencereyi kapat" aria-label="{w.title}: pencereyi kapat" onclick={() => closeWindow(w.hwnd)}>{@render glyph('close')}</button>
+    {#if quit === 'ask' || quit === 'force'}
+      <div class="ask" role="alert"><b>{view.name} kapanmadı</b><span>Zorla kapatılsın mı? Kaydedilmemiş iş kaybolabilir.</span></div>
+      <div class="two">
+        <button type="button" onclick={leave}>Vazgeç</button>
+        <button type="button" class="force" disabled={quit === 'force'} onclick={() => quitApp(true)}>{quit === 'force' ? 'Kapatılıyor…' : 'Zorla kapat'}</button>
       </div>
-    {/each}
-    {#each view.sections as section, i (i)}
-      {#if i > 0 || view.windows.length > 0}<div class="ln"></div>{/if}
-      {#if section.title}<small class="ml">{section.title}</small>{/if}
-      {#each section.rows as row (row.id)}
-        <button type="button" class="mi" class:bad={row.danger} role="menuitem" title={row.label} onclick={() => pick(row.id)}>{@render glyph(row.icon)}<span>{row.label}</span></button>
+    {:else if quit === 'stuck'}
+      <div class="ask" role="alert"><b>{view.name} kapatılamadı</b><span>Yönetici olarak çalışıyor olabilir. Kendi menüsünden çıkmayı dene.</span></div>
+      <div class="two one"><button type="button" onclick={leave}>Tamam</button></div>
+    {:else}
+      {#each view.windows as w (w.hwnd)}
+        <div class="win">
+          <button type="button" class="mi" role="menuitem" title={w.title} onclick={() => pick(`win|${w.hwnd}`)}>{@render glyph('window')}<span>{w.title}</span></button>
+          <button type="button" class="x" title="Pencereyi kapat" aria-label="{w.title}: pencereyi kapat" onclick={() => closeWindow(w.hwnd)}>{@render glyph('close')}</button>
+        </div>
       {/each}
-    {/each}
+      {#each view.sections as section, i (i)}
+        {#if i > 0 || view.windows.length > 0}<div class="ln"></div>{/if}
+        {#if section.title}<small class="ml">{section.title}</small>{/if}
+        {#each section.rows as row (row.id)}
+          {@const waiting = quit === 'wait' && row.id.startsWith(QUIT)}
+          <button type="button" class="mi" class:bad={row.danger && !waiting} class:waiting aria-disabled={waiting} role="menuitem" title={row.label} onclick={() => pick(row.id)}>{@render glyph(row.icon)}<span>{waiting ? 'Kapanması bekleniyor…' : row.label}</span></button>
+        {/each}
+      {/each}
+    {/if}
   </div>
 {/if}
 
@@ -164,6 +194,53 @@
   .bad,
   .bad svg {
     color: var(--red);
+  }
+  .waiting,
+  .waiting:hover {
+    background: none;
+    color: var(--text-2);
+    cursor: default;
+  }
+  .ask {
+    padding: 2px 9px 10px;
+  }
+  .ask b {
+    display: block;
+    margin-bottom: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  .ask span {
+    color: var(--text-2);
+    line-height: 1.45;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .two.one {
+    grid-template-columns: 1fr;
+  }
+  .two button {
+    height: 36px;
+    border-radius: 11px;
+    background: var(--surface-2);
+    font-weight: 600;
+  }
+  .two button:hover {
+    background: var(--surface-3);
+  }
+  .two button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .two .force,
+  .two .force:hover {
+    background: var(--red);
+    color: var(--on-red);
   }
   .win {
     display: flex;

@@ -102,7 +102,8 @@ fn exclusive<T>(repo: &Path, work: impl FnOnce() -> Result<T, String>) -> Result
     result
 }
 
-fn view(git: &Path, repo: &Path) -> RepoView {
+/// `slug`: GitHub adresi de okunsun mu (ayrı bir git süreci).
+fn view(git: &Path, repo: &Path, slug: bool) -> RepoView {
     let name = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| repo.to_string_lossy().into_owned());
     let base = RepoView {
         path: repo.to_string_lossy().into_owned(),
@@ -124,7 +125,7 @@ fn view(git: &Path, repo: &Path) -> RepoView {
             behind: st.behind,
             files: st.files,
             more: st.more,
-            slug: exec::github_remote(git, repo),
+            slug: slug.then(|| exec::github_remote(git, repo)).flatten(),
             ..base
         },
         Err(e) => RepoView { error: Some(e), ..base },
@@ -132,22 +133,63 @@ fn view(git: &Path, repo: &Path) -> RepoView {
 }
 
 fn scan(app: &AppHandle) -> Result<Overview, String> {
+    scan_while(app, true, || true).ok_or_else(|| "Tarama yarıda kaldı.".into())
+}
+
+/// `still` yanlış dönünce sıradaki depolara bakmadan bırakır (`None`).
+fn scan_while(app: &AppHandle, slug: bool, still: impl Fn() -> bool) -> Option<Overview> {
     let folders = crate::settings::current(app).git.folders;
     let recent: Vec<PathBuf> = crate::tasks::history::recent(&crate::tasks::projects_dir(), 12).into_iter().map(|r| PathBuf::from(r.path)).collect();
     let repos = core::discover(&folders, &recent);
     *lock(&KNOWN) = repos.clone();
-    let Ok(git) = git() else { return Ok(Overview { git: false, repos: Vec::new() }) };
+    let Ok(git) = git() else { return Some(Overview { git: false, repos: Vec::new() }) };
     // Birkaç depo aynı anda (her biri ayrı `git status`).
     let mut views: Vec<RepoView> = Vec::with_capacity(repos.len());
     for chunk in repos.chunks(4) {
+        if !still() {
+            return None;
+        }
         std::thread::scope(|s| {
-            let handles: Vec<_> = chunk.iter().map(|r| s.spawn(|| view(&git, r))).collect();
+            let handles: Vec<_> = chunk.iter().map(|r| s.spawn(|| view(&git, r, slug))).collect();
             views.extend(handles.into_iter().filter_map(|h| h.join().ok()));
         });
     }
     let dirty = views.iter().filter(|v| !v.files.is_empty()).count();
     debuglog::line(format!("yerel git: {} depo, {} değişiklikli", views.len(), dirty));
-    Ok(Overview { git: true, repos: views })
+    Some(Overview { git: true, repos: views })
+}
+
+/// Başlat menüsünün "Değişiklikler" kartındaki depo: yalnız ad ve sayılar (yol, dal ve dosya adı yok).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoCount {
+    pub name: String,
+    /// Commitlenmemiş dosya.
+    pub changes: u32,
+    /// Gönderilmemiş commit.
+    pub ahead: u32,
+    pub failed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    /// `git.exe` bulundu mu.
+    pub git: bool,
+    pub repos: Vec<RepoCount>,
+}
+
+fn counts(ov: Overview) -> Counts {
+    let repos = ov.repos.into_iter().map(|v| RepoCount { changes: v.files.len() as u32 + v.more, ahead: v.ahead, failed: v.error.is_some(), name: v.name });
+    Counts { git: ov.git, repos: repos.collect() }
+}
+
+/// Kartın sayıları. Yerel Git kapalıysa ya da `still` yanlış dönüp tarama yarıda kaldıysa `None`.
+pub async fn change_counts(app: AppHandle, still: fn() -> bool) -> Result<Option<Counts>, String> {
+    if enabled(&app).is_err() {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || scan_while(&app, false, still).map(counts)).await.map_err(|e| e.to_string())
 }
 
 /// N4: bu kadar gündür kaydedilmemiş değişiklik hatırlatılır.
@@ -352,5 +394,28 @@ mod tests {
         assert_eq!(unsaved("a", 0, 4), Some(Unsaved { name: "a".into(), ahead: 0, stale_days: 4 }));
         assert_eq!(unsaved("a", 0, STALE_DAYS - 1), None, "yeni değişiklik hatırlatılmaz");
         assert_eq!(unsaved("a", 0, 0), None);
+    }
+
+    /// Başlat menüsüne yalnız ad ve sayılar gider.
+    #[test]
+    fn menu_counts_carry_no_paths_or_file_names() {
+        let file = |path: &str| FileChange { path: path.into(), kind: "modified", ..Default::default() };
+        let repo = |name: &str, files, more, error: Option<&str>| RepoView {
+            path: format!("C:\\gizli\\{name}"),
+            name: name.into(),
+            branch: Some("dal".into()),
+            upstream: None,
+            ahead: 1,
+            behind: 0,
+            files,
+            more,
+            slug: None,
+            error: error.map(Into::into),
+        };
+        let got = counts(Overview { git: true, repos: vec![repo("a", vec![file("sir.txt"), file("b.rs")], 3, None), repo("b", vec![], 0, Some("C:\\gizli okunamadı"))] });
+        assert_eq!(got.repos[0], RepoCount { name: "a".into(), changes: 5, ahead: 1, failed: false });
+        assert!(got.repos[1].failed);
+        let json = serde_json::to_string(&got).unwrap();
+        assert!(!json.contains("gizli") && !json.contains("sir") && !json.contains("dal"), "{json}");
     }
 }

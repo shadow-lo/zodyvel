@@ -13,7 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::display::Mode;
-use crate::island::{self, Shared};
+use crate::island::{self, Place, Shared};
 use crate::win::{self, Hwnd, Rect};
 
 const OPEN_TICK: Duration = Duration::from_millis(30);
@@ -86,15 +86,16 @@ impl Tracker {
             Some((at, hit)) if at <= now => {
                 s.settle = None;
                 s.hit = hit;
-                Ok(())
+                Ok(s.nudge)
             }
             Some((at, _)) => Err(at - now),
             None => Err(Duration::MAX),
         });
         match due {
-            Ok(()) => {
+            Ok(nudge) => {
                 island::apply_current_region(&self.app);
-                Duration::MAX
+                // Kart kapandı: bekleyen yer kayması hemen uygulansın.
+                if nudge { Duration::ZERO } else { Duration::MAX }
             }
             Err(wait) => wait,
         }
@@ -102,15 +103,15 @@ impl Tracker {
 
     /// Bir sonraki uyanmaya kadar beklenecek süreyi döndürür.
     fn tick(&mut self) -> Duration {
-        if self.shared.with(|s| s.relayout) {
+        if self.shared.with(|s| s.relayout || (s.nudge && s.at_rest())) {
             self.monitor = island::relayout(&self.app).or(self.monitor);
         }
         if self.last_maintenance.elapsed() >= MAINTENANCE {
             self.maintenance();
         }
-        let (level, hit, user_hidden) = self.shared.with(|s| (s.level, s.hit, s.user_hidden));
+        let (level, hit, user_hidden, summoned) = self.shared.with(|s| (s.level, s.hit, s.user_hidden, s.summoned()));
 
-        let should_show = !user_hidden && !self.fullscreen;
+        let should_show = summoned || (!user_hidden && !self.fullscreen);
         if should_show != self.visible {
             self.set_visible(should_show);
         }
@@ -130,7 +131,7 @@ impl Tracker {
                 self.was_open = true;
                 self.mouse_was_down = mouse_down;
             }
-            if mouse_down && !self.mouse_was_down && !inside {
+            if mouse_down && !self.mouse_was_down && !inside && !crate::dock::on_island_button(cx, cy) {
                 self.emit("outside");
             }
             self.mouse_was_down = mouse_down;
@@ -160,11 +161,13 @@ impl Tracker {
     fn maintenance(&mut self) {
         self.last_maintenance = Instant::now();
         // İmleç kipi: ada kapalıyken imleç başka ekrana geçtiyse ada oraya taşınır.
-        let (mode, level) = self.shared.with(|s| (s.screen, s.level));
+        let (mode, level, place) = self.shared.with(|s| (s.screen, s.level, s.place));
         if mode == Mode::Cursor
             && level == 0
             && let (Some((x, y)), Some(monitor)) = (win::cursor(), self.monitor)
             && !monitor.contains(x, y)
+            // Dock'ta duran ada yalnız Dock'u olan ekrana geçer.
+            && (place == Place::Top || crate::dock::covers_point(x, y))
         {
             self.monitor = island::relayout(&self.app).or(self.monitor);
         }

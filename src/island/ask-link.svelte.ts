@@ -9,16 +9,20 @@ import { inTauri, on } from '../lib/ipc';
 
 const NONE = Number.MAX_SAFE_INTEGER;
 
+/** Cevabın gittiği pencere: soruyu soran (çubuk ya da Başlat menüsü). */
+let asker: 'ask' | 'start' = 'ask';
+
 function send(snap: AskSnap) {
-  if (inTauri) void emitTo('ask', 'ask://reply', snap).catch(() => {});
+  if (inTauri) void emitTo(asker, 'ask://reply', snap).catch(() => {});
 }
 
 export function startAskLink(): () => void {
   // Bu açılışın ilk mesajı; NONE: çubuk kapalı, hiçbir şey yansıtılmaz.
   let since = $state(NONE);
   const stops = [
-    on<{ text: string; fresh: boolean }>('ask://say', p => {
+    on<{ text: string; fresh: boolean; to?: string }>('ask://say', p => {
       if (typeof p?.text !== 'string' || !p.text.trim()) return;
+      asker = p.to === 'start' ? 'start' : 'ask';
       if (chat.busy) {
         send({ busy: false, items: [{ id: -1, me: false, text: 'Zody şu an başka bir soruyla meşgul; birazdan tekrar dene.', tone: 'warn', more: false }] });
         return;

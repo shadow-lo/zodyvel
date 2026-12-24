@@ -1,3 +1,4 @@
+import { pixelToneById, PIXEL_TONES, toneVars, type PixelTone } from './pixel';
 import type { Layout } from './types';
 
 // Tema (K1, Z1): Zody, Saat, Kokpit (appearance.layout; kayıt aşağıda THEME_DEFS). Renk tonu temanın altında
@@ -80,6 +81,9 @@ export interface ThemeDef {
   dots?: DotsSlot | null;
   /** Açık panel buzlu cam olabilir (ada camı, Görünüm › Ada zemini). Yalnız bu temalarda seçenek görünür. */
   glass?: boolean;
+  /** Temanın kendi renkleri (Piksel): kullanıcının vurgu ve ada rengi yerine bunlar yazılır, seçimi silinmez. Dolu
+   *  olması temanın kare çizimle (zemin, simge, Zody, rakam) gösterildiğini de söyler. */
+  tone?: readonly PixelTone[] | null;
   /** Zody'ye göre farklı token'lar (base.css `:root` değerlerinin üstüne yazılır). */
   tokens?: Readonly<Record<TokenName, string>>;
 }
@@ -121,6 +125,17 @@ export const THEME_DEFS: readonly ThemeDef[] = [
     groups: 'flat',
     glass: true,
   },
+  // Piksel (design/piksel/piksel-tema.html, 24.12.2026): Sekmeler'in yerleşimi ve davranışı aynen; koyu kareli
+  // zemin, küçük karelerden simge, Zody ve rakamlar. Rengi kendinden (lib/pixel.ts), stilleri styles/pixel.css.
+  {
+    id: 'pixel',
+    name: 'Piksel',
+    note: 'Sekmeler düzeni, küçük karelerden simgeler ve Zody. Rengi kendinden: Gümüş ya da Şeker.',
+    fresh: true,
+    extends: 'tabs',
+    glass: false,
+    tone: PIXEL_TONES,
+  },
 ];
 
 /** Eski ad (Görünüm, kurulum listesi, arama dizini). */
@@ -147,6 +162,7 @@ export function resolveTheme(id: string): ResolvedTheme {
     tour: pick('tour') ?? 'classic',
     dots: pick('dots') ?? null,
     glass: pick('glass') ?? false,
+    tone: pick('tone') ?? null,
     tokens,
   };
 }
@@ -159,12 +175,15 @@ export const themeById = (id: string): Theme => THEMES.find(t => t.id === id) ??
 export const surfaceById = (id: string): Surface => SURFACES.find(s => s.id === id) ?? SURFACES[0]!;
 
 /** CSS değişkenleri; ada ve ayarlar penceresi `applyTheme` ile kullanır (saf, testli). Önce temanın token
- *  farkları, sonra kullanıcının seçtiği vurgu ve ada rengi (seçim her temada geçerli). */
-export function themeVars(theme: string, surface: string, layout = 'zody'): Record<string, string> {
+ *  farkları, sonra kullanıcının seçtiği vurgu ve ada rengi (seçim her temada geçerli); rengi kendinden olan temada
+ *  (Piksel) onların yerine `tone`. */
+export function themeVars(theme: string, surface: string, layout = 'zody', tone?: string): Record<string, string> {
+  const own = themeOf(layout);
+  if (own.tone) return { ...own.tokens, ...toneVars(pixelToneById(tone)) };
   const t = themeById(theme);
   const s = surfaceById(surface);
   return {
-    ...themeOf(layout).tokens,
+    ...own.tokens,
     '--accent': t.accent,
     '--accent-soft': t.accentSoft,
     '--accent-2': t.accent2,
@@ -177,13 +196,14 @@ export function themeVars(theme: string, surface: string, layout = 'zody'): Reco
 /** Son uygulamada köke yazılan adlar: tema değişince eski temanın farkları silinir, base.css'e dönülür. */
 let written = new Set<string>();
 
-export function applyTheme(theme: string, surface: string, layout = 'zody'): void {
+export function applyTheme(theme: string, surface: string, layout = 'zody', tone?: string): void {
   const root = document.documentElement;
-  const vars = themeVars(theme, surface, layout);
+  const vars = themeVars(theme, surface, layout, tone);
   for (const name of written) if (!(name in vars)) root.style.removeProperty(name);
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
   written = new Set(Object.keys(vars));
-  root.dataset.theme = themeOf(layout).id;
+  const own = themeOf(layout);
+  root.dataset.theme = own.id;
   // Zemini açık ya da koyu olan yüzeylerin tonu ada rengine göre ayarlanır (base.css --wl).
-  root.dataset.surface = surfaceById(surface).id;
+  root.dataset.surface = own.tone ? SURFACES[0]!.id : surfaceById(surface).id;
 }

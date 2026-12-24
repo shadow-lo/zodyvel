@@ -12,7 +12,7 @@ export default defineConfig({
     cssCodeSplit: true,
     modulePreload: { polyfill: false },
     rollupOptions: {
-      input: { island: 'index.html', settings: 'settings.html', update: 'update.html', frame: 'frame.html', ask: 'ask.html', widgets: 'widgets.html', 'widgets-drawer': 'widgets-drawer.html', dock: 'dock.html', flyout: 'flyout.html', preview: 'preview.html' },
+      input: { island: 'index.html', settings: 'settings.html', update: 'update.html', frame: 'frame.html', ask: 'ask.html', start: 'start.html', widgets: 'widgets.html', 'widgets-drawer': 'widgets-drawer.html', dock: 'dock.html', flyout: 'flyout.html', preview: 'preview.html' },
     },
   },
   test: {

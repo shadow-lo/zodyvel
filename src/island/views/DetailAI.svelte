@@ -38,6 +38,7 @@
   import UsagePanel from '../parts/UsagePanel.svelte';
   import ToolZody from '../parts/ToolZody.svelte';
   import { writeMode } from '../../lib/write';
+  import Px from '../parts/Px.svelte';
 
   interface Props {
     ctx: IslandContext;
@@ -272,7 +273,7 @@
       {#if limitOn}<LimitCards slim={flat} />{/if}
       {#if usageOn}
         <button class="foot icon" class:on={showUsage} onclick={() => (data.usageOpen = !data.usageOpen)}
-          ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>Kullanım</button
+          ><Px name="bars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg></Px>Kullanım</button
         >
       {/if}
     </aside>
@@ -307,14 +308,14 @@
             <span class="icons">
               {#if lead.folder}
                 <button onclick={() => open('folder')} title="Klasörü aç · {lead.folder}" aria-label="Klasörü aç"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg></button
+                  ><Px name="dir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg></Px></button
                 >
                 {#if editor && !/^code/i.test(lead.app ?? '')}<button onclick={() => open('code')} title="Klasörü VS Code'da aç" aria-label="VS Code'da aç"
-                    ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg></button
+                    ><Px name="code"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg></Px></button
                   >{/if}
               {/if}
               {#if lead.app}<button onclick={focus} title="{windowLabel(lead.app)} · {lead.app} penceresini öne getir" aria-label={windowLabel(lead.app)}
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg></button
+                  ><Px name="term"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg></Px></button
                 >{/if}
             </span>
           </span>

@@ -37,7 +37,7 @@
   const theme = (s: Settings | undefined) => {
     settings = s;
     if (!s) return;
-    applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout);
+    applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
     motion = motionLevel(s.island, osReducedMotion());
   };
 
@@ -83,7 +83,7 @@
     if (import.meta.env.DEV && !inTauri) {
       const q = new URLSearchParams(location.search);
       void import('../demo').then(m => {
-        demo = m.demoMenu;
+        demo = q.has('tepsi') ? m.demoTrayMenu : m.demoMenu;
         applyTheme(q.get('tema') ?? 'gece', q.get('zemin') ?? 'siyah');
         document.documentElement.style.setProperty('background', q.has('acik') ? '#eef0f4' : '#1d2030', 'important');
         void open({ kind: q.get('panel') ?? 'menu', origin: 140 });

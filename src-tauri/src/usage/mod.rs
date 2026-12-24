@@ -7,7 +7,8 @@ pub mod core;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use tauri::{AppHandle, State};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
 
 use self::core::{Ledger, Span, Summary};
 
@@ -50,6 +51,40 @@ pub async fn usage_summary(
     .map_err(|e| e.to_string())?
 }
 
+/// Başlat menüsünün "Bugünkü iş" kartı: yalnız sayılar (proje, model, ücret ve metin yok).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Work {
+    pub active_ms: u64,
+    pub files: u32,
+    pub added: u32,
+    pub removed: u32,
+    /// Son yedi günün aktif süresi, eskiden bugüne.
+    pub days: Vec<u64>,
+}
+
+fn work(ledger: &Ledger, today: Span, days: &[Span]) -> Work {
+    let s = ledger.summary(today, today, today, &days[days.len().saturating_sub(7)..]);
+    Work { active_ms: s.today.active_ms, files: s.today.files, added: s.today.added, removed: s.today.removed, days: s.days.iter().map(|d| d.active_ms).collect() }
+}
+
+/// Kartın özeti; özellik kapalıysa ya da `still` yanlış dönüp okuma yarıda kaldıysa `None`. `days` AI panelinin verdiği
+/// aralıkların aynısı olmalı: daha kısa aralık, panelin okunmuş eski satırlarını attırırdı.
+pub async fn work_today(app: &AppHandle, today: Span, days: Vec<Span>, still: fn() -> bool) -> Result<Option<Work>, String> {
+    let settings = crate::settings::current(app);
+    if !settings.features.usage || !settings.modules.agents || settings.modules.no_ai {
+        return Ok(None);
+    }
+    let since = days.iter().chain([&today]).map(|s| s.from).min().unwrap_or(today.from);
+    let ledger = app.state::<UsageHub>().ledger.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut ledger = ledger.lock().map_err(|_| "Kullanım kayıtları okunamadı.".to_owned())?;
+        Ok(ledger.refresh_while(&projects_dir(), since, &still).map(|_| work(&ledger, today, &days)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Kaydın sonundan okunan en çok bayt: son yanıt neredeyse her zaman buradadır.
 const TAIL: u64 = 512 * 1024;
 
@@ -82,10 +117,25 @@ pub async fn usage_session(app: AppHandle, session: String) -> Result<Option<sel
 
 /// Özellik kapanınca okunmuş kayıtlar bellekten atılır (okuma sürüyorsa beklemeden geçer).
 pub fn forget(app: &AppHandle) {
-    use tauri::Manager;
     if let Some(hub) = app.try_state::<UsageHub>()
         && let Ok(mut ledger) = hub.ledger.try_lock()
     {
         *ledger = Ledger::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_has_only_the_last_seven_days() {
+        let day = |i: u64| Span { from: i * 86_400_000, to: (i + 1) * 86_400_000 };
+        let days: Vec<Span> = (0..14).map(day).collect();
+        let w = work(&Ledger::default(), day(13), &days);
+        assert_eq!((w.active_ms, w.days.len()), (0, 7));
+        assert_eq!(work(&Ledger::default(), day(1), &days[..2]).days.len(), 2);
+        let json = serde_json::to_value(&w).unwrap();
+        assert_eq!(json.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(), ["activeMs", "files", "added", "removed", "days"]);
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "zodyvel",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "type": "module",
   "description": "Zodyvel: Windows ekranının üst ortasında yaşayan, AI ajanlarını, müziği ve sistem yükünü gösteren hafif ada",

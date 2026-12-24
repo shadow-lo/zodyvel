@@ -42,14 +42,15 @@ export class NotchState {
   viewPrefs = $derived(this.minimal ? minimalPrefs(this.prefs) : this.prefs);
   timerTicks = $derived.by(() =>
     !this.minimal &&
+      !this.#s.dock &&
       this.prefs.live &&
       ((this.prefs.timer && this.#s.ctx.meters.some(m => m.endsAt !== null)) || (this.prefs.mode && this.#s.ctx.modeRun?.endsAt != null)),
   );
   liveNow = $derived(seconds.now);
   // Ara boy ya da mini pencerede açık hapın anahtarı (Cursor.notchHover).
   peekKey = $state<string | null>(null);
-  view = $derived.by(() =>
-    notchView({
+  view = $derived.by(() => {
+    const view = notchView({
       notice: this.#s.notices.notchNotice,
       prefs: this.viewPrefs,
       agents: this.#s.ctx.agents,
@@ -61,8 +62,10 @@ export class NotchState {
       pausedMeters: data.pausedMeters,
       pausedAt: data.musicPausedAt,
       aiFirst: this.#s.flat && !this.minimal,
-    }),
-  );
+    });
+    // Ada Dock'ta: süren etkinlik ve boştaki Zody çizilmez (Dock'taki Zody gösterir); bekleyen olay ve "n sırada" kalır.
+    return this.#s.dock ? { ...view, lead: null, bubbles: [], idle: view.idle && this.#s.notices.parked > 0 } : view;
+  });
   // Ses göstergesi (Faz 10): ses tuşuna basılınca çentik kapsülü 1,5 sn ses çubuğuna döner; yalnız ada kapalıyken.
   osd = $state<VolumeOsd | null>(null);
   #osdTimer: ReturnType<typeof setTimeout> | undefined;

@@ -15,7 +15,7 @@
 
 pub mod keys;
 pub mod limits;
-mod os;
+pub(crate) mod os;
 pub mod ui;
 mod uia;
 

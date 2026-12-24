@@ -7,6 +7,9 @@
   import { untrack } from 'svelte';
   import { waterFill } from '../lib/home';
   import { waterPace } from '../lib/water';
+  import Px from '../island/parts/Px.svelte';
+  import { led } from '../lib/pixel';
+  import { usePixel } from '../lib/pixel-look';
   import Zody from '../mascot/Zody.svelte';
   import type { ZodyMood } from '../lib/types';
   import Glyph, { type GlyphName } from '../widgets/Glyph.svelte';
@@ -21,6 +24,8 @@
   type Props = { id: TileId; form: string; small?: boolean; data: TileData; act?: boolean; onact?: (what: TileAct) => void; onart?: () => void };
   let { id, form, small = false, data, act = false, onact, onart }: Props = $props();
 
+  // Dock'un Piksel görünümü (pixel-dock.css); ayar panelindeki önizlemede bağlam yok, çizim bugünkü gibi.
+  const px = usePixel();
   const mini = $derived(form === 'mini');
   const MOOD: Record<TileData['zody']['state'], ZodyMood> = { idle: 'idle', working: 'working', approval: 'attention', done: 'done', error: 'error' };
   const ai = $derived(id === 'ai' ? aiLines(data.zody) : null);
@@ -76,9 +81,9 @@
 
 {#snippet go(label: string, run: () => void, glyph: GlyphName | 'plus' | 'undo', quiet = false, off = false)}
   <svelte:element this={onact ? 'button' : 'span'} role={onact ? undefined : 'presentation'} class="go" class:quiet class:off type={onact ? 'button' : undefined} aria-label={onact ? label : undefined} title={onact ? label : undefined} disabled={onact ? off : undefined} onclick={onact ? run : undefined}>
-    {#if glyph === 'plus' || glyph === 'undo'}
+    <Px name={glyph === 'undo' || glyph === 'reset' ? 'loop' : glyph} size={small ? 11 : 14}>{#if glyph === 'plus' || glyph === 'undo'}
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={glyph === 'plus' ? 'M12 5v14M5 12h14' : 'M9 5L4 10l5 5M4.5 10H14a5.5 5.500 0 0 1 0 11h-3'} /></svg>
-    {:else}<Glyph name={glyph} size={small ? 11 : 13} />{/if}
+    {:else}<Glyph name={glyph} size={small ? 11 : 13} />{/if}</Px>
   </svelte:element>
 {/snippet}
 {#snippet bar(label: string, pct: number, hot: string | null)}
@@ -90,7 +95,7 @@
   {#if share > 0}<circle cx="22" cy="22" {r} style:stroke={color} stroke-linecap="round" stroke-dasharray="{len * Math.min(1, Math.max(share, 0.01))} {len}" transform="rotate(-90 22 22)" />{/if}
 {/snippet}
 {#snippet two(a: string, b: string, big = false)}
-  <span class="tx"><b class:n={big}>{a}</b>{#if !small}<small>{b}</small>{/if}</span>
+  <span class="tx"><b class:n={big} {...led(big && !!px?.on, a)}>{a}</b>{#if !small}<small>{b}</small>{/if}</span>
 {/snippet}
 {#snippet dial()}
   <svg class="rings thin" viewBox="0 0 44 44" aria-hidden="true">
@@ -131,7 +136,7 @@
     {/if}
   {:else if id === 'music'}
     <svelte:element this={onart ? 'button' : 'span'} class="art" class:bare={!data.artUrl} role={onart ? undefined : 'presentation'} type={onart ? 'button' : undefined} onclick={onart} aria-label={onart ? 'Çalan uygulamaya geç' : undefined}>
-      {#if data.artUrl}<img src={data.artUrl} alt="" draggable="false" />{:else}<Glyph name="note" size={small ? 15 : 21} />{/if}
+      {#if data.artUrl}<img src={data.artUrl} alt="" draggable="false" />{:else}<Px name="note" size={small ? 14 : 21}><Glyph name="note" size={small ? 15 : 21} /></Px>{/if}
     </svelte:element>
     {#if form === 'ad'}
       {@render two(music?.title ?? 'Müzik', music ? music.artist || music.app || 'Çalıyor' : 'Çalan yok')}
@@ -180,7 +185,7 @@
         {@render two(nextTodo.text, (todos?.open ?? 0) > 1 ? `${(todos?.open ?? 1) - 1} iş daha` : 'Son iş')}
       {:else}{@render two(todos?.done ? 'Hepsi bitti' : 'İş yok', 'Yeni iş ekle')}{/if}
     {:else}
-      <span class="ic"><TileIcon id="todos" size={small ? 17 : 24} /></span>
+      <span class="ic"><Px name="todo" size={small ? 17 : 24}><TileIcon id="todos" size={small ? 17 : 24} /></Px></span>
       {@render two(String(todos?.open ?? 0), todos?.open ? 'iş kaldı' : todos?.done ? 'hepsi bitti' : 'iş yok', true)}
     {/if}
   {:else if id === 'timer'}
@@ -196,7 +201,7 @@
     {#if form === 'sayi' && git.counts.length}
       <span class="counts">{#each git.counts as c (c.tone)}<span class:none={!c.n}><i style:background={TONES[c.tone]}></i><b>{c.n}</b></span>{/each}</span>
     {:else}
-      <span class="ic"><TileIcon id="github" size={small ? 18 : 26} /></span>
+      <span class="ic"><Px name="branch" size={small ? 18 : 26}><TileIcon id="github" size={small ? 18 : 26} /></Px></span>
       {#if mini}{#if git.bars.length}<i class="dot" style:background={TONES[git.tone]}></i>{/if}{:else}{@render two(git.a, git.b)}{/if}
     {/if}
   {:else if plan}

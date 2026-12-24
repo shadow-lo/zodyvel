@@ -69,6 +69,21 @@ pub fn placement(monitor: &Monitor, logical_w: f64, logical_h: f64, size: f64) -
     Rect { left, top, right: left + w, bottom: top + h }
 }
 
+/// Ada kartı ile Dock (ya da ekran kenarı) arasındaki boşluk (mantıksal piksel).
+pub const DOCK_CARD_GAP: f64 = 12.0;
+
+/// Ada Dock'tan açılırken pencerenin fiziksel dikdörtgeni ("Zody'yi Dock'ta aç"): sol kenar `left`'e, alt kenar
+/// `floor`'un (Dock'un üstü ya da ekranın altı) 12 px üstüne gelir. Ekrana sığmazsa içeri kaydırılır.
+pub fn placement_dock(monitor: &Monitor, left: i32, floor: i32, logical_w: f64, logical_h: f64, size: f64) -> Rect {
+    let w = (logical_w * monitor.scale * size).round() as i32;
+    let h = (logical_h * monitor.scale * size).round() as i32;
+    let gap = (DOCK_CARD_GAP * monitor.scale).round() as i32;
+    let min_left = monitor.rect.left + gap;
+    let left = left.clamp(min_left, (monitor.rect.right - w - gap).max(min_left));
+    let top = (floor - gap - h).max(monitor.rect.top);
+    Rect { left, top, right: left + w, bottom: top + h }
+}
+
 /// Öndeki pencere adanın ekranını tamamen kaplıyor mu (oyun, video, sunum, F11). Kenarlıklı ve
 /// büyütülmüş pencere sayılmaz: görev çubuğu olmayan ikinci ekranda büyütülen pencere de ekranı
 /// (birkaç piksel taşarak) kaplar ama tam ekran değildir.
@@ -136,6 +151,28 @@ mod tests {
         assert_eq!(r.left, -2560 + (2560 - 1443) / 2);
         let small = placement(&m[0], 740.0, 460.0, 0.85);
         assert_eq!((small.right - small.left, small.bottom - small.top), (629, 391));
+    }
+
+    #[test]
+    fn dock_card_sits_above_the_dock_on_its_left() {
+        let m = setup();
+        // Kapsül: sol kenar kapsülün solu, alt kenar Dock'un 12 px üstü (1080 - 88 - 12).
+        assert_eq!(placement_dock(&m[0], 440, 992, 740.0, 460.0, 1.0), Rect { left: 440, top: 520, right: 1180, bottom: 980 });
+        // Çubuk ekranın kenarından başlar: kart 12 px içeride.
+        assert_eq!(placement_dock(&m[0], 0, 1004, 740.0, 460.0, 1.0).left, 12);
+        // Dock saklı: ekranın sol altı.
+        let hidden = placement_dock(&m[0], 0, 1080, 740.0, 460.0, 0.85);
+        assert_eq!((hidden.left, hidden.bottom, hidden.bottom - hidden.top), (12, 1068, 391));
+        // Eksi koordinatlı, %150 ekran, %130 ada: boşluk ekran ölçeğiyle 18 px.
+        let r = placement_dock(&m[1], -2560, 1108, 740.0, 460.0, 1.3);
+        assert_eq!((r.left, r.bottom, r.right - r.left, r.bottom - r.top), (-2542, 1090, 1443, 897));
+        // Sağa dayanan Dock: kart ekranda kalır.
+        assert_eq!(placement_dock(&m[0], 1800, 992, 740.0, 460.0, 1.0).right, 1908);
+        // Dar ve alçak ekran: sol pay ve üst kenar korunur.
+        let tiny = monitor("t", 0, 0, 800, 480, 1.0, true);
+        let r = placement_dock(&tiny, 300, 392, 740.0, 460.0, 1.0);
+        assert_eq!((r.left, r.top), (48, 0));
+        assert_eq!(placement_dock(&monitor("n", 0, 0, 600, 900, 1.0, true), 300, 800, 740.0, 460.0, 1.0).left, 12);
     }
 
     #[test]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-files"
+description = "Enables the start_files command without any pre-configured scope."
+commands.allow = ["start_files"]
+
+[[permission]]
+identifier = "deny-start-files"
+description = "Denies the start_files command without any pre-configured scope."
+commands.deny = ["start_files"]

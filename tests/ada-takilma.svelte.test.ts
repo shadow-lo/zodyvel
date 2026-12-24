@@ -63,7 +63,7 @@ const pause = (left = 59_000, id = 1) => emit('today://changed', today([meter({ 
 beforeEach(async () => {
   vi.useFakeTimers({ now: (day += 24 * 60 * MIN) });
   bus.on.clear();
-  bus.replies = { get_settings: () => structuredClone({ ...defaultSettings, island: { ...defaultSettings.island, welcomed: true, greet: false } }), island_pointer_inside: () => false };
+  bus.replies = { get_settings: () => structuredClone({ ...defaultSettings, island: { ...defaultSettings.island, welcomed: true, greet: false, tree: false } }), island_pointer_inside: () => false };
   localStorage.clear();
   Object.assign(data, { today: null, pausedMeters: [], agents: [], approvals: [], held: [], music: null, timerDone: null, eventDue: null, modeDone: null, minute: Date.now() });
   let mounted = () => {};

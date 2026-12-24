@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import '../styles/base.css';
+import '../styles/pixel.css';
 import Island from './Island.svelte';
 import { call, on } from '../lib/ipc';
 
@@ -22,5 +23,8 @@ function gate(wanted: boolean) {
     stop = null;
   }
 }
-void call<{ features: { askBar?: boolean } }>('get_settings').then(s => gate(!!s?.features.askBar));
-on<{ features: { askBar?: boolean } }>('settings://changed', s => gate(!!s.features.askBar));
+// Köprüyü Başlat menüsündeki "Zody'ye sor" da kullanır.
+type Wants = { features: { askBar?: boolean }; start?: { enabled: boolean }; modules?: { noAi?: boolean } };
+const wants = (s: Wants | undefined) => !!s && (!!s.features.askBar || (!!s.start?.enabled && !s.modules?.noAi));
+void call<Wants>('get_settings').then(s => gate(wants(s)));
+on<Wants>('settings://changed', s => gate(wants(s)));

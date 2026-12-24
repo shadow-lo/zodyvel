@@ -3,6 +3,7 @@
 
 import { buildIndex, fold, type Entry } from '../lib/search';
 import { MODULE_GROUPS, MODULES } from '../lib/modules';
+import { PIXEL_TONES } from '../lib/pixel';
 import { LAYOUTS, THEMES } from '../lib/theme';
 import { FEATURE_GROUP_PAGE, GROUPS, PAGES, SOURCES, topOf } from './pages';
 import type { Page } from './state.svelte';
@@ -20,6 +21,7 @@ export function index(): Entry[] {
     const themes = [
       ...LAYOUTS.map(l => ({ page: 'gorunum', group: 'Tema', title: l.name, hint: l.note })),
       ...THEMES.map(t => ({ page: 'gorunum', group: 'Renk tonu', title: t.name, hint: t.note })),
+      ...PIXEL_TONES.map(t => ({ page: 'gorunum', group: 'Piksel rengi', title: t.name, hint: t.note })),
       // T1: Modüller sayfasının satırları da listeden çizilir.
       ...MODULES.map(m => ({ page: 'moduller', group: MODULE_GROUPS.find(g => g.id === m.group)!.title, title: m.title, hint: m.text })),
     ];

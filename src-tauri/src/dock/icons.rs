@@ -45,19 +45,23 @@ impl Drop for Com {
 /// Kabuk öğesinin (`shell:AppsFolder\<AUMID>`, .lnk ya da dosya yolu) simgesi, data:image/png. Kabuğun görüntü
 /// fabrikası kısayol okunu eklemez (ok, Gezgin'in görünümünde ayrıca çizilir). Bulunamazsa None.
 pub fn item_icon_url(parsing_name: &str) -> Option<String> {
-    use base64::Engine;
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let key = parsing_name.to_lowercase();
     let cache = CACHE.get_or_init(Default::default);
     if let Some(hit) = cache.lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
         return hit.clone();
     }
-    let url = item_rgba(parsing_name).map(|(w, h, rgba)| {
-        let png = crate::apps::png_rgba(w, h, &rgba);
-        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
-    });
+    let url = item_icon_fresh(parsing_name);
     cache.lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
     url
+}
+
+/// `item_icon_url`, ama saklamadan: uzun listelerin simgeleri burada birikmesin (Başlat menüsü).
+pub fn item_icon_fresh(parsing_name: &str) -> Option<String> {
+    use base64::Engine;
+    let (w, h, rgba) = item_rgba(parsing_name)?;
+    let png = crate::apps::png_rgba(w, h, &rgba);
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
 fn item_rgba(parsing_name: &str) -> Option<(u32, u32, Vec<u8>)> {
@@ -123,6 +127,20 @@ pub fn link_info(path: &str) -> LinkInfo {
 /// .lnk kısayolunun hedef yolu (ör. `C:\...\Code.exe`). Mağaza kısayolu ya da çözülemeyen kısayol için None.
 pub fn lnk_target(path: &str) -> Option<String> {
     link_info(path).target
+}
+
+/// `lnk_target`, ama saklamadan: son açılan dosyaların yolları burada birikmesin (Başlat menüsü).
+pub fn lnk_target_fresh(path: &std::path::Path) -> Option<String> {
+    resolve(&path.to_string_lossy()).target
+}
+
+/// Kabuk öğesinin Windows'taki görünen adı ("İndirilenler", "Yerel Disk (C:)").
+pub fn display_name(path: &str) -> Option<String> {
+    let _com = Com::init();
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+        display(&item, SIGDN_NORMALDISPLAY)
+    }
 }
 
 fn resolve(path: &str) -> LinkInfo {

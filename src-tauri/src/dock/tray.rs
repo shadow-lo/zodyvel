@@ -65,6 +65,9 @@ const ZAMAN_ASIMI: Duration = Duration::from_secs(4);
 /// Taşma düğmesine basıldıktan sonra öğelerin ağaca gelmesi için en çok bekleme.
 const TASMA_BEKLE: Duration = Duration::from_millis(2000);
 
+/// Sol tıktan sonra uygulamanın penceresi için en çok bekleme.
+const PENCERE_BEKLE: Duration = Duration::from_secs(3);
+
 /// Kayıttaki bir tepsi simgesi (yalnız çalışan uygulamalarınki döner).
 #[derive(Clone, Debug)]
 pub struct TrayIcon {
@@ -185,8 +188,8 @@ pub async fn dock_tray_list(app: AppHandle, since: Option<u64>) -> Result<TrayLi
     .map_err(|e| e.to_string())
 }
 
-/// Dock'taki tepsi simgesine sol/sağ tık. Görünür simgede Gezgin'in aynı düğmesine iletilir (UIA). Taşmadaki simgenin
-/// sol tıkında Windows'un taşma penceresi kısa süre görünür; sağ tıkında kendi kısa menümüz açılır.
+/// Dock'taki tepsi simgesine sol/sağ tık. Sol tık: `open_app`. Sağ tık: görünür simgede Gezgin'in aynı düğmesine
+/// iletilir (UIA), taşmadakinde kendi kısa menümüz açılır.
 #[tauri::command]
 pub async fn dock_tray_click(
     app: AppHandle,
@@ -205,7 +208,9 @@ pub async fn dock_tray_click(
         }
         let icon = all_registered().into_iter().find(|i| i.id == id).ok_or("Simge bulunamadı.")?;
         if !right {
-            return click_icon(&icon, Click::Left, true).map(|_| ());
+            return open_app(&app, &icon).or_else(|_| {
+                failed(&app, &icon, "Açılamadı, yeniden dene", left.zip(width).map(|(left, width)| (window, left, width)))
+            });
         }
         if icon.promoted && click_icon(&icon, Click::Right, false).is_ok() {
             return Ok(());
@@ -215,6 +220,53 @@ pub async fn dock_tray_click(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Simgenin uygulamasını açar. Açık penceresi varsa doğrudan öne gelir: simgeye basmak yetmiyordu, Windows arkadaki
+/// uygulamanın kendini öne almasını engelliyor ve yalnız taşma penceresi görünüp kayboluyordu. Penceresi yoksa simgenin
+/// sol tıkı iletilir ve gelen pencere öne alınır. Panel en son kapanır (ön plan hakkı onun odağından gelir).
+fn open_app(app: &AppHandle, icon: &TrayIcon) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+    let raise = || super::winwatch::windows_of(&icon.path).first().is_some_and(|&hwnd| crate::win::raise(hwnd));
+    if raise() {
+        super::dock_flyout_hide(app.clone());
+        return Ok(());
+    }
+    if let Some(pid) = super::winwatch::owner_of(&icon.path) {
+        let _ = unsafe { AllowSetForegroundWindow(pid) };
+    }
+    super::dock_flyout_hide(app.clone());
+    click_icon(icon, Click::Left, true)?;
+    // Penceresi hiç gelmeyen uygulama olabilir (sol tıkta kendi küçük panelini açan): hata sayılmaz.
+    let start = Instant::now();
+    while start.elapsed() < PENCERE_BEKLE {
+        std::thread::sleep(Duration::from_millis(100));
+        if raise() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Tık iletilemedi: sessiz kalmasın, kısa menü nedeniyle birlikte (yeniden) açılır.
+fn failed(app: &AppHandle, icon: &TrayIcon, note: &str, at: Option<(WebviewWindow, f64, f64)>) -> Result<(), String> {
+    super::menu::open(app, super::menu::View { note: note.into(), ..own_menu(icon) }, at)
+}
+
+/// Simgenin uygulama yolu.
+pub fn path_of(id: &str) -> Option<String> {
+    all_registered().into_iter().find(|i| i.id == id).map(|i| i.path)
+}
+
+/// Yolu `path` olan çalışan süreçler.
+pub fn pids_of(path: &str) -> Vec<u32> {
+    let mut out = Vec::new();
+    each_running(&HashSet::from([file_name(path)]), |pid, exe| {
+        if exe == path.to_lowercase() {
+            out.push(pid);
+        }
+    });
+    out
 }
 
 /// Mağaza uygulamasının klasörü açılamaz; diğerlerinde "Dosya konumunu aç" gösterilir (saf, testli).
@@ -230,38 +282,37 @@ fn own_menu(icon: &TrayIcon) -> super::menu::View {
     if has_folder(&icon.path) {
         rows.push(Row::new("tray-reveal", id, "folder", "Dosya konumunu aç"));
     }
-    let own = Row::new("tray-own", id, "list", "Uygulamanın kendi menüsü");
+    let mut own = vec![Row::new("tray-own", id, "list", "Uygulamanın kendi menüsü")];
+    if super::quit::can_quit(&icon.path) {
+        // Arayüz bu satırda menüyü kapatmaz, `dock_tray_quit` çağırır (quit.rs).
+        own.push(Row::new("tray-quit", id, "close", "Uygulamayı kapat").danger());
+    }
     View {
         key: format!("tray:{id}"),
         name: icon.label().chars().take(48).collect(),
         note: "Bildirim alanı".into(),
         icon: icon.icon_url(),
         windows: Vec::new(),
-        sections: vec![Section { title: None, rows }, Section { title: None, rows: vec![own] }],
+        sections: vec![Section { title: None, rows }, Section { title: None, rows: own }],
     }
 }
 
 /// Kısa menüden seçim. "Aç": açık penceresi varsa öne gelir, yoksa simgenin sol tıkı iletilir.
 pub fn menu_pick(app: &AppHandle, action: &str, id: &str) -> Result<(), String> {
-    super::dock_flyout_hide(app.clone());
-    let icon = all_registered().into_iter().find(|i| i.id == id).ok_or("Simge bulunamadı.")?;
+    let icon = all_registered().into_iter().find(|i| i.id == id);
+    if action != "tray-open" || icon.is_none() {
+        super::dock_flyout_hide(app.clone());
+    }
+    let icon = icon.ok_or("Simge bulunamadı.")?;
     match action {
-        "tray-open" => {
-            let path = icon.path.to_lowercase();
-            let open = super::winwatch::items()
-                .into_iter()
-                .filter(|i| super::winwatch::source(&i.key).is_some_and(|(exe, _)| exe.to_lowercase() == path))
-                .find_map(|i| i.windows.first().copied());
-            match open {
-                Some(hwnd) if crate::win::bring_to_front(hwnd) => Ok(()),
-                _ => click_icon(&icon, Click::Left, true).map(|_| ()),
-            }
-        }
+        "tray-open" => open_app(app, &icon).or_else(|_| failed(app, &icon, "Açılamadı, yeniden dene", None)),
         "tray-reveal" => {
             super::icons::reveal(&icon.path);
             Ok(())
         }
-        "tray-own" => click_icon(&icon, Click::Right, true).map(|_| ()),
+        "tray-own" => click_icon(&icon, Click::Right, true)
+            .map(|_| ())
+            .or_else(|_| failed(app, &icon, "Kendi menüsü açılamadı, yeniden dene", None)),
         _ => Ok(()),
     }
 }
@@ -434,8 +485,16 @@ fn exe_stem(path: &str) -> String {
 /// Adı `names` içinde olan çalışan süreçlerin tam yolları (hepsi küçük harf). Yükseltilmiş süreçlerin yolu da sınırlı sorgu hakkıyla okunur.
 fn running_paths(names: &HashSet<String>) -> HashSet<String> {
     let mut out = HashSet::new();
+    each_running(names, |_, path| {
+        out.insert(path);
+    });
+    out
+}
+
+/// Adı `names` içinde olan her çalışan süreç için kimliği ve tam yolu (küçük harf).
+fn each_running(names: &HashSet<String>, mut found: impl FnMut(u32, String)) {
     let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-        return out;
+        return;
     };
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
@@ -447,14 +506,13 @@ fn running_paths(names: &HashSet<String>) -> HashSet<String> {
         if names.contains(&String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase())
             && let Some(p) = process_path(entry.th32ProcessID)
         {
-            out.insert(p.to_lowercase());
+            found(entry.th32ProcessID, p.to_lowercase());
         }
         ok = unsafe { Process32NextW(snap, &mut entry) }.is_ok();
     }
     unsafe {
         let _ = CloseHandle(snap);
     }
-    out
 }
 
 fn process_path(pid: u32) -> Option<String> {
@@ -557,6 +615,12 @@ fn taskbar_bridge() -> Option<HWND> {
 fn taskbar_in_front() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.is_ok_and(|tray| unsafe { GetForegroundWindow() } == tray)
+}
+
+/// Klavye odağı taşma penceresinde mi.
+fn overflow_in_front() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    overflow_window().is_some_and(|h| unsafe { GetForegroundWindow() } == h)
 }
 
 /// Taşma penceresi (ilk açılışta yaratılır, sonra gizlenip durur).
@@ -748,8 +812,15 @@ unsafe fn do_click(uia: &IUIAutomation, wanted: &dyn Fn(&str) -> bool, how: Clic
             // taşma arkada kapanır.
             Click::Right => {
                 std::thread::sleep(Duration::from_millis(150));
-                e.SetFocus().map_err(|x| format!("odak: {x}"))?;
+                let focused = e.SetFocus().is_ok();
                 std::thread::sleep(Duration::from_millis(120));
+                // Taşma odağı almadıysa Shift+F10 öndeki uygulamaya giderdi: gönderilmez.
+                if !focused || !overflow_in_front() {
+                    if opened {
+                        close_overflow(uia);
+                    }
+                    return Err("taşma odak almadı".into());
+                }
                 send_shift_f10();
                 // Menü kapanınca taşma açık kalmasın (biz açtıysak).
                 if opened {
@@ -765,7 +836,7 @@ unsafe fn do_click(uia: &IUIAutomation, wanted: &dyn Fn(&str) -> bool, how: Clic
 /// menüsüyse (`#32768`) görünüp kaybolması beklenir; hiç görünmediyse (kendi menüsünü çizen uygulama) odak taşmaya
 /// dönünce kapatılır. Taşma kendiliğinden kapanmışsa (menüden öğe seçildi, başka yere tıklandı) bir şey yapmaz.
 fn close_overflow_after_menu() {
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible};
+    use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
     let _ = std::thread::Builder::new().name("zody-tepsi-menu".into()).spawn(|| {
         let start = Instant::now();
         let mut seen = false;
@@ -777,7 +848,7 @@ fn close_overflow_after_menu() {
             let menu = unsafe { FindWindowW(w!("#32768"), PCWSTR::null()) }
                 .is_ok_and(|h| unsafe { IsWindowVisible(h) }.as_bool());
             seen |= menu;
-            let focus_back = overflow_window().is_some_and(|h| unsafe { GetForegroundWindow() } == h);
+            let focus_back = overflow_in_front();
             if !menu && (seen || (start.elapsed() > Duration::from_millis(1500) && focus_back)) {
                 let _ = on_uia_thread(|uia| unsafe { close_overflow(uia) });
                 return;

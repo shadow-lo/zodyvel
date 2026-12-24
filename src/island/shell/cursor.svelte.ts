@@ -154,6 +154,7 @@ export class Cursor {
       }
       return;
     }
+    if (this.#s.dock) return;
     this.#notchPending = target;
     this.#hoverTimer = setTimeout(() => {
       this.#notchPending = null;
@@ -267,7 +268,9 @@ export class Cursor {
       void call('island_prewarm');
       clearTimeout(this.#hoverTimer);
       // Bildirim kartı üstüne gelince ada açılmaz: kart bekler, düğmelerine basılabilsin (tıklayınca açılır).
-      if (s.stage.on) return;
+      if (s.stage.on || s.tree.on || s.winter.on) return;
+      // Dock'taki ada yalnız Zody'ye tıklayınca açılır; ekrandaki hap ya da gösterge üstüne gelinince ada açmaz.
+      if (s.dock) return;
       const delay = data.settings.island.hoverDelayMs;
       if (s.greeter.enter(delay, s.notch.on, s.notch.urgentOn)) return;
       // Tıklama kipinde yalnız tıklamayla açılır (çentiğe ya da Zody'ye).

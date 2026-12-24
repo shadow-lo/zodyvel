@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-reveal"
+description = "Enables the start_reveal command without any pre-configured scope."
+commands.allow = ["start_reveal"]
+
+[[permission]]
+identifier = "deny-start-reveal"
+description = "Denies the start_reveal command without any pre-configured scope."
+commands.deny = ["start_reveal"]

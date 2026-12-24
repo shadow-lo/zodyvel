@@ -8,6 +8,7 @@
   import { call } from '../../lib/ipc';
   import { startTyping } from '../../lib/store.svelte';
   import type { PhoneStatus, PlanForm, Repeat } from '../../lib/types';
+  import Px from './Px.svelte';
 
   interface Props {
     form: PlanForm;
@@ -64,7 +65,7 @@
 <div class="scrim" onclick={oncancel}></div>
 <div class="sheet" role="dialog" aria-label={editing ? 'Planı düzenle' : 'Yeni plan'} style:--k={k}>
   <h3>
-    <span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={editing ? 'M5 19h4L19 9l-4-4L5 15zM13 7l4 4' : 'M12 5v14M5 12h14'} /></svg></span>
+    <span class="tile"><Px name={editing ? 'pen' : 'plus'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={editing ? 'M5 19h4L19 9l-4-4L5 15zM13 7l4 4' : 'M12 5v14M5 12h14'} /></svg></Px></span>
     {editing ? 'Planı düzenle' : 'Yeni plan'}
     <span class="grow"></span>
     <span class="muted">{dateLabel}</span>
@@ -160,7 +161,7 @@
 
   <div class="foot">
     <button class="btn ghost" onclick={() => onloop(f.date)} title="Bu günün tekrarsız planları her gün tekrarlansın">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg>
+      <Px name="loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5" /></svg></Px>
       Bugünü her güne uygula
     </button>
     <span class="grow"></span>

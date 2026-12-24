@@ -10,7 +10,7 @@ import type { Notice } from '../../lib/notice';
 import type { ApprovalRequest } from '../../lib/types';
 import { CARD_SIZE, cardSize, LIST_PAD, ROW_H, WRITE_H } from '../../lib/notice-card';
 import { play } from '../../dock/flip';
-import { NOTCH, WINDOW, type Size } from '../levels';
+import { HIDDEN, NOTCH, WINDOW, type Size } from '../levels';
 import type { IslandShell } from './shell.svelte';
 import { CLOSE_MS, FOLD_MS, FOLD_WAIT_MS, IN_MS, LESS_MS } from './stage-times';
 
@@ -47,8 +47,8 @@ export class Stage {
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
   #blinkTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Çentiğin yerini başka bir şey aldı (ses göstergesi, şarj, uzaktan kontrol, tanıtım): bildirim bekler. */
-  covered = $derived.by(() => this.#s.notch.osdOn || this.#s.notch.chargeOn || this.#s.notch.remoteOn || this.#s.tour);
+  /** Çentiğin yerini başka bir şey aldı (ses göstergesi, şarj, uzaktan kontrol, tanıtım, Noel ağacı, kış daveti): bildirim bekler. */
+  covered = $derived.by(() => this.#s.notch.osdOn || this.#s.notch.chargeOn || this.#s.notch.remoteOn || this.#s.tour || this.#s.tree.holds || this.#s.winter.holds);
   want = $derived.by(() => {
     if (this.#s.island.level > 0 || !this.#ready || !this.#s.visible || this.covered) return null;
     return this.mode === 'write' && this.card ? this.card : this.#s.notices.large;
@@ -100,7 +100,7 @@ export class Stage {
   /** Kartın çıktığı ve toplandığı çentik boyu. */
   get rest(): Size {
     const { view, width } = this.#s.notch;
-    if (!notchShown(view)) return NOTCH;
+    if (!notchShown(view)) return this.#s.dock ? HIDDEN : NOTCH;
     if (!view.lead && !view.notice?.held && !view.notice?.small && !view.bubbles.length && !this.#s.notices.parked) return { w: NOTCH_MIN_W, h: IDLE_H };
     return { w: notchWidth(width || 120), h: NOTCH_H };
   }

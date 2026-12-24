@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import type { FinishAction, Notice } from '../../lib/notice';
   import ModeGlyph from './ModeGlyph.svelte';
+  import Px from './Px.svelte';
   import Ring from './Ring.svelte';
 
   interface Props {
@@ -55,7 +56,7 @@
     {#if mode}
       <span class="ck glyph"><ModeGlyph icon={mode.icon} color={mode.color} size={26} /></span>
     {:else}
-      <svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+      <Px name="ok" size={21}><svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></Px>
     {/if}
     {#if burst}
       {#each PIECES as [r, d, w, br, c], i (i)}
@@ -93,7 +94,7 @@
     align-items: center;
     gap: 14px;
     padding: 4px 18px 10px 16px;
-    border-radius: 0 0 22px 22px;
+    border-radius: calc(22px * var(--top-r, 0)) calc(22px * var(--top-r, 0)) 22px 22px;
     overflow: hidden;
   }
   .gl {
@@ -118,6 +119,12 @@
     mask-image: linear-gradient(to bottom, transparent, #000 50%);
     pointer-events: none;
     transform-origin: top;
+  }
+  /* Dock'taki kartın üstü de serbest: çerçeve dört kenarda. */
+  :global(.at-dock) .frame {
+    border-top: 2px solid var(--k);
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .burst {
     position: relative;

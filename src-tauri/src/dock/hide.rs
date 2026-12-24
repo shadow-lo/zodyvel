@@ -166,6 +166,33 @@ impl Settle {
     }
 }
 
+/// Pencere olayından değerlendirmeye kadar beklenen süre (ms): art arda gelen olaylar tek değerlendirmede toplanır.
+pub const HIDE_DEBOUNCE_MS: u64 = 50;
+/// Olaylar kesilmese de ilk olaydan bu kadar ms sonra zamanlayıcı artık ertelenmez, kurulu olan ateşlenir.
+pub const HIDE_DEFER_MS: u64 = 250;
+
+/// Bekleyen değerlendirme (saf, testli): her olay zamanlayıcıyı baştan kurar ama ancak bir süre. Sürekli yer değişimi
+/// bildiren pencere değerlendirmeyi süresiz geciktiremez; en geç `HIDE_DEFER_MS + HIDE_DEBOUNCE_MS` içinde bakılır.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Deferral(Option<u64>);
+
+impl Deferral {
+    pub const fn new() -> Deferral {
+        Deferral(None)
+    }
+
+    /// Bir olay geldi. `true`: zamanlayıcı `HIDE_DEBOUNCE_MS`'ye (yeniden) kurulsun; `false`: kurulu olan ateşlensin.
+    pub fn event(&mut self, now: u64) -> bool {
+        now.saturating_sub(*self.0.get_or_insert(now)) < HIDE_DEFER_MS
+    }
+
+    /// Bekleyen olay kalmadı: zamanlayıcı ateşlendi, kurulamadı ya da `again` için kuruldu (o bekleyiş olay sayılmaz,
+    /// sonraki olay onu öne çeker).
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+}
+
 /// Oyun motorlarının pencere sınıfları.
 const GAME_CLASSES: [&str; 9] =
     ["UnrealWindow", "UnityWndClass", "SDL_app", "GLFW30", "Valve001", "Engine", "grcWindow", "CryENGINE", "LWJGL"];
@@ -199,6 +226,14 @@ pub fn is_game(exe: &str, class: &str, known: &[String]) -> bool {
         || class.starts_with("SDL_")
         || GAME_FOLDERS.iter().any(|f| path.contains(f))
         || parts.iter().any(|p| known.iter().any(|k| k == p))
+}
+
+/// Öndeki pencere gerçek masaüstü mü: kabuğun masaüstü penceresi (`GetShellWindow`) ya da simgelerin penceresi.
+/// `NonRudeHWND` özelliğine bakılmaz: Gezgin onu kendi klasör pencerelerine, bazı uygulamalar da kendi pencerelerine
+/// koyar; masaüstü sayılınca büyütülmüş Gezgin'de dock inmiyordu. Kendi widget katmanımız buraya hiç gelmez
+/// (`tuck::front` kendi sürecimizin pencerelerini daha önce ayırır).
+pub fn is_desktop_front(shell_window: bool, class: &str) -> bool {
+    shell_window || matches!(class, "WorkerW" | "Progman")
 }
 
 /// Başlat ya da Windows araması (öndeki pencerenin süreç adı, küçük harf). Açıkken dock dışarıdadır.
@@ -240,6 +275,11 @@ pub struct Hiding {
 impl Hiding {
     pub fn cover(&self) -> Cover {
         self.cover
+    }
+
+    /// Fareyle pencerenin üstüne çağrılmış (tanı kaydı için).
+    pub fn called(&self) -> bool {
+        self.called
     }
 
     pub fn shape(&self) -> Shape {
@@ -393,6 +433,31 @@ mod tests {
         for mode in [AutoHide::Off, AutoHide::Maximized, AutoHide::Always] {
             assert_eq!(cover_of(Some(&desk), true, SCREEN, mode, true), Cover::Clear);
         }
+    }
+
+    #[test]
+    fn only_the_real_desktop_counts_as_desktop() {
+        assert!(is_desktop_front(true, ""));
+        assert!(is_desktop_front(false, "Progman"));
+        assert!(is_desktop_front(false, "WorkerW"));
+        for class in ["CabinetWClass", "WinUIDesktopWin32WindowClass", "Chrome_WidgetWin_1", "Zed::Window"] {
+            assert!(!is_desktop_front(false, class));
+        }
+
+        let explorer = |rect, zoomed, framed| Front { desktop: is_desktop_front(false, "CabinetWClass"), ..front(rect, zoomed, framed) };
+        // Büyütülmüş Gezgin: dock iner.
+        let max = explorer(Rect { left: -8, top: -8, right: 1928, bottom: 1088 }, true, true);
+        assert_eq!(cover_of(Some(&max), true, SCREEN, AutoHide::Maximized, false), Cover::Window);
+        // F11 Gezgin: kenarlık kalksa da kalkmasa da iner.
+        for framed in [false, true] {
+            assert_eq!(cover_of(Some(&explorer(SCREEN, false, framed)), false, SCREEN, AutoHide::Maximized, false), Cover::Fullscreen);
+        }
+        // Küçük Gezgin penceresi: dock açık kalır.
+        let small = explorer(Rect { left: 485, top: 33, right: 1909, bottom: 771 }, false, true);
+        assert_eq!(cover_of(Some(&small), false, SCREEN, AutoHide::Maximized, false), Cover::Clear);
+        // Masaüstü önde: arkada büyütülmüş pencere olsa da dock dışarıda.
+        let desk = Front { desktop: is_desktop_front(false, "Progman"), ..front(SCREEN, false, false) };
+        assert_eq!(cover_of(Some(&desk), true, SCREEN, AutoHide::Maximized, false), Cover::Clear);
     }
 
     #[test]
@@ -550,6 +615,53 @@ mod tests {
         // Aynı örtüyü bildiren olaylar beklemeyi baştan başlatmaz.
         let steady: Vec<_> = (0..10).map(|n| (10 + n * 60, Window, false)).collect();
         assert_eq!(replay(Clear, &steady, 3000), [(10 + HIDE_SETTLE_MS, Window)]);
+    }
+
+    /// `run` ms boyunca `gap` ms'de bir olay gönderir. Dönüş: değerlendirme anları.
+    fn evaluations(gap: u64, run: u64) -> Vec<u64> {
+        let (mut wait, mut timer, mut out) = (Deferral::default(), None, Vec::new());
+        for now in 0..=run + 1_000 {
+            if timer == Some(now) {
+                timer = None;
+                wait.clear();
+                out.push(now);
+            }
+            if now <= run && now % gap == 0 && wait.event(now) {
+                timer = Some(now + HIDE_DEBOUNCE_MS);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn endless_events_cannot_postpone_the_decision() {
+        for gap in [1, 7, 16, 33, 49] {
+            let at = evaluations(gap, 3_000);
+            assert!(at[0] <= HIDE_DEFER_MS + HIDE_DEBOUNCE_MS, "{gap}: {}", at[0]);
+            // Bir sonraki de aynı sınırda; saniyede birkaç kezden çok değil.
+            for pair in at.windows(2) {
+                assert!(pair[1] - pair[0] <= HIDE_DEFER_MS + HIDE_DEBOUNCE_MS + gap, "{gap}: {pair:?}");
+            }
+            assert!(at.len() <= 14, "{gap}: {}", at.len());
+        }
+    }
+
+    #[test]
+    fn single_event_keeps_the_short_delay() {
+        assert_eq!(evaluations(10_000, 0), [HIDE_DEBOUNCE_MS]);
+        // Kısa bir olay dizisi tek değerlendirme olur, son olaydan 50 ms sonra.
+        assert_eq!(evaluations(20, 100), [100 + HIDE_DEBOUNCE_MS]);
+    }
+
+    #[test]
+    fn a_later_look_is_not_a_pending_event() {
+        let mut wait = Deferral::default();
+        assert!(wait.event(0));
+        assert!(!wait.event(HIDE_DEFER_MS));
+        // Ateşlendi ve 700 ms sonrası için yeniden kuruldu: arada gelen olay onu yine öne çeker.
+        wait.clear();
+        assert!(wait.event(600));
+        assert!(wait.event(600 + HIDE_DEFER_MS - 1));
     }
 
     #[test]

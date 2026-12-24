@@ -70,7 +70,7 @@
     align-items: center;
     gap: 10px;
     padding: 0 12px 0 10px;
-    border-radius: 0 0 22px 22px;
+    border-radius: calc(22px * var(--top-r, 0)) calc(22px * var(--top-r, 0)) 22px 22px;
     overflow: hidden;
     color: var(--text);
   }

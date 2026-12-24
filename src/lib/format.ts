@@ -32,8 +32,8 @@ export function since(timestamp: number, now = Date.now()): string {
 
 export const toolName = (tool: string) => (tool === 'claude' ? 'Claude' : tool === 'codex' ? 'Codex' : tool);
 
-/** Ajanın Zody ailesindeki gövde rengi (araca göre). */
-export const agentColor = (tool: string) => (tool === 'claude' ? '#f0977a' : tool === 'codex' ? '#5b9cff' : '#4fcf86');
+/** Ajanın Zody ailesindeki gövde rengi (araca göre). Piksel temasında ada `--tool-*` ile temanın rengini verir. */
+export const agentColor = (tool: string) => (tool === 'claude' ? 'var(--tool-claude, #f0977a)' : tool === 'codex' ? 'var(--tool-codex, #5b9cff)' : 'var(--tool-other, #4fcf86)');
 
 /** "Terminale git" düğmesinin yazısı: oturumun penceresi hangi uygulamadaysa onun adı. */
 export function windowLabel(app: string | null): string {

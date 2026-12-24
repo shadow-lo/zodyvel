@@ -1,0 +1,67 @@
+/* Başlat menüsünün ortak parçaları (sekmeler, arama ve şerit aynı kartı ve düğmeyi kullanır). */
+.s-card {
+  background: var(--surface);
+  border-radius: 16px;
+  min-width: 0;
+  min-height: 0;
+}
+.s-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.s-btn:hover {
+  background: var(--surface-3);
+}
+.s-btn.main {
+  background: var(--text);
+  color: var(--on-bright);
+}
+.s-btn.main:hover {
+  background: #fff;
+}
+.s-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+.s-head > span {
+  min-width: 0;
+  flex: 1;
+}
+.s-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 1.3;
+}
+.s-cut {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.s-sub {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.s-card::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.s-card::-webkit-scrollbar-track {
+  margin: 14px;
+}
+.s-card::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--wa-20);
+}

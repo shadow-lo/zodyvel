@@ -18,7 +18,7 @@ export function missingWidgets(list: readonly WidgetId[] | null): readonly Widge
   return WIDGET_IDS.filter(id => usable(id) && !list?.includes(id));
 }
 
-export function useStreams(ids: () => readonly WidgetId[]): void {
+export function useStreams(ids: () => readonly WidgetId[], themed = true): void {
   const any = (...wanted: WidgetId[]) => wanted.some(id => ids().includes(id));
   const hasAi = $derived(any('ai', 'limit'));
   // Bugün verisi (ajanda, yapılacaklar, Zodymetre) üç widget'ta ortak; bir kez istenir.
@@ -29,7 +29,7 @@ export function useStreams(ids: () => readonly WidgetId[]): void {
   const hasWater = $derived(any('water'));
   const hasWeather = $derived(any('weather'));
 
-  onMount(() => watchBase());
+  onMount(() => watchBase(themed));
   // Her akış yalnız widget listede olduğu sürece açıktır; listeden çıkarılınca hemen kapanır.
   $effect(() => (hasAi ? watchAi() : undefined));
   $effect(() => (hasToday ? watchToday() : undefined));

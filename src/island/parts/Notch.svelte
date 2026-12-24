@@ -19,6 +19,9 @@
   import ZodyDots from './ZodyDots.svelte';
   import { NOTCH_DOTS, type DotState } from '../../lib/dots';
   import type { DotsSlot } from '../../lib/theme';
+  import { led } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
+  import Px from './Px.svelte';
 
   interface Props {
     view: NotchView;
@@ -55,6 +58,7 @@
     zdots?: { state: DotState; slot: DotsSlot; limits: readonly (number | null)[] } | null;
   }
   let { view, peekKey = null, art = null, width = $bindable(0), reduce = false, onopen, onhover, ontimer, onmusic, onsource, mini = null, miniH = 0, minipane, named = false, parked = 0, dots = [], away = 0, setup = false, zdots = null }: Props = $props();
+  const px = usePixel();
   const miniStyle = $derived(mini ? `width:${MINI_SIZE[mini].w}px;height:${miniH}px` : undefined);
 
   const MOOD_TONE: Partial<Record<ZodyMood, string>> = {
@@ -174,13 +178,13 @@
   <span class="txt">
     {#if src && onsource}
       <!-- Kaynak (Chrome, Spotify): tıklayınca medyanın çaldığı açık uygulamaya / sekmeye geçer. -->
-      <small class="from">{#if over}{over}<i>·</i>{/if}<button class="src" title={`${src} penceresine geç`} onclick={onsource}>{src}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h9v9M18 6L7 17" /></svg></button></small>
+      <small class="from">{#if over}{over}<i>·</i>{/if}<button class="src" title={`${src} penceresine geç`} onclick={onsource}>{src}<Px name="ne" size={7}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h9v9M18 6L7 17" /></svg></Px></button></small>
     {:else if over && over !== title}<small>{over}</small>{/if}
     <b><span class="tt" use:marquee={title}><span class="run">{title}</span></span>{#if detail}<span class="dt2" class:mono>{detail}</span>{/if}</b>
     {#if extra}{@render extra()}{/if}
   </span>
   <span class="rt">
-    {#if time}<b class="tm">{time}</b>{/if}
+    {#if time}<b class="tm" {...led(!!px?.on, time)}>{time}</b>{/if}
     <span class="go">Tıkla: {go}</span>
   </span>
 {/snippet}
@@ -214,17 +218,17 @@
           {#if onmusic}
             <span class="btns mctl">
               <button class="mc" title="Önceki" aria-label="Önceki" onclick={() => onmusic('prev')}>
-                <svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg>
+                <Px name="prev"><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5L9 12l10 7z" /></svg></Px>
               </button>
               <button class="mc pp" title={item.running ? 'Duraklat' : 'Oynat'} aria-label={item.running ? 'Duraklat' : 'Oynat'} onclick={() => onmusic('toggle')}>
                 {#if item.running}
-                  <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+                  <Px name="pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg></Px>
                 {:else}
-                  <svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" /></svg>
+                  <Px name="play"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" /></svg></Px>
                 {/if}
               </button>
               <button class="mc" title="Sonraki" aria-label="Sonraki" onclick={() => onmusic('next')}>
-                <svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z" /></svg>
+                <Px name="next"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z" /></svg></Px>
               </button>
             </span>
           {/if}
@@ -232,10 +236,10 @@
       {/snippet}
       {@render wide(
         item.kind === 'music' && onsource && item.over !== 'Müzik' ? item.detail : item.kind === 'music' && item.detail ? `${item.detail} · ${item.over}` : item.over,
-        clocked(item) ? `${item.title} · ${item.time}` : item.title,
+        clocked(item) && !px?.on ? `${item.title} · ${item.time}` : item.title,
         item.kind === 'timer' || item.kind === 'music' ? '' : item.kind === 'mode' ? (item.detail === 'modu' ? '' : item.detail) : item.detail,
         item.mono,
-        item.kind === 'working' ? item.time : '',
+        item.kind === 'working' || (clocked(item) && px?.on) ? item.time : '',
         GO[item.kind],
         bigIcon,
         extra,
@@ -256,17 +260,17 @@
       {#if !(main && zdots && item.kind === 'working')}<span class="ic">{@render icon(item, 17)}</span>{/if}
       {#if main && named && item.doing}
         <b class="who">{item.who}</b><span class="dt clip">{item.doing}</span>
-        {#if item.time}<span class="tm">{item.time}</span>{/if}
+        {#if item.time}<span class="tm" {...led(!!px?.on, item.time, 1)}>{item.time}</span>{/if}
       {:else if main && item.short}
         <!-- Tek kısa satır (AI: görevin adı); fiil, dosya adı ve sanatçı fareyle açılan ara boyda. -->
         <b class="clip">{item.short}</b>
-        {#if item.kind === 'music'}{@render eq(Boolean(item.running))}{:else if item.time}<span class="tm">{item.time}</span>{/if}
+        {#if item.kind === 'music'}{@render eq(Boolean(item.running))}{:else if item.time}<span class="tm" {...led(!!px?.on, item.time, 1)}>{item.time}</span>{/if}
       {:else if main}
         <b>{item.title}</b>
         {#if item.detail}<span class="dt" class:mono={item.mono}>{item.detail}</span>{/if}
-        {#if item.kind === 'music'}{@render eq(Boolean(item.running))}{:else if item.time}<span class="tm">{item.time}</span>{/if}
+        {#if item.kind === 'music'}{@render eq(Boolean(item.running))}{:else if item.time}<span class="tm" {...led(!!px?.on, item.time, 1)}>{item.time}</span>{/if}
       {:else if clocked(item)}
-        <span class="tm">{item.time}</span>
+        <span class="tm" {...led(!!px?.on, item.time, 1)}>{item.time}</span>
       {/if}
       {#if main}{@render sessions()}{@render extras()}{/if}
     {/if}
@@ -350,7 +354,7 @@
     padding: 0 12px 0 8px;
     white-space: nowrap;
     background: #000;
-    border-radius: 0 0 14px 14px;
+    border-radius: calc(14px * var(--top-r, 0)) calc(14px * var(--top-r, 0)) 14px 14px;
     overflow: hidden;
   }
   /* AI çalışıyor / müzik hapı: en çok 225 px (PILL_MAX_W), taşan yazı "…" ile biter. */
@@ -378,7 +382,7 @@
     width: 27px;
     padding: 0;
     justify-content: center;
-    border-radius: 0 0 8px 8px;
+    border-radius: calc(8px * var(--top-r, 0)) calc(8px * var(--top-r, 0)) 8px 8px;
   }
   .eyes {
     display: grid;
@@ -398,14 +402,14 @@
     width: 440px;
     gap: 12px;
     padding: 4px 18px 8px 14px;
-    border-radius: 0 0 22px 22px;
+    border-radius: calc(22px * var(--top-r, 0)) calc(22px * var(--top-r, 0)) 22px 22px;
   }
   /* Mini pencere (Faz 9): boyu satır içi stilden (MINI_SIZE); içerik NotchMini. */
   .pill.mini {
     max-width: none;
     padding: 0;
     align-items: stretch;
-    border-radius: 0 0 22px 22px;
+    border-radius: calc(22px * var(--top-r, 0)) calc(22px * var(--top-r, 0)) 22px 22px;
   }
   .bub:hover {
     background: color-mix(in srgb, var(--k) 10%, var(--island));
@@ -426,7 +430,7 @@
     place-items: center;
     margin: 0 -4px 0 -8px;
     padding: 0 4px 0 8px;
-    border-radius: 0 0 0 14px;
+    border-radius: calc(14px * var(--top-r, 0)) 0 0 14px;
   }
   .zone:hover {
     background: var(--wa-5);

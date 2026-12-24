@@ -1,9 +1,10 @@
 <script lang="ts">
   // Ada: ne zaman ve hangi bölümle açıldığı.
   import { onMount } from 'svelte';
-  import { call, inTauri } from '../../lib/ipc';
+  import { call, inTauri, send } from '../../lib/ipc';
   import { DEMO_SCREENS, missingScreen, SIZE } from '../../lib/screen';
   import { data } from '../../lib/store.svelte';
+  import type { ReportInfo } from '../../lib/report';
   import type { Screen, ScreenMode } from '../../lib/types';
   import Icon from '../Icon.svelte';
   import { update } from '../state.svelte';
@@ -14,6 +15,10 @@
     screens = (await call<Screen[]>('island_screens')) ?? (inTauri ? [] : DEMO_SCREENS);
   }
   onMount(() => void loadScreens());
+
+  // "Şimdi göster" yalnız Hakkında › Ayrıntılı kayıt açıkken görünür: ağacı tarihten bağımsız denemek için.
+  let trying = $state(false);
+  onMount(() => void call<ReportInfo>('report_info').then(info => (trying = info?.debugOn ?? !inTauri)));
 
   const MODES: { mode: ScreenMode; label: string }[] = [
     { mode: 'primary', label: 'Birincil' },
@@ -169,6 +174,14 @@
     <span class="ic"><Icon name="spark" /></span>
     <span class="tx"><b>Açılışta selam</b><small>Zodyvel başlayınca Zody iki saniyeliğine çıkıp el sallar.</small></span>
     <input class="switch" type="checkbox" role="switch" checked={data.settings.island.greet} onchange={e => update(s => (s.island.greet = e.currentTarget.checked))} />
+  </label>
+  <label class="row">
+    <span class="ic"><Icon name="spark" /></span>
+    <span class="tx"><b>Özel gün sürprizi</b><small>25 ve 26 Aralık'ta, bilgisayar açıldıktan yaklaşık bir dakika sonra adada kısa bir Noel ağacı döner. Günde bir kez; tıklayınca kapanır.</small></span>
+    {#if trying}
+      <button class="btn" onclick={() => send('island://tree')}>Şimdi göster</button>
+    {/if}
+    <input class="switch" type="checkbox" role="switch" checked={data.settings.island.tree} onchange={e => update(s => (s.island.tree = e.currentTarget.checked))} />
   </label>
   <div class="row">
     <span class="ic"><Icon name="info" /></span>

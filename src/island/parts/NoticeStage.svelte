@@ -29,10 +29,13 @@
   let bg = $state<HTMLElement>();
   let inner = $state<HTMLElement>();
   let bar = $state<HTMLElement>();
+  let corner = $state<HTMLElement>();
   /** Zeminin son görünen boyu; kart değişince hareket oradan başlar. */
   let seen: Size | null = null;
   /** İçerik çıkışta söndürüldü: yerine yenisi gelirse yeniden belirip solmasın. */
   let faded = false;
+  /** Zeminde son oynatılan kart. */
+  let played = '';
 
   const px = (el: HTMLElement): Size => {
     const r = el.getBoundingClientRect();
@@ -56,12 +59,18 @@
       if (!bg) return;
       const to = size;
       const from = seen ?? stage.rest;
+      const same = played === card?.key && seen !== null;
+      played = card?.key ?? '';
       for (const a of bg.getAnimations()) a.cancel();
       // Toplanırken aynı kart geri istendi: sönen yazı da geri gelir.
       if (faded && inner) for (const a of inner.getAnimations()) a.cancel();
       faded = false;
       if (near(from, to)) play(bg, [{ transform: 'none' }, { transform: s.motion === 'full' ? 'scale(0.955, 0.9)' : 'none' }, { transform: 'none' }], 420, s.motion);
       else play(bg, [scaled(from, to), { transform: 'none' }], IN_MS, s.motion, { easing: SPRING });
+      // Dock'taki kart alttan sabittir: liste ya da yazı kutusu açılınca yüz bir anda sıçramasın, zeminle yükselsin.
+      if (s.dock && same && Math.abs(to.h - from.h) >= 2 && s.motion === 'full') {
+        for (const el of [inner, corner]) if (el) play(el, [{ transform: `translateY(${to.h - from.h}px)` }, { transform: 'none' }], IN_MS, s.motion, { easing: SPRING });
+      }
     });
   });
 
@@ -144,7 +153,7 @@
     {#if s.notices.hold !== null && s.motion !== 'off'}
       {#key card.key}<i class="life" bind:this={bar} aria-hidden="true"></i>{/key}
     {/if}
-    <span class="corner">
+    <span class="corner" bind:this={corner}>
       {#if counted}{#key counted}<button use:nudge disabled={stage.mode === 'write'} aria-expanded={listed} onclick={() => (listed ? (s.notices.skip(), (stage.mode = 'card')) : (stage.mode = 'list'))}>{listed ? 'Sıradakileri geç' : counted}</button>{/key}{/if}
       {#if canShrink}<button onclick={s.notices.shrink} title="Cevaplamadan çentiğe indir">Küçült</button>{/if}
     </span>
@@ -164,6 +173,17 @@
     background: var(--island);
     border-radius: 0 0 var(--br) var(--br);
     transform-origin: 50% 0;
+  }
+  /* Dock'taki kart sol alta yaslı, dört köşesi yuvarlak; Dock'taki Zody'nin yanından büyür. */
+  :global(.at-dock) .stage {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    translate: none;
+  }
+  :global(.at-dock) .bg {
+    border-radius: var(--br);
+    transform-origin: 0 100%;
   }
   .in {
     position: absolute;

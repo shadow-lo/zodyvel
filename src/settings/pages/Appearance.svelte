@@ -1,10 +1,12 @@
 <script lang="ts">
   // Görünüm (K1, design/tema-kokpit.html): üstte üç tema kartı (tema = düzen: Zody, Saat, Kokpit), seçili temanın
   // altında renk tonu (vurgu + ada rengi), sonra animasyon ve sekme çubuğundaki uygulama kısayolları. Seçim hemen
-  // adaya da uygulanır. Veri alanları aynı: appearance.layout, appearance.theme, appearance.surface.
+  // adaya da uygulanır. Veri alanları aynı: appearance.layout, appearance.theme, appearance.surface. Rengi kendinden olan
+  // temada (Piksel) vurgu, ada rengi ve zemin satırları yerine o temanın renkleri çıkar (appearance.pixelTone).
   import { data } from '../../lib/store.svelte';
   import { addApp, appHue, appIcon, appLetter, isWebApp, moveApp, pickApp, removeApp } from '../../lib/apps.svelte';
   import { MAX_APPS } from '../../lib/types';
+  import { pixelToneById } from '../../lib/pixel';
   import { LAYOUTS, SURFACES, THEMES, layoutById, surfaceById, themeById, themeOf } from '../../lib/theme';
   import Icon from '../Icon.svelte';
   import { update } from '../state.svelte';
@@ -19,6 +21,9 @@
   const island = $derived(surfaceById(current.surface).island);
   const accent = $derived(themeById(current.theme));
   const layout = $derived(layoutById(current.layout));
+  const def = $derived(themeOf(current.layout));
+  /** Seçili Piksel rengi: kartın küçük resmi ve "Renk" satırı. */
+  const pixel = $derived(pixelToneById(current.pixelTone));
   const apps = $derived(data.settings.apps ?? []);
 
   // Site ya da elle yol ekleme. Uygulama seçici adadaki "+" ile aynı.
@@ -47,13 +52,13 @@
   <div class="layouts" role="radiogroup" aria-label="Tema" style:--a={accent.accent} style:--a2={accent.accent2} style:--isl={island}>
     {#each LAYOUTS as l (l.id)}
       <button class="layout" class:on={layout.id === l.id} role="radio" aria-checked={layout.id === l.id} onclick={() => update(n => (n.appearance.layout = l.id))}>
-        <span class="pv {l.id}" aria-hidden="true">
+        <span class="pv {l.id}" class:flat={themeOf(l.id).groups === 'flat'} style:--pa={pixel.accent} style:--psky={pixel.sky[1]} style:--pdot="rgb({pixel.dot} / 0.16)" style:--pglow="rgb({pixel.glow} / 0.5)" aria-hidden="true">
           <span class="isl">
             {#if l.id === 'zody'}
               <i class="eye"></i><i class="card"></i>
             {:else if l.id === 'clock'}
               <i class="big"></i><i class="c1"></i><i class="c2"></i>
-            {:else if l.id === 'tabs'}
+            {:else if l.id === 'tabs' || l.id === 'pixel'}
               <i class="t0"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="t4"></i><i class="t5"></i><i class="pa"></i><i class="pb"></i>
             {:else}
               <i class="tabs"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="det"></i>
@@ -74,8 +79,8 @@
       <input class="switch" type="checkbox" role="switch" checked={data.settings.features.recall} onchange={e => update(n => (n.features.recall = e.currentTarget.checked))} />
     </label>
   {/if}
-  {#if current.layout === 'tabs'}
-    <!-- Sekmeler'e özel: ilk sekmenin açılış ekranı. Diğer temaların kendi ana ekranı var (Zody'de karşılama zaten
+  {#if def.groups === 'flat'}
+    <!-- Sekmeler düzenine (Sekmeler, Piksel) özel: ilk sekmenin açılış ekranı. Diğer temaların kendi ana ekranı var (Zody'de karşılama zaten
          mini sahne, Saat'te saat, Kokpit'te Kokpit); orada bu seçenek yok. -->
     <div class="row">
       <span class="tx"><b>Açılış ekranı</b><small>İlk sekmede ne açılsın · AI Yöneticisi: oturumlar ve ayrıntı · Karşılama Ekranı: müzik, takvim, hava, su gibi seçtiğin parçalar</small></span>
@@ -87,6 +92,16 @@
   {/if}
   <div class="tone">
     <div class="tone-h">{layout.name} için renk tonu</div>
+    {#if def.tone}
+    <div class="row">
+      <span class="tx"><b>Renk</b><small>Zemin, ışık ve simgeler birlikte değişir · Vurgu ve ada rengi seçimin diğer temalar için saklanır</small></span>
+      <span class="seg" role="radiogroup" aria-label="Piksel rengi">
+        {#each def.tone as t (t.id)}
+          <button class="px-tone" class:on={pixel.id === t.id} role="radio" aria-checked={pixel.id === t.id} title={t.note} style:--c={t.accent} onclick={() => update(n => (n.appearance.pixelTone = t.id))}><i aria-hidden="true"></i>{t.name}</button>
+        {/each}
+      </span>
+    </div>
+    {:else}
     <div class="row">
       <span class="tx"><b>Vurgu</b><small>Anahtarlar, seçili sayfa, Zody'nin çerçevesi</small></span>
       <span class="sws" role="radiogroup" aria-label="Vurgu rengi">
@@ -104,7 +119,7 @@
         {/each}
       </span>
     </div>
-    {#if themeOf(current.layout).glass}
+    {#if def.glass}
       <div class="row">
         <span class="tx"><b>Ada zemini</b><small>Cam: açık panelin arkası buzlu görünür, arkada bir uygulama varken ton ona uyar · Düz: tek renk</small></span>
         <span class="seg">
@@ -112,6 +127,7 @@
           <button class:on={current.glass === false} onclick={() => update(n => (n.appearance.glass = false))}>Düz</button>
         </span>
       </div>
+    {/if}
     {/if}
   </div>
 </section>
@@ -275,41 +291,71 @@
     border-left: 3px solid var(--a);
   }
   /* Sekmeler (T2): üstte tek sıra küçük kare simgeler (ilki vurgulu), altında iki panel. */
-  .pv.tabs .t0,
-  .pv.tabs .t1,
-  .pv.tabs .t2,
-  .pv.tabs .t3,
-  .pv.tabs .t4,
-  .pv.tabs .t5 {
+  .pv.flat .t0,
+  .pv.flat .t1,
+  .pv.flat .t2,
+  .pv.flat .t3,
+  .pv.flat .t4,
+  .pv.flat .t5 {
     top: 5px;
     width: 7%;
     height: 8px;
     border-radius: 2.5px;
   }
-  .pv.tabs .t0 {
+  .pv.flat .t0 {
     left: 26%;
     background: transparent;
     box-shadow: inset 0 0 0 1.5px var(--a);
   }
-  .pv.tabs .t1 { left: 34.5%; }
-  .pv.tabs .t2 { left: 43%; }
-  .pv.tabs .t3 { left: 51.5%; }
-  .pv.tabs .t4 { left: 60%; }
-  .pv.tabs .t5 { left: 68.5%; }
-  .pv.tabs .pa,
-  .pv.tabs .pb {
+  .pv.flat .t1 { left: 34.5%; }
+  .pv.flat .t2 { left: 43%; }
+  .pv.flat .t3 { left: 51.5%; }
+  .pv.flat .t4 { left: 60%; }
+  .pv.flat .t5 { left: 68.5%; }
+  .pv.flat .pa,
+  .pv.flat .pb {
     top: 20px;
     height: 36px;
     border-radius: 6px;
     background: #14161d;
   }
-  .pv.tabs .pa {
+  .pv.flat .pa {
     left: 8%;
     width: 48%;
   }
-  .pv.tabs .pb {
+  .pv.flat .pb {
     left: 60%;
     width: 32%;
+  }
+  /* Piksel: aynı düzen, küçük kareli koyu zeminde; seçili sekme ışıklı. */
+  .pv.pixel .isl {
+    background:
+      conic-gradient(from 270deg at 2px 2px, var(--pdot) 90deg, transparent 0) 0 0 / 5px 5px,
+      var(--psky);
+  }
+  .pv.pixel .isl i {
+    border-radius: 1.5px;
+  }
+  .pv.pixel .t0 {
+    background: color-mix(in srgb, var(--pa) 45%, transparent);
+    box-shadow:
+      inset 0 0 0 1px var(--pa),
+      0 0 7px var(--pglow);
+  }
+  .pv.pixel .pa,
+  .pv.pixel .pb {
+    background: color-mix(in srgb, var(--pa) 10%, var(--psky));
+  }
+  .px-tone {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .px-tone i {
+    width: 8px;
+    height: 8px;
+    border-radius: 1.5px;
+    background: var(--c);
   }
   /* Saat: solda büyük saat, sağda iki kart. */
   .clock .big {

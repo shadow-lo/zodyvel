@@ -131,6 +131,17 @@ pub fn on_drag(app: &AppHandle, event: &DragDropEvent) {
     handle(app, drag);
 }
 
+/// Dock'taki Zody'ye bırakılan dosyalar rafa gider ("Zody'yi Dock'ta aç"; çentiğe bırakmakla aynı). Raf kapalıysa
+/// `false`: bırakma Dock'un her zamanki işine (sabitleme) kalır.
+pub fn drop_on_zody(app: &AppHandle, paths: &[PathBuf]) -> bool {
+    if paths.is_empty() || !crate::settings::current(app).features.shelf {
+        return false;
+    }
+    handle(app, Drag::Enter(paths.len()));
+    handle(app, Drag::Drop(paths.iter().map(|p| (text(p), p.is_dir())).collect()));
+    true
+}
+
 /// İmlecin ada penceresindeki yeri (arayüz pikseli): arayüz altındaki oturum adını parlatır ve seçer.
 /// Yalnız dosya sürüklenirken çağrılır; ayar kapalıysa bildirilmez.
 pub(crate) fn over(app: &AppHandle, x: f64, y: f64) {

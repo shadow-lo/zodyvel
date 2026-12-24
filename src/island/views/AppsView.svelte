@@ -5,6 +5,7 @@
   import { appIcon, appLetter, isWebApp, launchApp, pickApp, removeApp, restoreApp } from '../../lib/apps.svelte';
   import { data, openSettings } from '../../lib/store.svelte';
   import { MAX_APPS, type AppShortcut } from '../../lib/types';
+  import Px from '../parts/Px.svelte';
 
   let { onlaunch }: { onlaunch?: () => void } = $props();
 
@@ -58,7 +59,7 @@
           {#if icon}
             <img src={icon} alt="" draggable="false" />
           {:else if isWebApp(app)}
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.4 2.4 2.4 13.6 0 16M12 4c-2.4 2.4-2.4 13.6 0 16" /></svg>
+            <Px name="globe"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.4 2.4 2.4 13.6 0 16M12 4c-2.4 2.4-2.4 13.6 0 16" /></svg></Px>
           {:else}
             <b>{appLetter(app)}</b>
           {/if}
@@ -68,7 +69,7 @@
     {/each}
     {#if apps.length < MAX_APPS}
       <button class="app" title="Uygulama kısayolu ekle (Ayarlar › Görünüm'den site de eklenir)" onclick={add}>
-        <span class="ic add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v10M7 12h10" /></svg></span>
+        <span class="ic add"><Px name="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v10M7 12h10" /></svg></Px></span>
         <span class="nm">Ekle</span>
       </button>
     {/if}

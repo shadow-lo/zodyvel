@@ -1,0 +1,198 @@
+/* Dock'un Piksel görünümü (design/piksel/piksel-tema.html, design/piksel-kis): yalnız `.dk.pixel`. Boy, köşe, boşluk ve
+   hareket Dock.svelte'teki gibi. Pencere parçaların kenarından kırpıldığı için ışık dışarı taşmaz: yalnız iç çizgi.
+   Renkler (--px-*, --accent …) lib/pixel.ts tablosundan köke yazılır; zemin resimleri --px-l ve --px-r. */
+.dk.pixel {
+  --text: #f3f5ff;
+  --text-2: #c9cee6;
+  --text-3: #a2a9c8;
+  --line: rgb(190 204 255 / 0.12);
+  --line-strong: rgb(190 204 255 / 0.24);
+  --surface: rgb(190 204 255 / 0.075);
+  --surface-2: rgb(190 204 255 / 0.11);
+  --surface-3: rgb(190 204 255 / 0.16);
+  --mint: #dff4ff;
+  --working: var(--accent);
+  --st-working: var(--accent);
+  --coral: var(--accent-soft);
+  --island: var(--px-sky);
+  --dock-line: color-mix(in srgb, var(--px-sky) 62%, var(--accent));
+  --dock-card: color-mix(in srgb, var(--px-sky) 86%, var(--accent));
+  --dock-card-line: var(--line-strong);
+  --px-btn: #c4cae4;
+  --px-led: linear-gradient(180deg, #fff, var(--accent-soft));
+}
+.dk.pixel[data-tone='winter'] {
+  --text: #f2faff;
+  --text-2: #c3dbeb;
+  --text-3: #9bbbd0;
+  --line: rgb(176 226 255 / 0.14);
+  --line-strong: rgb(176 226 255 / 0.28);
+  --surface: rgb(176 226 255 / 0.08);
+  --surface-2: rgb(176 226 255 / 0.12);
+  --surface-3: rgb(176 226 255 / 0.18);
+  --px-btn: #b9d9ea;
+}
+
+/* ---- Zemin: kareler yalnız iki uçta. Sağ yarımın sol başı saydamdan düz renge geçer ve sol yarım bitmeden tam opak
+   olur; genişlik değişirken birleşme yeri görünmez. ---- */
+.dk.pixel > .bar > .l {
+  background: var(--px-l, none) 0 100% / 330px 76px no-repeat, var(--px-sky);
+}
+.dk.pixel > .bar > .r {
+  background: var(--px-r, none) 100% 100% / 330px 76px no-repeat, linear-gradient(90deg, transparent 30%, var(--px-sky) 58%);
+}
+.dk.pixel.islands > .bar:not([data-k='bar-r']) > .r {
+  background: linear-gradient(90deg, transparent 8%, var(--px-sky) 62%);
+}
+/* Çubukta sağ yarım gizli: iki resim de sol yarımda. */
+.dk.pixel.band > .bar > .l {
+  background: var(--px-l, none) 0 100% / 330px 76px no-repeat, var(--px-r, none) 100% 100% / 330px 76px no-repeat, var(--px-sky);
+}
+.dk.pixel > .bar > .l::after {
+  content: '';
+  position: absolute;
+  inset: -1px 0 -1px -1px;
+  border-radius: inherit;
+  padding: 1.5px 0 1.5px 1.5px;
+  background: linear-gradient(100deg, #fff 0, rgb(var(--px-glow)) 9%, rgb(var(--px-glow) / 0.35) 24%, transparent 46%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* ---- Düğmeler ve uygulamalar ---- */
+.dk.pixel .btn {
+  color: var(--px-btn);
+}
+.dk.pixel.colors .btn[data-k='start'] {
+  color: #ffd97a;
+}
+.dk.pixel.colors .btn[data-k='search'] {
+  color: #8fc6ff;
+}
+.dk.pixel.colors .btn[data-k='volume'] {
+  color: #8fe8b4;
+}
+.dk.pixel.colors .btn[data-k='power'] {
+  color: #ff9fc6;
+}
+.dk.pixel .btn:hover {
+  color: var(--text);
+}
+.dk.pixel .btn svg {
+  transition: transform 140ms var(--ease);
+}
+.dk.pixel .btn:active svg {
+  transform: scale(0.92);
+}
+.dk.pixel:not(.band, .islands) .app.act:not(.flash)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+}
+.dk.pixel:not(.band) .app.act:not(.flash)::before {
+  background: linear-gradient(105deg, var(--px-hi), var(--px-hi2));
+  box-shadow: inset 0 0 0 1.5px rgb(var(--px-glow) / 0.75);
+}
+.dk.pixel:not(.islands) .run {
+  border-radius: 0;
+}
+.dk.pixel:not(.islands) .run.on {
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+}
+.dk.pixel .badge {
+  border-radius: 4px;
+}
+.dk.pixel .sep {
+  position: relative;
+  background: none;
+}
+.dk.pixel .sep::after {
+  content: '';
+  position: absolute;
+  inset: 0 -1px 0 0;
+  background: repeating-linear-gradient(var(--dock-line) 0 3px, transparent 3px 6px);
+}
+
+/* ---- Rakamlar (lib/pixel.ts led): yazı saydam durur, kareler maskeyle çizilir; --lp bir karenin boyu ---- */
+.dk.pixel [data-led] {
+  color: transparent;
+}
+.dk.pixel .clock[data-led]::before {
+  --lp: 2px;
+  content: '';
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  width: calc(var(--lw) * var(--lp));
+  height: calc(5 * var(--lp));
+  margin-top: -13px;
+  background: var(--px-led);
+  mask: var(--led) 0 0 / 100% 100% no-repeat;
+}
+.dk.pixel.large .clock[data-led]::before {
+  --lp: 3px;
+  margin-top: -17px;
+}
+.dk.pixel .tl .n[data-led] {
+  position: relative;
+}
+.dk.pixel .tl .n[data-led]::after {
+  --lp: 3px;
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: calc(var(--lw) * var(--lp));
+  height: calc(5 * var(--lp));
+  transform: translateY(-50%);
+  background: var(--px-led);
+  mask: var(--led) 0 0 / 100% 100% no-repeat;
+}
+.dk.pixel .tl.small .n[data-led]::after {
+  --lp: 2px;
+}
+
+/* ---- Karolar ---- */
+.dk.pixel .tl .rings:not(.thin) {
+  mask: repeating-conic-gradient(#000 0 13deg, transparent 13deg 18deg);
+}
+.dk.pixel .tl .level {
+  opacity: 0.55;
+  mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 6px);
+}
+.dk.pixel .tl .go {
+  border-radius: 10px;
+}
+.dk.pixel .tl .go:not(.quiet) {
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.18);
+}
+.dk.pixel .tl .tr {
+  border-radius: 0;
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5.5px);
+}
+.dk.pixel .tl :is(.dot, .cups i, .counts i) {
+  border-radius: 1px;
+}
+/* Kış: karonun üst kenarında ince, durağan kar. En dar karoda yalnız biri sığar. */
+.dk.pixel.snowy .tl::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 6px;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--px-cap-l) 12px 0 no-repeat, var(--px-cap-r) calc(100% - 13px) 0 no-repeat;
+}
+.dk.pixel.snowy .tl.mini::before {
+  background: var(--px-cap-r) 50% 0 no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk.pixel .btn svg {
+    transition: none;
+  }
+}

@@ -2,6 +2,8 @@
   // Kayan işaretin son yeri (px, simge sırasının solundan). Ekran her sekmede yeniden kurulur; yeni çubuk buradan
   // kayarak başlar. Düz değişken: okumak/yazmak yeniden çizim tetiklemez.
   let lastX: number | null = null;
+  /** Piksel teması: en son gösterilen sekme; değişince yeni sekmenin çevresinde kareler sıçrar (pixel-pop.ts). */
+  let lastTab: string | null = null;
 </script>
 
 <script lang="ts">
@@ -21,6 +23,8 @@
   import { data, openSettings, unfoldApprovals, type IslandContext } from '../../lib/store.svelte';
   import { hub, hubOn } from '../../lib/sources.svelte';
   import { barSource } from '../bar';
+  import { usePixel } from '../../lib/pixel-look';
+  import { pixelPop } from '../pixel-pop';
   import TabIcon from './TabIcon.svelte';
 
   interface Props {
@@ -69,6 +73,19 @@
   onMount(() => {
     live = !nav?.closest('[inert]');
     if (live && lastX !== null) ind = lastX;
+  });
+  // İşaret yeni yerine kayarken (180 ms) bir kez. Isıtılan kopyada ve Animasyon Az ya da Kapalı iken yok.
+  const px = usePixel();
+  onMount(() => {
+    if (!live) return;
+    const was = lastTab;
+    lastTab = here;
+    if (!px?.on || was === null || was === here || nav?.closest<HTMLElement>('.island')?.dataset.motion !== 'full') return;
+    const timer = setTimeout(() => {
+      const on = row?.querySelector<HTMLElement>('.ic.on');
+      if (on) pixelPop(on);
+    }, 170);
+    return () => clearTimeout(timer);
   });
   // İşaret seçili düğmenin yerini ve genişliğini alır (seçili görünmüyorsa "…" düğmesinin); genişlik canlanmaz.
   $effect(() => {

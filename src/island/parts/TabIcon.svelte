@@ -1,10 +1,17 @@
 <script lang="ts">
   // T2 Sekmeler teması simgeleri: kendi çizimimiz (24 px ızgara, 1,8 çizgi, dolgu yok). Başka bir üründen simge
   // alınmadı. Zody'nin yüzü eski üst çubuktaki Zody simgesiyle aynı çizim.
+  // Piksel temasında kare harita (lib/pixel.ts PIXEL_TABS); Şeker renginde her sekme kendi renginde.
+  import { PIXEL_TABS } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
+  import Px from './Px.svelte';
+
   let { name }: { name: string } = $props();
+  const px = usePixel();
+  const tab = $derived(PIXEL_TABS[name] ?? { icon: 'point' as const, color: 'currentColor' });
 </script>
 
-<svg viewBox="0 0 24 24" aria-hidden="true">
+<Px name={tab.icon} color={px?.tone.colorTabs ? tab.color : undefined}><svg viewBox="0 0 24 24" aria-hidden="true">
   {#if name === 'ai'}
     <rect x="3.5" y="5" width="17" height="14" rx="4.2" /><path class="eye" d="M9.4 10.4v3.2M14.6 10.4v3.2" />
   {:else if name === 'music'}
@@ -40,7 +47,7 @@
   {:else}
     <circle cx="12" cy="12" r="7" />
   {/if}
-</svg>
+</svg></Px>
 
 <style>
   svg {

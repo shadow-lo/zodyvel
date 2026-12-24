@@ -37,6 +37,7 @@
     "allow-dock-tray-click",
     "allow-dock-tray-list",
     "allow-dock-unpin",
+    "allow-dock-zody-at",
     "allow-dock-zody-get",
     "allow-dock-zody-open",
     "allow-get-settings",
