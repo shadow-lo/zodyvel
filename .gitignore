@@ -37,6 +37,5 @@ debug.log
 # Editör / editor
 .idea/
 .vscode/
-.claude/
 .DS_Store
 Thumbs.db
