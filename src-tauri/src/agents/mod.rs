@@ -122,6 +122,11 @@ fn zody_state(snapshot: &Snapshot) -> &'static str {
     }
 }
 
+/// Çalışan oturumlardan gelen en son olayın anı (uyanık tutma); onay ya da cevap bekleyen oturum çalışıyor sayılmaz.
+fn last_working(snapshot: &Snapshot) -> Option<u64> {
+    snapshot.agents.iter().filter(|a| !a.demo && a.status == state::Status::Running).map(|a| a.last_seen).max()
+}
+
 #[derive(Clone, serde::Serialize)]
 struct ZodyState {
     state: &'static str,
@@ -174,6 +179,7 @@ impl AgentHub {
 
     fn emit_snapshot(&self, sent: &mut Sent) {
         let snapshot = self.lock().snapshot();
+        crate::awake::working(last_working(&snapshot));
         // Onaylar önce ve ayrı (küçük): ada kartı büyük görüntünün çözülmesini beklemez.
         let approvals = serde_json::to_string(&snapshot.approvals).unwrap_or_default();
         if sent.approvals.as_deref() != Some(approvals.as_str()) {
@@ -426,9 +432,21 @@ impl AgentHub {
         StateView { sessions, approvals, remote: None }
     }
 
+    /// Bekleyen istek riskli mi: kısayolla izin verilmez (shortcuts.rs).
+    pub(crate) fn risky(&self, id: &str) -> bool {
+        self.lock().risky(id)
+    }
+
     /// Telefondan gelen karar (izin ver/reddet, soru cevabı): ada ile aynı yol, hangisi önce cevaplarsa o geçerli.
+    /// Telefon riski ve gerçek hedefi göstermez: riskli isteğe oradan yalnız ret geçer.
     pub(crate) fn decide_external(&self, id: &str, decision: Decision) -> Result<(), String> {
-        let result = self.lock().decide(id, decision);
+        let result = {
+            let mut state = self.lock();
+            if decision == Decision::Allow && state.risky(id) {
+                return Err("Riskli istek: izni bilgisayarda ver.".into());
+            }
+            state.decide(id, decision)
+        };
         self.publish();
         result
     }
@@ -482,6 +500,8 @@ pub fn init(app: &AppHandle, enabled: bool) {
         if sweeper.lock().prune(now_ms()) {
             sweeper.publish_soon();
         }
+        // Uzun süre susan oturum bilgisayarı uyanık tutmasın.
+        crate::awake::refresh();
     });
     pipe::spawn(hub);
 }
@@ -646,21 +666,47 @@ pub fn agents_task(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: Strin
     if !crate::settings::current(&app).features.agent_notes {
         return Err("Ajana not kapalı (Ayarlar → Özellikler).".into());
     }
+    let result = give_task(&app, &hub, &session, &text);
+    hub.publish();
+    result
+}
+
+fn give_task(app: &AppHandle, hub: &AgentHub, session: &str, text: &str) -> Result<(), String> {
     // Zodyvel'in başlattığı oturumda köprü beklemez: görev sürecin girdisine yazılır.
     // Karar ve durum değişimi tek kilit altında: arada süreç biterse kapanmış girdiye yazılmaz.
     let direct = {
         let mut state = hub.lock();
-        if state.launched_live(&session) { Some(state.direct_task(&session, &text, now_ms())) } else { None }
+        if state.launched_live(session) { Some(state.direct_task(session, text, now_ms())) } else { None }
     };
-    let result = match direct {
+    match direct {
         Some(text) => {
-            let tool_id = session.strip_prefix("claude:").unwrap_or(&session).to_owned();
-            text.and_then(|text| crate::tasks::send(&app, &tool_id, &text))
+            let tool_id = session.strip_prefix("claude:").unwrap_or(session);
+            text.and_then(|text| crate::tasks::send(app, tool_id, &text))
         }
-        None => hub.lock().send_task(&session, &text, now_ms()),
-    };
+        None => hub.lock().send_task(session, text, now_ms()),
+    }
+}
+
+/// Otomatik modun engellediği işlem için "Yeniden denesin": çalışan oturuma not, boştakine görev. İzin vermez.
+#[tauri::command]
+pub fn agents_denied_retry(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, id: u64) -> Result<(), String> {
+    if !crate::settings::current(&app).features.agent_notes {
+        return Err("Ajana not kapalı (Ayarlar → Özellikler).".into());
+    }
+    let (text, as_note) = hub.lock().retry_text(&session, id)?;
+    let result = if as_note { hub.lock().add_note(&session, &text, true, now_ms()) } else { give_task(&app, &hub, &session, &text) };
+    if result.is_ok() {
+        hub.lock().retry_sent(&session, id, as_note);
+    }
     hub.publish();
     result
+}
+
+/// "Kalsın": engellenen işlem listeden çıkar.
+#[tauri::command]
+pub fn agents_denied_dismiss(hub: State<'_, Arc<AgentHub>>, session: String, id: u64) {
+    hub.lock().denied_dismiss(&session, id);
+    hub.publish();
 }
 
 /// L1: limite takılan oturuma "Devam".

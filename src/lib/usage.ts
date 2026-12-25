@@ -159,7 +159,7 @@ export function demoUsage(): UsageSummary {
       { name: 'notlar', cost: 4.5 * scale, tokens: Math.round(6e6 * scale) },
     ],
     models: [
-      { name: 'Opus 5.5', cost: 27.9 * scale, tokens: Math.round(36e6 * scale) },
+      { name: 'Opus 5.6', cost: 27.9 * scale, tokens: Math.round(36e6 * scale) },
       { name: 'Haiku 5.5', cost: 3.5 * scale, tokens: Math.round(5.8e6 * scale) },
     ],
   });

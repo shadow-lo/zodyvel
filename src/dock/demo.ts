@@ -1,4 +1,13 @@
 // Yalnız tarayıcı önizlemesi (pnpm dev, /dock.html): örnek uygulamalar ve tepsi. Uygulama derlemesine girmez.
+import { pixelToneById } from '../lib/pixel';
+import { defaultSettings, type Settings } from '../lib/types';
+
+/** Adresteki `tema`, `zemin` ve `piksel` ile örnek ayarlar (panel ve menü). */
+export function demoSettings(q: URLSearchParams): Settings {
+  const tone = q.get('piksel');
+  return { ...defaultSettings, appearance: { ...defaultSettings.appearance, theme: q.get('tema') ?? 'gece', surface: q.get('zemin') ?? 'siyah', layout: tone ? 'pixel' : 'tabs', pixelTone: pixelToneById(tone ?? undefined).id } };
+}
+
 const svg = (body: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${body}</svg>`)}`;
 
 export const demoIcons: Record<string, string> = {

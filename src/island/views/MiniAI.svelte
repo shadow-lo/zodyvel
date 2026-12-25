@@ -273,7 +273,7 @@
       {/if}
       <span class="txt">
         {#if scene.kind === 'working'}
-          <span class="eyebrow">{lead.status === 'running' ? 'Çalışıyor' : 'Seni bekliyor'} · {since(lead.turnStartedAt ?? lead.statusSince, now)}</span>
+          <span class="eyebrow">{lead.status === 'running' ? (lead.holding ? 'Arka planda' : 'Çalışıyor') : 'Seni bekliyor'} · {since(lead.turnStartedAt ?? lead.statusSince, now)}</span>
           <span class="title" use:fadeText={lead.project}>{lead.project}</span>
           <span class="sub" use:fadeText={doing + lead.tool}>{doing}{doing ? ' · ' : ''}{toolName(lead.tool)}</span>
           {#if edits.length}
@@ -294,7 +294,7 @@
           <span class="eyebrow">{scene.failed ? 'Hata' : 'Bitti'} · {since(lead.statusSince, now)}</span>
           <span class="title">{lead.project} {scene.failed ? 'hata verdi' : 'tamamlandı'}</span>
           <!-- G3: son adım yerine AI aracının son mesajının ilk iki satırı; yeni istem gelince sahne çalışıyora döner. -->
-          <span class="sub" class:reply={!!reply} title={reply || undefined}>{reply || (lead.turnFiles ? `${lead.turnFiles} dosya değişti` : toolName(lead.tool))}</span>
+          <span class="sub" class:reply={!!reply} title={reply || undefined}>{(scene.failed && lead.step) || reply || (lead.turnFiles ? `${lead.turnFiles} dosya değişti` : toolName(lead.tool))}</span>
         {/if}
       </span>
       <span class="acts">

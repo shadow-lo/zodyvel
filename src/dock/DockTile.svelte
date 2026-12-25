@@ -24,7 +24,7 @@
   type Props = { id: TileId; form: string; small?: boolean; data: TileData; act?: boolean; onact?: (what: TileAct) => void; onart?: () => void };
   let { id, form, small = false, data, act = false, onact, onart }: Props = $props();
 
-  // Dock'un Piksel görünümü (pixel-dock.css); ayar panelindeki önizlemede bağlam yok, çizim bugünkü gibi.
+  // Dock'un ve ayar panelindeki önizlemenin Piksel görünümü (pixel-dock.css).
   const px = usePixel();
   const mini = $derived(form === 'mini');
   const MOOD: Record<TileData['zody']['state'], ZodyMood> = { idle: 'idle', working: 'working', approval: 'attention', done: 'done', error: 'error' };

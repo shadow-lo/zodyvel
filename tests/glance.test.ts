@@ -39,6 +39,10 @@ describe('glanceLines', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ key: 'new', tone: 'done', text: 'Bitti, testler yeşil.' });
   });
+  it('hatayla duran oturum nedenini söyler', () => {
+    const agents = [agent('l', 'error', 60_000, { step: 'Plan limitine takıldı' }), agent('x', 'error')];
+    expect(glanceLines({ ...base, agents }).map(l => l.text)).toEqual(['Plan limitine takıldı', 'hata verdi']);
+  });
   it('sıradaki yapılacak ve yakın plan; uzak plan ve gün boyu plan yok', () => {
     const todos = [
       { id: 1, text: 'eski', done: true, tag: '' },

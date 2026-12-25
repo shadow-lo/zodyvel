@@ -9,9 +9,12 @@ import type { AgentSession } from './types';
 
 export type WriteMode = 'queue' | 'task' | 'copy' | 'blocked';
 
+/** Yeni göreve hazır mı: boşta, ya da yanıtlamış ve yalnız arka plan işini beklerken görev alabiliyor. */
+export const resting = (a: Pick<AgentSession, 'status' | 'holding' | 'canTask'>): boolean =>
+  a.status === 'running' ? Boolean(a.holding && a.canTask) : a.status !== 'waiting_approval';
+
 export function writeMode(agent: AgentSession): WriteMode {
-  const busy = agent.status === 'running' || agent.status === 'waiting_approval';
-  if (busy) return agent.canNote ? 'queue' : 'blocked';
+  if (!resting(agent)) return agent.canNote ? 'queue' : 'blocked';
   if (agent.canTask) return 'task';
   // Pencereye yazı enjekte edilmez; kopyalanır. Codex'te de yalnız bu yol var ama adadan yazılmaz sayılır.
   return agent.tool === 'claude' ? 'copy' : 'blocked';

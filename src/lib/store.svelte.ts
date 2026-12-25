@@ -75,6 +75,8 @@ export const data = $state({
   agents: (inTauri ? [] : demoAgents()) as AgentSession[],
   /** Ayrıntısı açık oturumun tam hâli (`agents_watch` + `agents://session`); ayrıntı kapalıyken null. */
   detail: null as AgentSession | null,
+  /** Ayrıntısı açık oturum (`watchSession`). */
+  watched: null as string | null,
   approvals: [] as ApprovalRequest[],
   /** Hafif Zody durumu (Rust `zody://state`; yalnız değişince gelir). Zody Dots bundan türeyecek. */
   zody: 'idle' as ZodyState,
@@ -221,6 +223,7 @@ let watched: string | null = null;
 export function watchSession(id: string | null): void {
   if (id === watched) return;
   watched = id;
+  data.watched = id;
   data.detail = null;
   if (!inTauri) return;
   void call<AgentSession | null>('agents_watch', { id }).then(s => {
@@ -231,7 +234,9 @@ export function watchSession(id: string | null): void {
 /** Özet oturumu ayrıntıyla tamamlar: özette kırpılan yalnız adımlar ve son cevap (gerisi özette tam ve canlı). */
 export function withDetail(agent: AgentSession, detail: AgentSession | null): AgentSession {
   if (!detail || detail.id !== agent.id) return agent;
-  return { ...agent, steps: detail.steps, lastReply: detail.lastReply };
+  // Engellenen uzun komutun tamamı da yalnız ayrıntıda gelir.
+  const denied = agent.denied?.map(d => ({ ...d, full: detail.denied?.find(x => x.id === d.id)?.full ?? d.full }));
+  return { ...agent, steps: detail.steps, lastReply: detail.lastReply, ...(denied && { denied }) };
 }
 
 /** Rust'taki ajan durumunu yükler ve değişiklikleri izler. */
@@ -825,6 +830,36 @@ export async function limitChoice(session: AgentSession, resume: boolean): Promi
   }
 }
 
+/** Otomatik modun engellediği işlem yeniden denensin: çalışan oturuma not, boştakine görev. İzin vermez. */
+export async function retryDenied(session: AgentSession, id: number): Promise<string | null> {
+  if (!inTauri) {
+    const denied = data.agents.find(a => a.id === session.id)?.denied?.find(d => d.id === id);
+    if (denied) denied.sent = true;
+    return null;
+  }
+  try {
+    await callOrThrow('agents_denied_retry', { session: session.id, id });
+    return null;
+  } catch (error) {
+    return typeof error === 'string' ? error : 'İstek iletilemedi.';
+  }
+}
+
+/** "Kalsın": engellenen işlem listeden çıkar. */
+export async function dismissDenied(session: AgentSession, id: number): Promise<string | null> {
+  if (!inTauri) {
+    const target = data.agents.find(a => a.id === session.id);
+    if (target) target.denied = target.denied?.filter(d => d.id !== id);
+    return null;
+  }
+  try {
+    await callOrThrow('agents_denied_dismiss', { session: session.id, id });
+    return null;
+  } catch (error) {
+    return typeof error === 'string' ? error : 'Listeden çıkarılamadı.';
+  }
+}
+
 /** Sıradaki notu iptal eder (henüz iletilmediyse). */
 export async function removeNote(session: AgentSession, id: number): Promise<string | null> {
   if (!inTauri) {
@@ -861,7 +896,7 @@ export function editorPresent(): Promise<boolean> {
 /** AI aracı oturumunun modeli ve bağlam doluluğu (kaydın sonundan; yalnız ayrıntı açıkken). */
 export async function sessionContext(session: AgentSession): Promise<SessionContext | null> {
   if (session.tool !== 'claude' || !data.settings.features.agentContext) return null;
-  if (!inTauri) return { model: 'claude-opus-5-5', tokens: 92_400, window: 200_000 };
+  if (!inTauri) return { model: 'claude-opus-5-6', tokens: 92_400, window: 200_000 };
   const id = session.id.replace(/^claude:/, '');
   return (await call<SessionContext | null>('usage_session', { session: id })) ?? null;
 }

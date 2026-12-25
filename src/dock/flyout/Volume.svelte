@@ -11,9 +11,15 @@
   import { fade } from 'svelte/transition';
   import { call, callOrThrow, inTauri } from '../../lib/ipc';
   import type { MusicUpdate, NowPlaying } from '../../lib/types';
+  import { led } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
+  import Pix from './Pix.svelte';
+  import { batteryPath } from './pixel-panel';
   import { initial, throttle } from './widgets';
   import type { AppSession, Mixer } from './widgets';
 
+  const px = usePixel();
+  const HEAD = /kulak|head|bud|pods/i;
   const MIX_KEY = 'zodyvel.flyout.mixerOpen';
   let mixOpen = $state(readMixOpen());
   let mixer = $state<Mixer | null>(null);
@@ -214,11 +220,11 @@
   });
 </script>
 
-{#snippet speaker(level: number, muted: boolean)}
-  <svg viewBox="0 0 24 24" aria-hidden="true">
+{#snippet speaker(level: number, muted: boolean, box = 18)}
+  <Pix name={muted || level === 0 ? 'mute' : level > 50 ? 'vol' : 'volLow'} {box}><svg viewBox="0 0 24 24" aria-hidden="true">
     <path class="fill" d="M4 9h4l5-4v14l-5-4H4z" />
     {#if muted || level === 0}<path d="M17 9.5l5 5M22 9.5l-5 5" />{:else}<path d="M16.5 9.5a3.5 3.5 0 0 1 0 5" />{#if level > 50}<path d="M19 7a7 7 0 0 1 0 10" />{/if}{/if}
-  </svg>
+  </svg></Pix>
 {/snippet}
 
 {#if music}
@@ -227,7 +233,7 @@
       {#if art}
         <img src={art} alt="" onerror={() => (art = null)} />
       {:else}
-        <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></svg>
+        <Pix name="music" box={18}><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></svg></Pix>
       {/if}
     </span>
     <span class="meta">
@@ -236,17 +242,17 @@
     </span>
     <span class="ctl">
       <button aria-label="Önceki" disabled={!music.canPrev} onclick={() => media('prev')}>
-        <svg class="solid" viewBox="0 0 24 24"><path d="M7 6v12M18 6l-8 6 8 6z" /></svg>
+        <Pix name="prev" box={15}><svg class="solid" viewBox="0 0 24 24"><path d="M7 6v12M18 6l-8 6 8 6z" /></svg></Pix>
       </button>
       <button class="play" aria-label={music.playing ? 'Duraklat' : 'Oynat'} disabled={!music.canToggle} onclick={() => media('toggle')}>
         {#if music.playing}
-          <svg class="bars" viewBox="0 0 24 24"><path d="M9 6.5v11M15 6.5v11" /></svg>
+          <Pix name="pause" box={15}><svg class="bars" viewBox="0 0 24 24"><path d="M9 6.5v11M15 6.5v11" /></svg></Pix>
         {:else}
-          <svg class="solid" viewBox="0 0 24 24"><path d="M8.5 6l9.5 6-9.5 6z" /></svg>
+          <Pix name="play" box={15}><svg class="solid" viewBox="0 0 24 24"><path d="M8.5 6l9.5 6-9.5 6z" /></svg></Pix>
         {/if}
       </button>
       <button aria-label="Sonraki" disabled={!music.canNext} onclick={() => media('next')}>
-        <svg class="solid" viewBox="0 0 24 24"><path d="M17 6v12M6 6l8 6-8 6z" /></svg>
+        <Pix name="next" box={15}><svg class="solid" viewBox="0 0 24 24"><path d="M17 6v12M6 6l8 6-8 6z" /></svg></Pix>
       </button>
     </span>
   </div>
@@ -262,7 +268,7 @@
         <b>{volume.muted ? 'Sessiz' : 'Ses'}</b>
         <small>{volume.device ?? ''}</small>
       </span>
-      <span class="num">{shown}</span>
+      <span class="num" {...led(!!px?.on, String(shown))}>{shown}</span>
     </div>
     <!-- Dolgu ayrı katman: yalnız transform ile kayar. Tutamaç çizgisi dolgunun ucunda kalır. -->
     <div class="slide" class:off={volume.muted} style:--f={shown / 100}>
@@ -286,15 +292,15 @@
     <div class="outs" role="group" aria-label="Çıkış">
       {#each outputs as o (o.id)}
         <button class="out" class:on={o.default} aria-pressed={o.default} disabled={busy} onclick={() => pick(o)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            {#if /kulak|head|bud|pods/i.test(`${o.name} ${o.kind ?? ''}`)}
+          <Pix name={HEAD.test(`${o.name} ${o.kind ?? ''}`) ? 'head' : 'box'} box={18}><svg viewBox="0 0 24 24" aria-hidden="true">
+            {#if HEAD.test(`${o.name} ${o.kind ?? ''}`)}
               <path d="M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v5H5a1 1 0 0 1-1-1zM20 15h-3v5h2a1 1 0 0 0 1-1z" />
             {:else}
               <rect x="6" y="3" width="12" height="18" rx="2.5" /><circle cx="12" cy="14" r="3" /><circle cx="12" cy="7.5" r="0.9" />
             {/if}
-          </svg>
+          </svg></Pix>
           <span class="name">{o.name}{#if o.kind}<small>{o.kind}</small>{/if}</span>
-          {#if o.default}<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>{/if}
+          {#if o.default}<Pix name="ok" box={16}><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></Pix>{/if}
         </button>
       {/each}
     </div>
@@ -306,7 +312,7 @@
     <span>Uygulama sesleri</span>
     <span class="r">
       {#if mixer}{mixer.apps.length}{/if}
-      <svg class="chev" class:open={mixOpen} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      <Pix name={mixOpen ? 'up' : 'down'} box={14}><svg class="chev" class:open={mixOpen} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></Pix>
     </span>
   </button>
   {#if mixOpen}
@@ -315,7 +321,7 @@
         <div class="mrow" class:muted={a.muted}>
           {#if a.system}
             <span class="ic sys" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" /></svg>
+              <Pix name="bell" box={15}><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" /></svg></Pix>
             </span>
           {:else if mixIcons[a.pid]}
             <img class="ic" src={mixIcons[a.pid]} alt="" />
@@ -340,7 +346,7 @@
           />
           <span class="vl">{a.muted ? 0 : a.level}</span>
           <button class="mb" class:on={a.muted} aria-label={a.muted ? `${a.name} sesini aç` : `${a.name} sessize al`} onclick={() => mixMute(a)}>
-            {@render speaker(a.level, a.muted)}
+            {@render speaker(a.level, a.muted, 15)}
           </button>
         </div>
       {:else}
@@ -353,15 +359,15 @@
 {#if controls}
   <div class="quick">
     <button class="card tile" class:on={controls.wifi} aria-pressed={controls.wifi ?? false} disabled={controls.wifi == null || toggling === 'wifi'} onclick={() => radio('wifi')}>
-      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.7 16a5 5 0 0 1 6.6 0" /><circle cx="12" cy="19.2" r="0.9" /></svg></i>
+      <i><Pix name="wifi" box={18}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.7 16a5 5 0 0 1 6.6 0" /><circle cx="12" cy="19.2" r="0.9" /></svg></Pix></i>
       <b>Wi-Fi</b><small>{controls.wifi ? controls.wifiName || 'Açık' : controls.wifi == null ? 'Yok' : 'Kapalı'}</small>
     </button>
     <button class="card tile" class:on={controls.bluetooth} aria-pressed={controls.bluetooth ?? false} disabled={controls.bluetooth == null || toggling === 'bluetooth'} onclick={() => radio('bluetooth')}>
-      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17" /></svg></i>
+      <i><Pix name="bt" box={18}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17" /></svg></Pix></i>
       <b>Bluetooth</b><small>{controls.bluetooth ? 'Açık' : controls.bluetooth == null ? 'Yok' : 'Kapalı'}</small>
     </button>
     <button class="card tile" class:on={controls.dark} aria-pressed={controls.dark ?? false} disabled={controls.dark == null || toggling === 'dark'} onclick={dark}>
-      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M20.5 14.2A8.7 8.7 0 1 1 9.8 3.5a8.4 8.4 0 0 0 10.7 10.7z" /></svg></i>
+      <i><Pix name="moon" box={18}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M20.5 14.2A8.7 8.7 0 1 1 9.8 3.5a8.4 8.4 0 0 0 10.7 10.7z" /></svg></Pix></i>
       <b>Karanlık</b><small>{controls.dark ? 'Açık' : 'Kapalı'}</small>
     </button>
   </div>
@@ -370,7 +376,7 @@
 <footer>
   <span>
     {#if battery}
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="17" height="10" rx="3" /><path d="M22 10.5v3" /><rect class="fill" x="5" y="9.5" width={(12 * battery.percent) / 100} height="5" rx="1" stroke="none" /></svg>
+      {#if px?.on}<svg class="pix" viewBox="0 0 11 11" style="width: 22px; height: 22px; margin: -2px" aria-hidden="true"><path d={batteryPath(battery.percent)} /></svg>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="17" height="10" rx="3" /><path d="M22 10.5v3" /><rect class="fill" x="5" y="9.5" width={(12 * battery.percent) / 100} height="5" rx="1" stroke="none" /></svg>{/if}
       {batteryText(battery)}
     {/if}
   </span>

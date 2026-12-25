@@ -53,11 +53,6 @@ describe('karşılama', () => {
     const bare = tourSteps({ toggle: '', approve: '', deny: '' });
     expect(bare[2]?.text).not.toContain('onaylar');
     expect(bare[1]?.text.endsWith('ayrıntı.')).toBe(true);
-    // Sekmeler: mini yok, panel doğrudan açılır; sabitlenenler altta.
-    const flat = tourSteps({ toggle: 'Ctrl+Alt+Z', approve: '', deny: '' }, true);
-    expect(flat[1]?.text).toContain('Panel açılır');
-    expect(flat[1]?.text).not.toContain('Küçük görünüm');
-    expect(flat[1]?.text.length).toBeLessThanOrEqual(140);
   });
 
   it('renk alanı yalnız onay adımında; her adımın Zody ruh hâli var; tur kısa kalır', () => {

@@ -4,6 +4,8 @@
   import { onDestroy, onMount } from 'svelte';
   import { call } from '../../lib/ipc';
   import { pinLetter } from '../../lib/pins';
+  import Pix from './Pix.svelte';
+  import { MENU_PIXELS } from './pixel-panel';
   import type { MenuView } from './widgets';
 
   let { close, demo }: { close: () => Promise<void>; demo?: MenuView } = $props();
@@ -82,8 +84,8 @@
 
 <svelte:window onkeydown={keys} />
 
-{#snippet glyph(name: string)}
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name] ?? ICONS.open} /></svg>
+{#snippet glyph(name: string, box = 16)}
+  <Pix name={MENU_PIXELS[name] ?? 'ne'} {box}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name] ?? ICONS.open} /></svg></Pix>
 {/snippet}
 
 {#if view}
@@ -105,7 +107,7 @@
       {#each view.windows as w (w.hwnd)}
         <div class="win">
           <button type="button" class="mi" role="menuitem" title={w.title} onclick={() => pick(`win|${w.hwnd}`)}>{@render glyph('window')}<span>{w.title}</span></button>
-          <button type="button" class="x" title="Pencereyi kapat" aria-label="{w.title}: pencereyi kapat" onclick={() => closeWindow(w.hwnd)}>{@render glyph('close')}</button>
+          <button type="button" class="x" title="Pencereyi kapat" aria-label="{w.title}: pencereyi kapat" onclick={() => closeWindow(w.hwnd)}>{@render glyph('close', 12)}</button>
         </div>
       {/each}
       {#each view.sections as section, i (i)}

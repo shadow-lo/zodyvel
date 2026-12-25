@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:default",
     "core:app:default",
+    "allow-dock-get",
     "allow-dock-icon",
     "allow-dock-preview-close",
     "allow-dock-preview-focus",

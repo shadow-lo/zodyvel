@@ -8,7 +8,7 @@ import { FINISH_SIZE, IDLE_H, NOTCH_H, NOTCH_MIN_W, notchShown, notchWidth } fro
 import type { MotionLevel } from '../../lib/motion';
 import type { Notice } from '../../lib/notice';
 import type { ApprovalRequest } from '../../lib/types';
-import { CARD_SIZE, cardSize, LIST_PAD, ROW_H, WRITE_H } from '../../lib/notice-card';
+import { CARD_SIZE, cardSize, DENIED_PAD, DENIED_ROW_H, LIST_PAD, ROW_H, WRITE_H } from '../../lib/notice-card';
 import { play } from '../../dock/flip';
 import { HIDDEN, NOTCH, WINDOW, type Size } from '../levels';
 import type { IslandShell } from './shell.svelte';
@@ -56,8 +56,11 @@ export class Stage {
   on = $derived(this.card !== null);
   /** Kartın kendisi; altındaki liste ya da yazı kutusu hariç. */
   face = $derived.by<Size>(() => (this.card?.finish ? FINISH_SIZE : this.card ? cardSize(this.card, this.request) : CARD_SIZE));
+  /** Engellenen işlemler kartının oturumu (satırlar canlı: denenen düşer, yenisi eklenir). */
+  denied = $derived.by(() => (this.card?.denied ? (this.#s.ctx.agents.find(a => a.id === this.card?.denied?.session) ?? null) : null));
   size = $derived.by<Size>(() => {
-    const extra = this.mode === 'write' ? WRITE_H : this.mode === 'list' ? this.#s.notices.rows.length * ROW_H + LIST_PAD : 0;
+    const blocked = this.denied?.denied?.length ?? 0;
+    const extra = this.mode === 'write' ? WRITE_H : this.mode === 'list' ? this.#s.notices.rows.length * ROW_H + LIST_PAD : blocked ? blocked * DENIED_ROW_H + DENIED_PAD : 0;
     return { w: this.face.w, h: this.face.h + extra };
   });
 
@@ -101,7 +104,7 @@ export class Stage {
   get rest(): Size {
     const { view, width } = this.#s.notch;
     if (!notchShown(view)) return this.#s.dock ? HIDDEN : NOTCH;
-    if (!view.lead && !view.notice?.held && !view.notice?.small && !view.bubbles.length && !this.#s.notices.parked) return { w: NOTCH_MIN_W, h: IDLE_H };
+    if (!view.lead && !view.notice?.held && !view.notice?.small && !view.notice?.denied && !view.bubbles.length && !this.#s.notices.parked) return { w: NOTCH_MIN_W, h: IDLE_H };
     return { w: notchWidth(width || 120), h: NOTCH_H };
   }
 

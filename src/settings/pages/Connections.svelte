@@ -102,7 +102,7 @@
     <div class="body">
       {#if item.error}<p class="err">{item.error}</p>{/if}
       {#if !item.hookReady}<p class="err">Köprü (zodyvel-hook.exe) bulunamadı.</p>{/if}
-      {#if item.needsUpdate}<p class="warn">Kayıtlar eski: seçenekli soruları cevaplamak ve planları adadan onaylamak için “Güncelle”ye bas.</p>{/if}
+      {#if item.needsUpdate}<p class="warn">Kayıtlar eski: adadaki bazı özellikler (soru cevaplama, plan onayı, engellenen işlemler) çalışmaz. “Güncelle”ye bas.</p>{/if}
       {#if item.installed}
         <p class="sub">
           {#if item.lastEventAt}

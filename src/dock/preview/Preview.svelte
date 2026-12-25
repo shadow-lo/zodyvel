@@ -5,8 +5,9 @@
   import { onMount, tick } from 'svelte';
   import { call, on } from '../../lib/ipc';
   import { pinLetter } from '../../lib/pins';
-  import { applyTheme } from '../../lib/theme';
   import type { Settings } from '../../lib/types';
+  import Pix from '../flyout/Pix.svelte';
+  import { panelLook } from '../panel-look.svelte';
   import { toSlot } from './slots';
 
   type Card = { hwnd: number; title: string };
@@ -17,9 +18,8 @@
   let iconKey = '';
   let list: HTMLElement | undefined = $state();
 
-  const theme = (s: Settings | undefined) => {
-    if (s) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
-  };
+  const look = panelLook();
+  const theme = (s: Settings | undefined) => s && look.settings(s);
 
   async function apply(next: Show | null | undefined) {
     if (!next) return;
@@ -58,7 +58,9 @@
 </script>
 
 <div
-  class="prev"
+  class="prev {look.class}"
+  data-tone={look.tone}
+  style={look.style}
   role="presentation"
   onpointerenter={() => void call('dock_preview_hover', { inside: true })}
   onpointerleave={() => void call('dock_preview_hover', { inside: false })}
@@ -79,7 +81,7 @@
                 void call('dock_preview_close', { hwnd: card.hwnd });
               }}
             >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+              <Pix name="x" box={13}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></Pix>
             </button>
           </div>
           <div class="thumb" data-hwnd={card.hwnd}></div>

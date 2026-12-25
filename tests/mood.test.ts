@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentMood, isTired, liveAgent, moodFor, NO_STREAK, pickLead, QUIET_MS, REST_MS, SLEEP_MS, TIRED_MS, trackWork, type MoodInput } from '../src/lib/mood';
+import { agentMood, HOLD_QUIET_MS, isTired, liveAgent, moodFor, NO_STREAK, pickLead, QUIET_MS, REST_MS, SLEEP_MS, TIRED_MS, trackWork, type MoodInput } from '../src/lib/mood';
 import type { AgentSession } from '../src/lib/types';
 
 const calm: MoodInput = { approvals: 0, errors: false, working: 0, musicPlaying: false, done: false, asleep: false };
@@ -44,6 +44,12 @@ describe('pickLead', () => {
 });
 
 describe('liveAgent', () => {
+  it('arka plan işini bekleyen oturum bir saat çalışıyor sayılır', () => {
+    const holding = { ...base, holding: true };
+    expect(liveAgent(holding, QUIET_MS + 1).status).toBe('running');
+    expect(liveAgent(holding, HOLD_QUIET_MS + 1).status).toBe('waiting_input');
+  });
+
   const base: AgentSession = {
     id: 'a', tool: 'claude', project: 'Demo', status: 'running', step: 'Düzenliyor', startedAt: 0, lastSeen: 0, demo: false,
     steps: [{ id: 1, kind: 'edit', target: 'a.ts', label: '', at: 0, state: 'done', sub: false }],

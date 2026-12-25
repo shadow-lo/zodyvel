@@ -20,11 +20,15 @@
 //! - Adadan görev (boştaki AI aracı oturumu): tur sonunda arka planda bekleyen köprü (`asyncRewake`)
 //!   oturum başına bir tanedir; görev gelince AI aracı uyanır. Yeni tur, oturum sonu ya da kopan köprü
 //!   bekleyeni kaldırır.
+//! - Arka plan işi: tur biterken kendiliğinden bitecek iş sürüyorsa "Bitti" denmez, oturum çalışıyor kalır
+//!   (`holding`). İş bitince araç oturumu kendisi uyandırır (`wake`): bu yeni istek değil, aynı turun devamıdır.
+//! - Otomatik modun engellediği işlemler (`PermissionDenied`) yeni isteğe kadar oturumda, bellekte tutulur.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use zodyvel_hook::risk::{self, Risk};
 use zodyvel_hook::{ASK_TOOL, CODEX_ASK_TOOL, Decision, Mode, PLAN_TOOL, Provider};
 
 use super::describe::{self, Kind, Raw};
@@ -39,6 +43,9 @@ const MAX_TODOS: usize = 30;
 const MAX_CHANGED: usize = 40;
 const MAX_NOTES: usize = 5;
 const MAX_REPLY: usize = 4000;
+const MAX_DENIED: usize = 5;
+/// "Yeniden denesin" notunun komut dışındaki payı: komut bundan uzunsa nota eksiksiz sığmaz, düğme çıkmaz.
+const RETRY_ROOM: usize = 400;
 
 /// Örnek plan (Ayarlar ve ada "Örnek plan"): kartın Markdown görünümünü denemek için.
 const DEMO_PLAN: &str = "# Kullanım özeti kartı\n\nAI ayrıntısına bugünün ve bu haftanın token/maliyet özetini ekle.\n\n## Adımlar\n\n1. `usage.rs`: Claude günlüklerini **yalnız panel açıkken** oku\n2. Model başına fiyat tablosu, bilinmeyen modelde maliyet yok\n3. Ada: mini görünümde küçük hap, ayrıntıda 7 günlük çubuklar\n\n## Dikkat\n\n- Boştayken hiçbir şey okunmaz\n- Kapalıyken hiçbir veri okunmaz\n\n```ts\nexport function cost(usage: Usage): number\n```\n";
@@ -228,6 +235,66 @@ pub enum Status {
     Error,
 }
 
+/// Tur biterken arka planda süren iş (köprünün `background` özeti).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Background {
+    pub id: String,
+    /// Aracın verdiği tür: "shell", "subagent"…
+    pub kind: String,
+    pub name: String,
+    /// Kendiliğinden bitmesi beklenmeyen iş (geliştirme sunucusu, izleme): "Bitti"yi bekletmez.
+    pub open: bool,
+    /// Ajan yanıtlarken arkada ilk görüldüğü an (araç işin kendi başlangıcını yollamıyor).
+    pub since: u64,
+}
+
+fn background(payload: &Value, before: &[Background], now: u64) -> Vec<Background> {
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+    let list = payload.get("background").and_then(Value::as_array).into_iter().flatten();
+    list.map(|t| {
+        let id = s(t, "id");
+        let since = before.iter().find(|b| !id.is_empty() && b.id == id).map_or(now, |b| b.since);
+        Background { id, kind: s(t, "kind"), name: s(t, "name"), open: t.get("open").and_then(Value::as_bool).unwrap_or(true), since }
+    })
+    .collect()
+}
+
+/// Otomatik modun engellediği işlem.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Denied {
+    pub id: u64,
+    pub action: String,
+    /// Tek satırlık özet; metin bundan uzunsa `more` ve (oturum ayrıntısında) `full` doludur.
+    pub detail: String,
+    pub more: bool,
+    pub full: Option<String>,
+    /// Metnin tamamı elde yok (çok uzun).
+    pub clipped: bool,
+    pub reason: String,
+    /// Yeniden denemenin bir anlamı var mı (otomatik mod hiç karar veremediyse yok).
+    pub retry: bool,
+    pub at: u64,
+    /// İşlemi alt ajan denedi.
+    pub sub: bool,
+    /// "Yeniden denesin" denildi: sonuç gelene ya da tur bitene kadar düğme yeniden çıkmaz.
+    pub sent: bool,
+    /// Sırada bekleyen yeniden deneme notu; not geri alınırsa düğme geri gelir.
+    #[serde(skip)]
+    note: Option<u64>,
+    /// Aracın sorduğu eksiksiz metin (nota bu yazılır).
+    #[serde(skip)]
+    whole: String,
+    /// Aynı işlemi tanımak için araç adı ve girdi.
+    #[serde(skip)]
+    key: String,
+}
+
+fn denied_key(tool: &str, input: &Value) -> String {
+    format!("{tool} {input}")
+}
+
 /// L1: limite takılmış turun bekleyişi.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -313,6 +380,12 @@ pub struct Session {
     pub missed: bool,
     /// L1: tur plan limitine takıldı; köprü arka planda "devam" kararını bekliyor.
     pub limit: Option<LimitHold>,
+    /// Son tur biterken süren arka plan işleri.
+    pub background: Vec<Background>,
+    /// Ajan yanıtladı ama arka plan işi sürüyor: oturum çalışıyor görünür, iş bitince araç kendiliğinden devam eder.
+    pub holding: bool,
+    /// Bu istekte otomatik modun engelledikleri, eskiden yeniye.
+    pub denied: Vec<Denied>,
     #[serde(skip)]
     task_seq: u32,
     /// AI aracı masaüstünde Remote Control / proje dizisinden açılmış oturum: yerel istemde kimse
@@ -353,6 +426,9 @@ impl Session {
             attach: false,
             missed: false,
             limit: None,
+            background: Vec::new(),
+            holding: false,
+            denied: Vec::new(),
             task_seq: 0,
             remote: false,
         }
@@ -448,7 +524,16 @@ pub struct ApprovalView {
     pub project: String,
     pub kind: RequestKind,
     pub action: String,
+    /// Tek satırlık özet; geride metin kaldıysa "…" ile biter ve `full` doludur.
     pub detail: String,
+    /// Özet eksikse onaylanacak metnin tamamı (çok satırlı ya da uzun komut).
+    pub full: Option<String>,
+    /// Metnin tamamı elde yok (çok uzun ya da eski köprü kırptı): adadan izin verilemez, yalnız reddedilir.
+    pub clipped: bool,
+    /// Toplu silme, proje dışına yazma, zorla push. Doluysa izin yalnız tam kartta, tek seferlik verilir:
+    /// kısayol, küçük kart, telefon ve "her zaman" geçmez.
+    #[serde(serialize_with = "risks_json")]
+    pub risks: Vec<Risk>,
     /// Yalnız soru isteklerinde dolu.
     pub questions: Vec<Question>,
     pub created_at: u64,
@@ -465,6 +550,10 @@ pub struct ApprovalView {
     /// Yalnız plan isteklerinde: planın Markdown metni.
     pub plan: Option<String>,
     pub demo: bool,
+}
+
+fn risks_json<S: serde::Serializer>(risks: &[Risk], s: S) -> Result<S::Ok, S::Error> {
+    risk::to_value(risks).serialize(s)
 }
 
 struct Approval {
@@ -500,6 +589,11 @@ pub const SUMMARY_STEPS: usize = 12;
 pub const SUMMARY_REPLY: usize = 600;
 
 impl Session {
+    /// Ajan şu an işte mi? Yalnız arka plan işini bekleyen oturum boştadır: yeni görev alabilir.
+    fn busy(&self) -> bool {
+        self.status == Status::WaitingApproval || (self.status == Status::Running && !self.holding)
+    }
+
     /// Özet hâli: son `SUMMARY_STEPS` adım ve son cevabın başı; geri kalan alanlar aynı.
     fn summarize(&mut self) {
         let extra = self.steps.len().saturating_sub(SUMMARY_STEPS);
@@ -509,6 +603,7 @@ impl Session {
         {
             reply.truncate(cut);
         }
+        self.denied.iter_mut().for_each(|d| d.full = None);
     }
 }
 
@@ -578,7 +673,7 @@ impl State {
         let mut agents = self.sessions.clone();
         for agent in &mut agents {
             let launched = self.launched.iter().find(|l| l.session_id == agent.id);
-            let direct = launched.is_some_and(|l| l.live) && !matches!(agent.status, Status::Running | Status::WaitingApproval);
+            let direct = launched.is_some_and(|l| l.live) && !agent.busy();
             agent.can_task = direct || self.waiters.iter().any(|w| w.session_id == agent.id && !w.limit);
             agent.task_no = launched.and_then(|l| l.no);
             agent.attach = launched.is_some_and(|l| l.live);
@@ -717,9 +812,24 @@ impl State {
                 // Araçta yeni istek: limit bekleyişi de (köprüsü dahil) kapanır.
                 // Kullanıcı araçta yazdı: tur sonundaki görev bekleyicisi boş yanıtla kapanır.
                 self.waiters.retain(|w| w.session_id != id);
-                self.push_step(&id, Kind::Prompt, "", "Yeni istek", "", Raw::None, now);
-                self.start_turn(&id, now);
-                update = Some((Status::Running, "İsteğin üzerinde çalışıyor".into()));
+                if payload.get("wake").and_then(Value::as_bool) == Some(true) {
+                    // Biten arka plan işi uyandırdı: istek yok, tur sürüyor. "Bitti" denmişse yeni süre başlar.
+                    let ended = self.session(&id).is_none_or(|s| s.turn_started_at.is_none() || s.turn_ended_at.is_some());
+                    if ended {
+                        self.start_turn(&id, now);
+                    }
+                    if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
+                        session.holding = false;
+                    }
+                    update = Some((Status::Running, "Arka plan işinin sonucuna bakıyor".into()));
+                } else {
+                    self.push_step(&id, Kind::Prompt, "", "Yeni istek", "", Raw::None, now);
+                    self.start_turn(&id, now);
+                    if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
+                        session.denied.clear();
+                    }
+                    update = Some((Status::Running, "İsteğin üzerinde çalışıyor".into()));
+                }
             }
             "PreToolUse" => {
                 // Plan araçta onaylandıysa oturum işe geçer: bekleyen plan kartı kalkar.
@@ -733,6 +843,7 @@ impl State {
                 self.push_step_as(&id, kind, &target, "", tool_name, raw, now, Some((use_id, agent_id)));
                 if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
                     session.apply_todos(tool_name, &input);
+                    session.holding &= subagent;
                 }
                 if tool_name == ASK_TOOL || tool_name == CODEX_ASK_TOOL {
                     let asked = questions(&input);
@@ -761,6 +872,11 @@ impl State {
                 let stats = payload.get("diff_stat").map(file_stats).unwrap_or_default();
                 self.finish_step_as(&id, tool_name, use_id, output, StepState::Done, stats);
                 self.resolve_matching(&id, tool_name, &input);
+                // Yeniden denendi ve geçti: engel kalmadı.
+                if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id && !s.denied.is_empty()) {
+                    let key = denied_key(tool_name, &input);
+                    session.denied.retain(|d| d.key != key);
+                }
                 if !self.approvals.iter().any(|a| a.view.session_id == id) {
                     update = Some((Status::Running, self.session(&id).map(|s| s.step.clone()).unwrap_or_default()));
                 }
@@ -768,6 +884,14 @@ impl State {
             "PostToolUseFailure" => {
                 self.finish_step_as(&id, tool_name, use_id, None, StepState::Failed, Vec::new());
                 self.resolve_matching(&id, tool_name, &input);
+            }
+            "PermissionDenied" => {
+                self.finish_step_as(&id, tool_name, use_id, None, StepState::Failed, Vec::new());
+                self.add_denied(&id, tool_name, use_id, &input, payload, now);
+                // Biten oturumun açık arka plan ajanı engellendiyse oturum "çalışıyor"a dönmez.
+                if self.session(&id).is_some_and(|s| s.status == Status::Running) {
+                    update = Some((Status::Running, "Otomatik mod bir işlemi engelledi".into()));
+                }
             }
             // Soru adadan cevaplanmadıysa araç kendi penceresinde sorar; burada beklenecek karar yok.
             "PermissionRequest" if tool_name == ASK_TOOL => {
@@ -807,7 +931,17 @@ impl State {
                 }
             }
             "PermissionRequest" => {
-                let (action, detail) = describe::approval(tool_name, &input);
+                // Yeni köprü metnin tamamını gönderir; eskisinde kırpılmış girdi kalır.
+                let whole = text(payload, "approval_text").map(str::to_owned);
+                let clipped = match whole {
+                    Some(_) => payload.get("approval_cut").and_then(Value::as_bool) == Some(true),
+                    None => zodyvel_hook::looks_clipped(&input),
+                };
+                let whole = whole.unwrap_or_else(|| zodyvel_hook::approval_text(tool_name, &input));
+                let (action, detail) = describe::approval(tool_name, &input, &whole);
+                let full = (tool_name != "apply_patch" && detail != whole.trim()).then_some(whole);
+                // Eski köprü risk göndermez: girdiden, diske bakmadan bulunur (bağlantılar çözülmez).
+                let risks = risk::from_value(payload.get("risk")).unwrap_or_else(|| risk::find_lexical(tool_name, &input, cwd));
                 let request_id = self.next_id("req", now);
                 let live = mode == Mode::Interactive;
                 let (sender, receiver) = if live {
@@ -820,7 +954,7 @@ impl State {
                 let (tool, key) = (tool_name.to_owned(), input.to_string());
                 self.push_request(&id, provider, RequestKind::Permission, action, detail, Vec::new(), live, now, request_id.clone(), sender);
                 // Kalıcı izin yalnız AI aracında (Codex bu alanı henüz desteklemiyor).
-                let always_index = (provider == Provider::Claude).then(|| zodyvel_hook::always_choice(payload)).flatten();
+                let always_index = (provider == Provider::Claude && !clipped && risks.is_empty()).then(|| zodyvel_hook::always_choice(payload)).flatten();
                 let always = always_index.and_then(|i| payload.get("permission_suggestions")?.get(i)).and_then(describe::always_label);
                 // Yeni köprü sayıları tam metinden gönderir; eski köprüde kırpılmış metinden hesaplanır
                 // ("Write" için dosya okunmaz).
@@ -836,6 +970,9 @@ impl State {
                     approval.raw = raw;
                     approval.view.always = always;
                     approval.view.files = files;
+                    approval.view.full = full;
+                    approval.view.clipped = clipped;
+                    approval.view.risks = risks;
                 }
                 pending = receiver.map(|receiver| Pending { id: request_id, receiver, timeout_secs: zodyvel_hook::DECISION_TIMEOUT_SECS });
                 update = Some((Status::WaitingApproval, "Onayını bekliyor".into()));
@@ -851,7 +988,7 @@ impl State {
                 }
                 // AI aracı, tur bittikten ~1 dk sonra istem boşta kaldığında da bunu gönderir: bu bir soru
                 // değil. Biten/bekleyen oturumun durumu değişmez; yalnız Stop gelmeden biten tur (Esc) kapanır.
-                Some("idle_prompt") if self.session(&id).is_some_and(|s| s.status == Status::Running) => {
+                Some("idle_prompt") if self.session(&id).is_some_and(|s| s.status == Status::Running && !s.holding) => {
                     self.finish_step(&id, "", None, StepState::Failed, Vec::new());
                     update = Some((idle, "Durduruldu".into()));
                 }
@@ -860,21 +997,29 @@ impl State {
             "Stop" => {
                 self.cancel_for(&id);
                 let reply = text(payload, "last_assistant_message").map(str::trim).filter(|m| !m.is_empty());
+                let background = background(payload, self.session(&id).map_or(&[], |s| s.background.as_slice()), now);
+                let ending = background.iter().filter(|b| !b.open).count();
                 if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
                     session.last_reply = reply.map(|m| m.chars().take(MAX_REPLY).collect());
-                    session.subagents = 0;
+                    session.subagents = background.iter().filter(|b| !b.open && b.kind == "subagent").count() as u32;
+                    session.holding = ending > 0;
+                    session.background = background;
                 }
-                let summary = reply.map(|m| describe::short(m, 60));
-                let step = summary.clone().map(|m| format!("Tur tamamlandı · {m}")).unwrap_or_else(|| "Tur tamamlandı".into());
-                self.push_step(&id, Kind::Done, &summary.unwrap_or_default(), "Tur tamamlandı", "", Raw::None, now);
+                let summary = reply.map(|m| describe::short(m, 60)).unwrap_or_default();
+                let label = if ending > 0 { "Yanıtladı" } else { "Tur tamamlandı" };
+                self.push_step(&id, Kind::Done, &summary, label, "", Raw::None, now);
                 self.finish_step(&id, "", None, StepState::Done, Vec::new());
-                self.end_turn(&id, now);
-                update = Some((Status::Done, step));
+                if ending > 0 {
+                    update = Some((Status::Running, format!("Arka planda {ending} iş sürüyor")));
+                } else {
+                    self.end_turn(&id, now);
+                    let step = if summary.is_empty() { label.to_owned() } else { format!("{label} · {summary}") };
+                    update = Some((Status::Done, step));
+                }
             }
             "StopFailure" => {
                 self.cancel_for(&id);
-                let limited = text(payload, "error") == Some("rate_limit");
-                let label = if limited { "Plan limitine takıldı" } else { "Tur hatayla durdu" };
+                let label = describe::stop_reason(text(payload, "error"));
                 self.push_step(&id, Kind::Error, "", label, "", Raw::None, now);
                 self.finish_step(&id, "", None, StepState::Failed, Vec::new());
                 if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
@@ -993,10 +1138,87 @@ impl State {
         }
     }
 
+    /// Otomatik modun engellediği işlemi oturuma yazar; aynı işlem yeniden engellendiyse kaydı yenilenir.
+    fn add_denied(&mut self, id: &str, tool: &str, use_id: &str, input: &Value, payload: &Value, now: u64) {
+        self.counter += 1;
+        let denied_id = self.counter;
+        let whole = text(payload, "approval_text").map_or_else(|| zodyvel_hook::approval_text(tool, input), str::to_owned);
+        let (action, detail) = describe::approval(tool, input, &whole);
+        let more = detail != whole.trim();
+        let clipped = payload.get("approval_cut").and_then(Value::as_bool) == Some(true);
+        let fits = whole.chars().count() + RETRY_ROOM <= zodyvel_hook::MAX_NOTE;
+        let info = payload.get("denied").cloned().unwrap_or(Value::Null);
+        let key = denied_key(tool, input);
+        let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
+        if let Some(step) = session.steps.iter_mut().rev().find(|s| !use_id.is_empty() && s.use_id == use_id) {
+            step.label = "Otomatik mod engelledi".into();
+        }
+        session.denied.retain(|d| d.key != key);
+        session.denied.push(Denied {
+            id: denied_id,
+            action,
+            detail,
+            more,
+            full: more.then(|| whole.clone()),
+            clipped,
+            reason: text(&info, "reason").unwrap_or("Neden belirtilmedi").to_owned(),
+            retry: !clipped && fits && info.get("retry").and_then(Value::as_bool) == Some(true),
+            at: now,
+            sub: payload.get("agent_id").and_then(Value::as_str).is_some_and(|a| !a.is_empty()),
+            sent: false,
+            note: None,
+            whole,
+            key,
+        });
+        if session.denied.len() > MAX_DENIED {
+            session.denied.remove(0);
+        }
+    }
+
     /// Tur bitti (ya da hatayla durdu): bitiş anı "Bitti" bildirimindeki süre için saklanır.
     fn end_turn(&mut self, id: &str, now: u64) {
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
+            session.holding = false;
             session.turn_ended_at = Some(now);
+            session.denied.retain(|d| !d.sent);
+        }
+    }
+
+    /// "Yeniden denesin": gönderilecek yazı ve not olarak mı (çalışan oturum) görev olarak mı (boştaki) gideceği.
+    /// Yazı izin vermez; işlem yine otomatik modun denetiminden geçer.
+    pub fn retry_text(&self, session_id: &str, denied_id: u64) -> Result<(String, bool), String> {
+        let session = self.session(session_id).ok_or("Bu oturum artık yok.")?;
+        let denied = session.denied.iter().find(|d| d.id == denied_id).ok_or("Bu işlem artık listede yok.")?;
+        if denied.sent {
+            return Err("Zaten istendi.".into());
+        }
+        if !denied.retry {
+            return Err("Bu işlem adadan yeniden denenemiyor.".into());
+        }
+        let taskable = self.waiters.iter().any(|w| w.session_id == session_id && !w.limit) || self.launched_live(session_id);
+        let as_note = session.busy() || (session.holding && !taskable);
+        let text = format!(
+            "Otomatik modun engellediği şu işlemi yeniden denemeni istiyorum ({}):\n\n{}\n\nAynısını bir kez dene. Bu mesaj izin kurallarını değiştirmez: yine engellenirse başka yoldan deneme, nedenini yazıp bana sor.",
+            denied.action,
+            denied.whole.trim()
+        );
+        Ok((text, as_note))
+    }
+
+    /// İstek yola çıktı: bekleyen notla eşlenir.
+    pub fn retry_sent(&mut self, session_id: &str, denied_id: u64, as_note: bool) {
+        let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) else { return };
+        let note = if as_note { session.notes.last().map(|n| n.id) } else { None };
+        if let Some(denied) = session.denied.iter_mut().find(|d| d.id == denied_id) {
+            denied.sent = true;
+            denied.note = note;
+        }
+    }
+
+    /// "Kalsın": işlem listeden çıkar, araca bir şey gitmez.
+    pub fn denied_dismiss(&mut self, session_id: &str, denied_id: u64) {
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
+            session.denied.retain(|d| d.id != denied_id);
         }
     }
 
@@ -1025,6 +1247,9 @@ impl State {
                 kind,
                 action,
                 detail,
+                full: None,
+                clipped: false,
+                risks: Vec::new(),
                 questions,
                 created_at: now,
                 expires_at: live.then(|| now + zodyvel_hook::decision_timeout(if kind == RequestKind::Plan { PLAN_TOOL } else { "" }) * 1000),
@@ -1089,7 +1314,14 @@ impl State {
         let session = self.sessions.iter_mut().find(|s| s.id == session_id).ok_or("Bu oturum artık yok.")?;
         let before = session.notes.len();
         session.notes.retain(|n| n.id != note_id);
-        if session.notes.len() == before { Err("Bu not zaten iletildi.".into()) } else { Ok(()) }
+        if session.notes.len() == before {
+            return Err("Bu not zaten iletildi.".into());
+        }
+        if let Some(denied) = session.denied.iter_mut().find(|d| d.note == Some(note_id)) {
+            denied.sent = false;
+            denied.note = None;
+        }
+        Ok(())
     }
 
     /// Tur sonunda arka planda görev bekleyen köprü (yalnız AI aracı, adadan onay modu). Oturumun
@@ -1196,7 +1428,7 @@ impl State {
             return Err("Görevi yaz.".into());
         }
         let session = self.session(session_id).ok_or("Bu oturum artık yok.")?;
-        if matches!(session.status, Status::Running | Status::WaitingApproval) {
+        if session.busy() {
             return Err("Oturum şu an çalışıyor; not olarak gönder.".into());
         }
         Ok(text)
@@ -1225,6 +1457,8 @@ impl State {
             session.status = Status::Done;
             session.status_since = now;
             session.step = "Durduruldu".into();
+            session.holding = false;
+            session.background.clear();
             session.last_seen = now;
             session.turn_ended_at = Some(now);
         }
@@ -1243,6 +1477,7 @@ impl State {
             session.status = Status::Running;
             session.status_since = now;
             session.step = "Görevini okuyor".into();
+            session.holding = false;
             session.last_seen = now;
         }
         Ok(text)
@@ -1279,6 +1514,7 @@ impl State {
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
             session.turn_started_at = Some(now);
             session.turn_ended_at = None;
+            session.holding = false;
             session.limit = None;
             session.changed.clear();
             session.turn_files = 0;
@@ -1343,6 +1579,11 @@ impl State {
         self.approvals.retain(|a| !matches(a));
     }
 
+    /// Bekleyen istek riskli mi (kısayol ve telefon izin veremez).
+    pub fn risky(&self, approval_id: &str) -> bool {
+        self.approvals.iter().any(|a| a.view.id == approval_id && !a.view.risks.is_empty())
+    }
+
     /// Adadan verilen karar. Yalnız canlı ve hâlâ bekleyen isteklere bir kez uygulanır.
     /// Onaya Onayla/Reddet, soruya yalnız sorulan her sorunun cevabı geçer.
     pub fn decide(&mut self, approval_id: &str, decision: Decision) -> Result<(), String> {
@@ -1350,6 +1591,9 @@ impl State {
         let approval = &mut self.approvals[index];
         if !approval.view.actionable {
             return Err("Bu isteğe ilgili araçta karar verilmeli.".into());
+        }
+        if approval.view.clipped && matches!(decision, Decision::Allow | Decision::AllowAlways(_)) {
+            return Err("Bu isteğin tamamı adada gösterilemiyor; izni ilgili araçta ver.".into());
         }
         let decision = match (approval.view.kind, decision) {
             (RequestKind::Question, Decision::Answer(answers)) => Decision::Answer(valid_answers(&approval.view.questions, &answers)?),
@@ -1529,6 +1773,9 @@ impl State {
                 kind,
                 action,
                 detail,
+                full: None,
+                clipped: false,
+                risks: Vec::new(),
                 questions: asked,
                 created_at: now,
                 expires_at: Some(now + timeout * 1000),
@@ -1621,6 +1868,149 @@ mod tests {
         let agent = s.snapshot().agents[0].clone();
         assert_eq!((agent.status, agent.step.as_str()), (Status::WaitingInput, "Durduruldu"));
         assert_eq!(agent.steps.last().map(|st| st.state), Some(StepState::Failed));
+    }
+
+    /// Olay gerçek yoldan geçer: köprünün ekleri ve kırpması dahil.
+    fn hook(s: &mut State, payload: Value, now: u64) {
+        let line = zodyvel_hook::envelope(Provider::Claude, Mode::Observe, &payload, zodyvel_hook::extras(&payload));
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        s.ingest(Provider::Claude, Mode::Observe, &sent["payload"], now);
+    }
+
+    fn work(kind: &str, command: &str) -> Value {
+        json!({ "id": "b1", "type": kind, "status": "running", "description": "Testler", "command": command })
+    }
+
+    #[test]
+    fn turn_is_not_done_while_background_work_runs() {
+        let mut s = State::default();
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "testleri çalıştır" })), 1);
+        hook(&mut s, event("Stop", json!({ "last_assistant_message": "Başlattım.", "background_tasks": [work("shell", "npm test")] })), 100);
+        let a = s.snapshot().agents[0].clone();
+        assert_eq!((a.status, a.holding, a.turn_ended_at, a.step.as_str()), (Status::Running, true, None, "Arka planda 1 iş sürüyor"));
+        assert_eq!((a.background[0].name.as_str(), a.last_reply.as_deref()), ("Testler", Some("Başlattım.")));
+        assert_eq!(a.steps.last().unwrap().label, "Yanıtladı");
+
+        // İstem boşta kaldı bildirimi "Durduruldu" sayılmaz.
+        hook(&mut s, event("Notification", json!({ "notification_type": "idle_prompt" })), 60_000);
+        assert!(s.snapshot().agents[0].holding);
+
+        // İş bitti: araç kendiliğinden devam eder, yeni istek yazılmaz, süre baştan başlamaz.
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "<task-notification>\n<task-id>b1</task-id>" })), 70_000);
+        let a = s.snapshot().agents[0].clone();
+        assert_eq!((a.status, a.holding, a.turn_started_at), (Status::Running, false, Some(1)));
+        assert_eq!(a.steps.iter().filter(|x| x.label == "Yeni istek").count(), 1);
+        hook(&mut s, event("Stop", json!({ "last_assistant_message": "Geçti.", "background_tasks": [] })), 80_000);
+        let a = s.snapshot().agents[0].clone();
+        assert_eq!((a.status, a.turn_ended_at, a.step.as_str()), (Status::Done, Some(80_000), "Tur tamamlandı · Geçti."));
+        assert!(a.background.is_empty() && !a.holding);
+    }
+
+    #[test]
+    fn open_work_and_old_versions_do_not_hold_the_turn() {
+        let mut s = State::default();
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "a" })), 1);
+        hook(&mut s, event("Stop", json!({ "background_tasks": [work("shell", "npm run dev")] })), 2);
+        let a = s.snapshot().agents[0].clone();
+        assert_eq!((a.status, a.holding, a.background.len()), (Status::Done, false, 1));
+        // "Bitti" denmiş oturum uyanırsa yeni süre başlar.
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "<task-notification>x" })), 50);
+        assert_eq!((s.snapshot().agents[0].turn_started_at, s.snapshot().agents[0].turn_ended_at), (Some(50), None));
+        hook(&mut s, event("Stop", json!({})), 60);
+        assert_eq!((s.snapshot().agents[0].status, s.snapshot().agents[0].background.len()), (Status::Done, 0));
+    }
+
+    #[test]
+    fn holding_session_takes_a_task_but_a_working_one_does_not() {
+        let mut s = State::default();
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "a" })), 1);
+        let id = s.snapshot().agents[0].id.clone();
+        s.launch(&id, Some(1));
+        assert!(s.direct_task(&id, "b", 2).is_err());
+        hook(&mut s, event("Stop", json!({ "background_tasks": [work("subagent", "")] })), 3);
+        assert_eq!((s.snapshot().agents[0].can_task, s.snapshot().agents[0].subagents), (true, 1));
+        // Arka plan ajanının adımı bekleyişi bozmaz, ana oturumunki bozar.
+        hook(&mut s, event("PreToolUse", json!({ "agent_id": "x", "tool_name": "Bash", "tool_input": { "command": "ls" } })), 4);
+        assert!(s.snapshot().agents[0].holding);
+        assert!(s.direct_task(&id, "b", 5).is_ok());
+        assert!(!s.snapshot().agents[0].holding);
+    }
+
+    #[test]
+    fn denied_action_can_be_asked_again_with_the_whole_command() {
+        let mut s = State::default();
+        let call = |name: &str, command: &str, reason: &str| {
+            event(name, json!({ "tool_name": "Bash", "tool_use_id": command, "tool_input": { "command": command }, "reason": reason }))
+        };
+        let first = |s: &State| s.snapshot().agents[0].denied[0].clone();
+        let long = format!("echo {}", "y".repeat(900));
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "a" })), 1);
+        let id = s.snapshot().agents[0].id.clone();
+        hook(&mut s, call("PermissionDenied", &long, "[Destructive or Unwanted Actions]"), 2);
+        s.sessions[0].can_note = true;
+
+        // Çalışan oturuma not: komutun tamamı, bir kez.
+        let denied = first(&s).id;
+        let (text, as_note) = s.retry_text(&id, denied).unwrap();
+        assert!(as_note && text.contains(&long) && text.chars().count() <= zodyvel_hook::MAX_NOTE);
+        s.add_note(&id, &text, true, 3).unwrap();
+        s.retry_sent(&id, denied, as_note);
+        assert!(first(&s).sent && s.retry_text(&id, denied).is_err());
+        // Not geri alınınca düğme geri gelir.
+        let note = s.snapshot().agents[0].notes[0].id;
+        s.remove_note(&id, note).unwrap();
+        assert!(!first(&s).sent);
+
+        // Tur bitince istenen ama denenmeyen işlem düşer; istenmeyen kalır.
+        s.retry_sent(&id, denied, false);
+        hook(&mut s, call("PermissionDenied", "rm a", "[Destructive or Unwanted Actions]"), 4);
+        hook(&mut s, event("Stop", json!({})), 5);
+        assert_eq!(s.snapshot().agents[0].denied.iter().map(|d| d.detail.as_str()).collect::<Vec<_>>(), ["rm a"]);
+        // Boştaki oturuma görev olarak gider; "Kalsın" yalnız listeden çıkarır.
+        let denied = first(&s).id;
+        assert!(!s.retry_text(&id, denied).unwrap().1);
+        s.denied_dismiss(&id, denied);
+        assert!(s.snapshot().agents[0].denied.is_empty() && s.retry_text(&id, denied).is_err());
+
+        // Nota sığmayan komut adadan yeniden denenmez.
+        hook(&mut s, call("PermissionDenied", &"y".repeat(1900), "[Destructive or Unwanted Actions]"), 6);
+        assert!(!first(&s).retry && s.retry_text(&id, first(&s).id).is_err());
+    }
+
+    #[test]
+    fn denied_action_is_kept_until_it_passes_or_a_new_request() {
+        let mut s = State::default();
+        let call = |name: &str, command: &str| {
+            event(name, json!({ "tool_name": "Bash", "tool_use_id": command, "tool_input": { "command": command }, "reason": "[Destructive or Unwanted Actions]" }))
+        };
+        let denied = |s: &State| s.snapshot().agents[0].denied.clone();
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "a" })), 1);
+        hook(&mut s, call("PreToolUse", "rm -rf build"), 2);
+        hook(&mut s, call("PermissionDenied", "rm -rf build"), 3);
+        let a = s.snapshot().agents[0].clone();
+        assert_eq!((a.status, a.steps.last().unwrap().state, a.steps.last().unwrap().label.as_str()), (Status::Running, StepState::Failed, "Otomatik mod engelledi"));
+        assert_eq!((a.denied[0].detail.as_str(), a.denied[0].reason.as_str(), a.denied[0].retry), ("rm -rf build", "Yıkıcı ya da istenmeyen işlem", true));
+
+        // Aynı işlem yeniden engellenirse kayıt çoğalmaz.
+        hook(&mut s, call("PermissionDenied", "rm -rf build"), 4);
+        assert_eq!((denied(&s).len(), denied(&s)[0].at), (1, 4));
+        // Uzun komutun tamamı ayrıntıda kalır, özet yayına girmez.
+        let long = format!("echo {}", "y".repeat(2000));
+        hook(&mut s, call("PermissionDenied", &long), 5);
+        assert_eq!(denied(&s)[1].full.as_deref(), Some(long.as_str()));
+        let summary = s.snapshot().into_summary();
+        assert!(summary.agents[0].denied[1].full.is_none() && summary.agents[0].denied[1].more);
+
+        hook(&mut s, call("PostToolUse", "rm -rf build"), 6);
+        assert_eq!(denied(&s).len(), 1);
+        for i in 0..10 {
+            hook(&mut s, call("PermissionDenied", &format!("rm {i}")), 7);
+        }
+        assert_eq!(denied(&s).len(), MAX_DENIED);
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "<task-notification>x" })), 8);
+        assert_eq!(denied(&s).len(), MAX_DENIED, "uyanma yeni istek değil");
+        hook(&mut s, event("UserPromptSubmit", json!({ "prompt": "b" })), 9);
+        assert!(denied(&s).is_empty());
     }
 
     #[test]
@@ -1739,6 +2129,68 @@ mod tests {
         assert!(s.decide(&pending.id, Decision::Deny).is_err());
         assert!(s.snapshot().approvals.is_empty());
         assert_eq!(s.snapshot().agents[0].status, Status::Running);
+    }
+
+    #[test]
+    fn approval_shows_the_whole_command_or_cannot_be_allowed() {
+        let mut s = State::default();
+        let ask = |s: &mut State, extra: Value| {
+            let mut e = event("PermissionRequest", json!({ "tool_name": "Bash", "tool_input": { "command": "echo ok\nrm -rf x" } }));
+            e.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap());
+            let pending = s.ingest(Provider::Claude, Mode::Interactive, &e, 10).expect("canlı istek");
+            let view = s.snapshot().approvals.last().unwrap().clone();
+            (pending, view)
+        };
+        // Eski köprü: metin girdiden gelir. Tek satırlık komutta ek metin yok.
+        let (_a, view) = ask(&mut s, json!({}));
+        assert_eq!((view.detail.as_str(), view.full.as_deref(), view.clipped), ("echo ok …", Some("echo ok\nrm -rf x"), false));
+        let (_b, view) = ask(&mut s, json!({ "tool_input": { "command": "ls" } }));
+        assert_eq!((view.detail.as_str(), view.full, view.clipped), ("ls", None, false));
+        // Yeni köprü: kırpılmamış metin.
+        let long = format!("{}\nrm -rf x", "e".repeat(2000));
+        let (_c, view) = ask(&mut s, json!({ "approval_text": long, "approval_cut": false }));
+        assert_eq!((view.full.as_deref(), view.clipped), (Some(long.as_str()), false));
+
+        // Tamamı elde yoksa: ret geçer, izin ve kalıcı izin geçmez.
+        let rule = json!([{ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "echo:*" }], "behavior": "allow", "destination": "session" }]);
+        let old = json!({ "tool_input": { "command": format!("{}…", "e".repeat(1200)) }, "permission_suggestions": rule });
+        for extra in [json!({ "approval_text": "echo", "approval_cut": true, "permission_suggestions": rule }), old] {
+            let (pending, view) = ask(&mut s, extra);
+            assert!(view.clipped && view.always.is_none());
+            assert!(s.decide(&pending.id, Decision::Allow).is_err());
+            assert!(s.decide(&pending.id, Decision::AllowAlways(0)).is_err());
+            s.decide(&pending.id, Decision::Deny).unwrap();
+            assert_eq!(pending.receiver.try_recv().unwrap(), Some(Decision::Deny));
+        }
+    }
+
+    #[test]
+    fn risky_request_is_marked_and_has_no_permanent_allow() {
+        let mut s = State::default();
+        let rule = json!([{ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "git push:*" }], "behavior": "allow", "destination": "session" }]);
+        let ask = |s: &mut State, command: &str, risk: Option<Value>| {
+            let mut e = event("PermissionRequest", json!({ "tool_name": "Bash", "tool_input": { "command": command }, "permission_suggestions": rule }));
+            if let Some(risk) = risk {
+                e["risk"] = risk;
+            }
+            let pending = s.ingest(Provider::Claude, Mode::Interactive, &e, 10).expect("canlı istek");
+            (pending, s.snapshot().approvals.last().unwrap().clone())
+        };
+        // Yeni köprünün bulduğu risk arayüze olduğu gibi gider.
+        let found = json!([{ "kind": "write", "bulk": false, "target": "C:\\baska\\a.txt", "outside": true, "link": true, "part": "a.txt" }]);
+        let (pending, view) = ask(&mut s, "ls", Some(found.clone()));
+        assert!(s.risky(&pending.id) && view.always.is_none());
+        assert_eq!(serde_json::to_value(&view).unwrap()["risks"], found);
+        assert!(s.decide(&pending.id, Decision::AllowAlways(0)).is_err(), "riskli istekte kalıcı izin yok");
+        s.decide(&pending.id, Decision::Allow).unwrap();
+        assert_eq!(pending.receiver.try_recv().unwrap(), Some(Decision::Allow), "tam karttan tek seferlik izin geçer");
+        // Yeni köprü "risk yok" dediyse yeniden aranmaz; eski köprüde girdiden bulunur.
+        let (pending, view) = ask(&mut s, "git push --force", Some(json!([])));
+        assert!(!s.risky(&pending.id) && view.always.is_some());
+        let (pending, view) = ask(&mut s, "git push --force origin main", None);
+        assert!(s.risky(&pending.id) && view.always.is_none());
+        assert_eq!(view.risks[0].target, "origin/main");
+        assert!(!s.risky("yok"));
     }
 
     #[test]
@@ -2404,6 +2856,24 @@ mod tests {
         let snap = s.snapshot();
         assert!(snap.agents.is_empty() && snap.approvals.is_empty());
         assert!(s.decide(&approval.id, Decision::Allow).is_err());
+    }
+
+    #[test]
+    fn stop_failure_says_why_through_the_bridge() {
+        // Olay köprüden geçtiği hâliyle denenir: neden alanı yolda düşerse hepsi aynı metne iner.
+        let step = |code: &str| {
+            let mut s = State::default();
+            s.ingest(Provider::Claude, Mode::Interactive, &event("UserPromptSubmit", json!({})), 1);
+            let failed = zodyvel_hook::slim(&event("StopFailure", json!({ "error": code, "last_assistant_message": "API Error" })));
+            s.ingest(Provider::Claude, Mode::Interactive, &failed, 2);
+            let agent = s.snapshot().agents[0].clone();
+            assert_eq!(agent.status, Status::Error);
+            agent.step
+        };
+        assert_eq!(step("rate_limit"), "Plan limitine takıldı");
+        assert_eq!(step("authentication_failed"), "Giriş gerekiyor");
+        assert_eq!(step("server_error"), "Sunucu hatası");
+        assert_eq!(step("yeni_bir_kod"), "Tur hatayla durdu");
     }
 
     fn limit_event(resets_at: Option<u64>) -> Value {

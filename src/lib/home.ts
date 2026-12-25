@@ -179,7 +179,7 @@ export function aiCard(agents: readonly AgentSession[], now: number): Extract<Ho
         : lead.status === 'running'
           ? lead.step || 'Çalışıyor'
           : lead.status === 'error'
-            ? `Hata verdi · ${since(lead.statusSince, now)}`
+            ? `${lead.step || 'Hata verdi'} · ${since(lead.statusSince, now)}`
             : `Bitti · ${since(lead.statusSince, now)}`;
   return { kind: 'ai', tone: TONE[lead.status], title: lead.project, sub, counts, session: lead.id };
 }

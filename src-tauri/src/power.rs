@@ -1,4 +1,4 @@
-//! Pil ve güç durumu: Bilgisayar ekranındaki pil, şarj ve düşük pil bildirimi.
+//! Pil ve güç durumu: Bilgisayar ekranındaki pil, şarj ve düşük pil bildirimi; uyanık tutmanın (`awake`) pil eşiği.
 //!
 //! Yoklama yok. Windows güç değişikliğini (şarja takma/çıkarma, pil yüzdesi, pil tasarrufu) ada
 //! penceresine `WM_POWERBROADCAST` ile bildirir; durum yalnız o an okunur (`GetSystemPowerStatus`, ucuz
@@ -163,7 +163,8 @@ fn system_battery_present() -> bool {
     *PRESENT.get_or_init(|| is_laptop(&battery_capabilities()))
 }
 
-fn read() -> Option<Battery> {
+/// O anki durum; sistem pili yoksa `None`.
+pub fn read() -> Option<Battery> {
     if !system_battery_present() {
         return None;
     }
@@ -191,6 +192,7 @@ pub fn init(app: &AppHandle, hwnd: Hwnd, enabled: bool) {
             && ENABLED.load(Ordering::Relaxed)
         {
             publish();
+            crate::awake::refresh();
         }
         unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
     }

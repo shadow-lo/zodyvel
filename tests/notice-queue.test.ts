@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ASK_SIZE, cardSize, cardView, leftText, OPTS_H, plain, quickAnswer, readable } from '../src/lib/notice-card';
+import { ASK_SIZE, cardSize, cardView, leftText, OPTS_H, plain, quickAnswer } from '../src/lib/notice-card';
+import { readable } from '../src/lib/approval';
 import { dropWhere, enqueue, lineUp, MAX_WAITING, noticeOf, rowOf, settleEntry, type Entry, type Incoming } from '../src/lib/notice-queue';
 import type { ApprovalRequest } from '../src/lib/types';
 
@@ -17,6 +18,9 @@ const request = (id: string, over: Partial<ApprovalRequest> = {}): ApprovalReque
   actionable: true,
   closedEarly: false,
   nativeOnly: false,
+  full: null,
+  clipped: false,
+  risks: [],
   files: [],
   always: null,
   plan: null,

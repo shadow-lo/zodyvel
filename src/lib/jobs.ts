@@ -263,8 +263,8 @@ export const LEVELS: { id: JobLevel; name: string; hint: string }[] = [
 ];
 
 export const MODELS: { id: JobModel; name: string }[] = [
-  { id: 'sonnet', name: 'Sonnet 5.5' },
-  { id: 'opus', name: 'Opus 5.5' },
+  { id: 'sonnet', name: 'Sonnet 5.6' },
+  { id: 'opus', name: 'Opus 5.6' },
 ];
 
 export const EFFORTS: { id: JobEffort; name: string }[] = [

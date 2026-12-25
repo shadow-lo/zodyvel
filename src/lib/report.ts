@@ -1,6 +1,6 @@
 // "Sorun bildir" metni: sürüm, Windows ve ekran bilgisi, açık özellikler ve ayıklanmış debug.log sonu.
 // Kişisel veri (yollar, kullanıcı adı, dosya adları) Rust tarafında ayıklanır (redact.rs); burada ayarlardan
-// yalnız anahtarlar yazılır, yüklenen ses dosyalarının adları ve kısayollar yazılmaz.
+// yalnız anahtarlar yazılır, yüklenen ses dosyalarının adları, kısayollar ve konum (şehir, koordinat) yazılmaz.
 
 import type { Settings } from './types';
 
@@ -12,6 +12,13 @@ export interface ReportInfo {
   debugOn: boolean;
   log: string | null;
 }
+
+/** Rapora yazılan özellikler: aç/kapa, sayı ve bilinen seçenekler. Serbest metin, liste ve konum yazılmaz; yeni bir
+ *  metin ayarı burada adı geçmeden rapora giremez. */
+const CHOICES: readonly string[] = ['limitResume', 'notchSide', 'notchStyle', 'widgetLook', 'drawerScope'];
+const PRIVATE: readonly string[] = ['weatherLat', 'weatherLon'];
+const reported = ([key, value]: [string, unknown]) =>
+  typeof value === 'boolean' || (typeof value === 'number' && !PRIVATE.includes(key)) || (typeof value === 'string' && CHOICES.includes(key));
 
 const onOff = (v: boolean) => (v ? 'açık' : 'kapalı');
 
@@ -31,7 +38,7 @@ export function reportText(info: ReportInfo, settings: Settings, webview: string
     `Görünüm: ${appearance.look === 'new' ? 'Yeni' : 'Klasik'} · tema ${appearance.theme} · zemin ${appearance.surface}`,
     `Modüller: ${Object.entries(modules).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => `${k} ${onOff(v as boolean)}`).join(', ')}`,
     `Ada: açılış ${island.reveal}, üzerine gelince ${island.hover}, selam ${onOff(island.peek)}, animasyon ${island.motion ?? (island.reduceMotion ? "off" : "full")}, ses ${onOff(island.sound)}, bildirim ${onOff(island.flash)}, ekran ${island.screen}, boyut %${island.size}`,
-    `Özellikler: ${Object.entries(features).map(([k, v]) => `${k} ${typeof v === 'boolean' ? onOff(v) : v}`).join(', ')}`,
+    `Özellikler: ${Object.entries(features).filter(reported).map(([k, v]) => `${k} ${typeof v === 'boolean' ? onOff(v) : v}`).join(', ')}, hava konumu ${features.weatherCity ? 'seçili' : 'boş'}`,
   ]);
   // Ayıklanan kayıt satır sonuyla biter (redact.rs); sondaki boş satır sayılmasın.
   const lines = info.log?.trimEnd() ?? null;

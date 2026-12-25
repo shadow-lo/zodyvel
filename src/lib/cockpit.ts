@@ -4,6 +4,7 @@
 // durur, en çok MAX_DONE kayıt; diske ve log'a yazılmaz.
 
 import { byUrgency } from './agent-view';
+import { readable } from './approval';
 import { since } from './format';
 import { greetWord } from './peek';
 import type { AgentSession, AgentStatus, ApprovalRequest } from './types';
@@ -246,8 +247,15 @@ function fileNote(a: Pick<AgentSession, 'changed'>): string {
   return `${a.changed.length} dosya${lines}`;
 }
 
+/** Kokpit kartındaki tek satıra sığan en uzun komut; uzununda kart "İzin ver" yerine "Aç" gösterir. */
+export const CARD_CODE = 34;
+
 /** Oturumun kartı. Onay isteği varsa kart onu söyler. */
-export function cardOf(a: AgentSession, approval: Pick<ApprovalRequest, 'id' | 'kind' | 'action' | 'detail' | 'actionable'> | null, now = Date.now()): SessionCard {
+export function cardOf(
+  a: AgentSession,
+  approval: (Pick<ApprovalRequest, 'id' | 'kind' | 'action' | 'detail' | 'actionable'> & Partial<Pick<ApprovalRequest, 'full' | 'clipped' | 'files' | 'risks'>>) | null,
+  now = Date.now(),
+): SessionCard {
   const name = sessionName(a);
   const base = { id: a.id, name, files: fileNote(a), tone: DOT[a.status], code: null as string | null, approvalId: null as string | null };
   if (a.status === 'waiting_approval' && !approval) {
@@ -255,7 +263,7 @@ export function cardOf(a: AgentSession, approval: Pick<ApprovalRequest, 'id' | '
     return { ...base, status: `Onay bekliyor · ${since(a.statusSince, now)}`, text: a.step || 'Onayını bekliyor', action: 'open' };
   }
   if (approval) {
-    const permission = approval.kind === 'permission' && approval.actionable;
+    const permission = approval.kind === 'permission' && approval.actionable && readable(approval) && approval.detail.length <= CARD_CODE;
     const what = approval.kind === 'question' ? 'Soru soruyor' : approval.kind === 'plan' ? 'Planını onaylaman bekleniyor' : 'Komut çalıştırmak istiyor';
     return {
       ...base,

@@ -122,13 +122,14 @@ export class NotchState {
   #dotsTarget = $derived.by<DotState>(() => {
     if (!this.dotsSlot) return 'bekliyor';
     const agents = this.#s.ctx.agents;
-    const running = agents.filter(a => a.status === 'running');
+    const running = agents.filter(a => a.status === 'running' && !a.holding);
     const { notice, fresh } = this.#s.notices;
     return dotTarget({
       approvals: this.#s.ctx.approvals.length,
       errors: agents.some(a => a.status === 'error'),
       working: running.length,
       busy: running.filter(a => a.steps.at(-1)?.state === 'now').length,
+      holding: agents.filter(a => a.status === 'running' && a.holding).length,
       done: agents.some(a => a.status === 'done'),
       notice: notice && fresh ? notice.mood : null,
       asleep: data.asleep,

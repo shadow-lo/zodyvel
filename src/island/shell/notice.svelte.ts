@@ -7,6 +7,7 @@ import { call, inTauri, on } from '../../lib/ipc';
 import { agentEvents, batteryNote, dueReminder, FLASH_MS, holdsResult, noticeFor, pushHeld, updateNote, type AgentEvent, type Notice, type Toast } from '../../lib/notice';
 import { approvalKey, dropWhere, enqueue, HOLD_MS, INSTANT_STALE_MS, lineUp, LONG_HOLD_MS, noticeOf, RESUME_MS, rowOf, settleEntry, type Entry, type Incoming } from '../../lib/notice-queue';
 import { MAX_ROWS } from '../../lib/notice-card';
+import { deniedAgent, deniedLeft, deniedText } from '../../lib/agent-hold';
 import { heldView } from '../../lib/live';
 import { doneToday, recordDone } from '../../lib/morning';
 import { nudgeFor } from '../../lib/nudge';
@@ -61,7 +62,7 @@ const AI_TABS = new Set(['ai', 'zody', 'cockpit']);
 
 /** Rahatsız etme'de de çıkanlar: kullanıcının kurduğu süre, mod ve plan; bastığı tuşun cevabı; içilen suyun teşekkürü. */
 const passes = ({ src }: Pick<Entry, 'src'>): boolean =>
-  src.type === 'timer' || src.type === 'mode' || src.type === 'event' || (src.type === 'toast' && Boolean(src.toast.quick || src.toast.finish?.kind === 'water'));
+  src.type === 'timer' || src.type === 'mode' || src.type === 'event' || (src.type === 'toast' && Boolean(src.toast.quick || src.toast.denied || src.toast.finish?.kind === 'water'));
 
 export class Notices {
   #s: IslandShell;
@@ -112,6 +113,17 @@ export class Notices {
     if (!r) return null;
     return { key: `small:${r.id}`, mood: 'attention', title: `${r.project} bekliyor`, detail: '', tab: 'ai', more: this.#smallAsks.length - 1 + this.parked, small: { id: r.id, until: r.expiresAt } };
   });
+  /** Kullanıcının kartta ya da ayrıntıda gördüğü engeller: işaret bir daha çıkmaz, işlem ayrıntıda durur. */
+  #deniedSeen = $state.raw<ReadonlySet<number>>(new Set());
+  /** 2B: otomatik mod bir işlemi engelledi. Kart ve ses yok; kapalı adada yalnız işaret. */
+  #deniedMark = $derived.by((): Notice | null => {
+    const a = deniedAgent(this.#s.ctx.agents, this.#deniedSeen);
+    return a ? this.#deniedNotice(a) : null;
+  });
+  #deniedNotice(a: IslandShell['ctx']['agents'][number]): Notice {
+    const left = deniedLeft(a).length;
+    return { key: `denied:${a.id}`, mood: 'attention', title: a.project, detail: left ? deniedText(left) : 'Yeniden denemesi istendi', tab: 'ai', more: 0, denied: { session: a.id } };
+  }
   /** Köşedeki "+N sırada". */
   waiting = $derived(this.#line.waiting);
   /** Kartta gösterilen onay isteği (düğmeler bunu cevaplar). */
@@ -120,7 +132,12 @@ export class Notices {
   #top = $derived.by((): Notice | null => {
     const top = this.#line.top;
     if (!top) return null;
-    if (top.kind === 'entry') return noticeOf(top.entry, this.#texts);
+    if (top.kind === 'entry') {
+      const n = noticeOf(top.entry, this.#texts);
+      // Engellenenler kartı açıkken sayı canlıdır.
+      const a = n.denied && this.#s.ctx.agents.find(x => x.id === n.denied?.session);
+      return a?.denied?.length ? this.#deniedNotice(a) : n;
+    }
     return noticeFor({ approvals: [top.request], ...this.#texts, lateAfterMin: this.#lateAfter, now: this.#now });
   });
   /** Gösterimi bitmiş ama kalması gerekenler (araçta bekleyen onay, plan, Bitiş, bekleyen sonuç); sıra boşken çentikte. */
@@ -147,8 +164,10 @@ export class Notices {
   notice = $derived.by(() => {
     if (this.#top) return this.#top;
     const kind = this.#rest?.finish?.kind;
-    return kind === 'meter' || kind === 'mode' ? this.#rest : (this.#smallNotice ?? this.#rest);
+    return kind === 'meter' || kind === 'mode' ? this.#rest : (this.#smallNotice ?? (this.#s.ctx.approvals.length ? null : this.#deniedMark) ?? this.#rest);
   });
+  /** Bir bildirim yer tutuyor (engel işareti sayılmaz: sessizdir, su ve moral notunu bekletmez). */
+  #taken = $derived.by(() => this.notice !== null && !this.notice.denied);
   /** Sırası gelmiş, süresi dolmamış bildirim (ya da cevap bekleyen onay). */
   fresh = $derived(this.#top !== null);
   /** Kart olarak çizilen (shell/stage.svelte.ts): sıradaki bildirim; Bitiş kartı cevaplanana kadar. Minimal modda yalnız
@@ -271,6 +290,17 @@ export class Notices {
       if (!s.features.resultHold && untrack(() => data.held.length)) data.held = [];
       const keys = new Set(data.held.map(h => h.key));
       untrack(() => (this.entries = dropWhere(this.entries, e => e.src.type === 'held' && !keys.has(e.src.held.key))));
+    });
+    // Engellenen işlemler görüldü: kartı ya da oturumun ayrıntısı açık. Kalmayınca kart da kapanır.
+    $effect(() => {
+      const shown = s.stage.card?.denied?.session ?? (s.island.level > 1 && s.tab === 'ai' ? data.watched : null);
+      const agents = s.ctx.agents;
+      untrack(() => {
+        const all = new Set(agents.flatMap(a => (a.denied ?? []).map(d => d.id)));
+        const fresh = (agents.find(a => a.id === shown)?.denied ?? []).filter(d => !this.#deniedSeen.has(d.id));
+        if (fresh.length || [...this.#deniedSeen].some(id => !all.has(id))) this.#deniedSeen = new Set([...[...this.#deniedSeen].filter(id => all.has(id)), ...fresh.map(d => d.id)]);
+        this.entries = dropWhere(this.entries, ({ src }) => src.type === 'toast' && Boolean(src.toast.denied) && !agents.find(a => a.id === src.toast.denied?.session)?.denied?.length);
+      });
     });
     // Yeni bir onay isteği: ada kapalıysa çentik bildirimi görünür (adayı açmaz), açıksa AI bölümüne geçilir
     // (Kokpit'te Kokpit minisi, yalnız onayla; K3). Sesi Rust çalar (ayarlar ve "Rahatsız etme" orada denetlenir).
@@ -471,7 +501,7 @@ export class Notices {
     if (!nudge) return;
     clearTimeout(this.#nudgeTimer);
     this.#nudgeTimer = setTimeout(async () => {
-      if (this.notice || this.#s.island.level > 0 || !this.#s.features.nudges) return;
+      if (this.#taken || this.#s.island.level > 0 || !this.#s.features.nudges) return;
       if (await this.#still()) return;
       try {
         localStorage.setItem(NUDGE_KEY, String(Date.now()));
@@ -516,7 +546,7 @@ export class Notices {
    * istemiyorsa gösterilir. Gösterilemezse hak yanmaz (bir sonraki dakika yeniden bakılır). */
   async #maybeWater(since: number) {
     const s = this.#s;
-    if (this.#waterBusy || this.notice || s.island.level > 0) return;
+    if (this.#waterBusy || this.#taken || s.island.level > 0) return;
     const now = new Date();
     const { waterEveryMin: everyMin, waterGoal: goal, waterFrom: from, waterTo: to } = s.features;
     if (!waterDue({ now, lastAt: stored(WATER_KEY), since, nudgeAt: stored(NUDGE_KEY), laterAt: stored(WATER_LATER_KEY), everyMin, from, to })) return;
@@ -526,7 +556,7 @@ export class Notices {
       const known = await this.#waterToday(day);
       if (known === undefined || waterBehind(now, known, goal, from, to) < 1 || (await this.#still())) return;
       const glasses = (await this.#waterToday(day)) ?? known;
-      if (this.notice || s.island.level > 0 || !s.features.water || waterBehind(now, glasses, goal, from, to) < 1) return;
+      if (this.#taken || s.island.level > 0 || !s.features.water || waterBehind(now, glasses, goal, from, to) < 1) return;
       if (!keep(WATER_KEY, now.getTime())) return;
       keep(WATER_LATER_KEY, null);
       this.show(waterToast(now, glasses, goal, from, to), WATER_SHOW_MS);
@@ -611,6 +641,14 @@ export class Notices {
   grow = (id: string) => {
     this.#small = new Set([...this.#small].filter(x => x !== id));
     this.#first = id;
+  };
+
+  /** Kapalı adadaki "1 işlem engellendi" işaretine basıldı: listeli kart (kullanıcı istedi, hemen çıkar). */
+  openDenied = (session: string) => {
+    const a = this.#s.ctx.agents.find(x => x.id === session);
+    if (!a?.denied?.length) return;
+    const { more: _, ...toast } = this.#deniedNotice(a);
+    this.#push({ id: toast.key, src: { type: 'toast', toast }, hold: LONG_HOLD_MS, front: true });
   };
 
   /** Listeden "Öne al". */

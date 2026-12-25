@@ -207,9 +207,9 @@ fn release() {
     files::release_files();
 }
 
-/// Güç menüsünün seçenekleri (arayüz: src/start/PowerMenu.svelte). Oturumu kapatma menüde yok.
+/// Güç menüsünün seçenekleri (arayüz: src/start/PowerMenu.svelte). Oturumu kapatma ve hazırda bekletme menüde yok.
 fn power_choice(id: &str) -> Option<Power> {
-    Power::parse(id).filter(|p| *p != Power::SignOut)
+    Power::parse(id).filter(|p| !matches!(p, Power::SignOut | Power::Hibernate))
 }
 
 /// Kilitle, uyku, yeniden başlat, kapat: Dock'un güç panelinin yolu, zorla kapatma yok. Son ikisinin ikinci tıklaması
@@ -638,7 +638,7 @@ mod tests {
     #[test]
     fn power_menu_knows_only_its_four_choices() {
         assert_eq!(["lock", "sleep", "restart", "shutdown"].map(power_choice), [Power::Lock, Power::Sleep, Power::Restart, Power::Shutdown].map(Some));
-        assert_eq!(["signout", "taskbar", "", "Shutdown"].map(power_choice), [None; 4]);
+        assert_eq!(["signout", "hibernate", "taskbar", "", "Shutdown"].map(power_choice), [None; 5]);
     }
 
     #[test]

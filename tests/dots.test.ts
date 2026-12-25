@@ -161,9 +161,17 @@ describe('Dots kuralları', () => {
     expect(faceMood('hata')).toBe('error');
   });
 
+  it('yalnız arka plan işi beklenirken noktalar yanar ama kıpırdamaz; çalışan oturum önce gelir', () => {
+    expect(dotTarget({ ...calm, holding: 1, notice: 'done', asleep: true })).toBe('arkada');
+    expect(dotTarget({ ...calm, holding: 1, working: 1 })).toBe('dusunuyor');
+    expect(dotTarget({ ...calm, holding: 1, approvals: 1 })).toBe('onay');
+    expect(LOOPING.has('arkada')).toBe(false);
+    expect(faceMood('arkada')).toBe('working');
+  });
+
   it('her durumun etiketi var, etiketlerde içerik yok', () => {
     for (const s of DOT_STATES) expect(DOT_LABEL[s]).toBeTruthy();
-    expect(DOT_STATES).toHaveLength(10);
+    expect(DOT_STATES).toHaveLength(11);
   });
 
   it('Zody teması Dots yerini verir; Saat ve Kokpit ondan türer', () => {
@@ -175,7 +183,7 @@ describe('Dots kuralları', () => {
 describe('çentikte noktalar yalnız AI çalışırken (17.12.2026)', () => {
   it('düşünüyor/çalışıyor/onay/hata: noktalar; boşta, uykuda, limitte, bitince: yalnız gözler', async () => {
     const { NOTCH_DOTS } = await import('../src/lib/dots');
-    expect([...NOTCH_DOTS].sort()).toEqual(['calisiyor', 'dusunuyor', 'hata', 'onay']);
+    expect([...NOTCH_DOTS].sort()).toEqual(['arkada', 'calisiyor', 'dusunuyor', 'hata', 'onay']);
     for (const s of ['uyku', 'bekliyor', 'bildirim', 'bitti', 'limit'] as const) expect(NOTCH_DOTS.has(s), s).toBe(false);
   });
 

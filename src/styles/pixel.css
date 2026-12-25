@@ -49,6 +49,11 @@
   --px-tab: #a9c9dc;
 }
 
+/* Şeker zaten pembe: uyarı kırmızısı karışmasın diye turuncuya yakın. */
+[data-theme='pixel'] .island[data-tone='candy'] {
+  --risk: #ff5f52;
+}
+
 /* ---- Kartlar ---- */
 [data-theme='pixel'] .island :is(.card, .chat, .clock .clock, section.todo, .plans, section.list, div.meter, .tg, button.day, div.vol:not([role='status'])):where(:not(.card *, .side *, .ghost)) {
   background: var(--glass), var(--px-card);
@@ -289,11 +294,11 @@
 [data-theme='pixel'] .island .stage:has(> .life)::after {
   animation: px-in 160ms 380ms both;
 }
-[data-theme='pixel'] .island :is(.card-in .ac, .fin .btn, .wat .btn, .notch .pill .btn) {
+[data-theme='pixel'] .island :is(.card-in .ac, .stage li button, .den button, .fin .btn, .wat .btn, .notch .pill .btn) {
   border-radius: 10px;
   box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.16);
 }
-[data-theme='pixel'] .island :is(.card-in .ac:not(.o), .fin .btn.ok, .wat .btn.ok) {
+[data-theme='pixel'] .island :is(.card-in .ac:not(.o), .den .go, .fin .btn.ok, .wat .btn.ok) {
   background: linear-gradient(105deg, color-mix(in srgb, var(--k) 62%, #fff), var(--k));
   color: #10121f;
   box-shadow:
@@ -310,7 +315,7 @@
   background: rgb(0 0 0 / 0.34);
   box-shadow: 0 0 0 2px rgb(0 0 0 / 0.34);
 }
-[data-theme='pixel'] .island .stage li > i {
+[data-theme='pixel'] .island :is(.stage, .hold) li > i {
   border-radius: 1px;
 }
 [data-theme='pixel'] .island .stage :is(.fin, .wat) .frame {

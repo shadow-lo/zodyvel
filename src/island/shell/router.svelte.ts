@@ -5,9 +5,10 @@ import { call } from '../../lib/ipc';
 import type { FinishAction, Notice as NoticeData, AgentEvent } from '../../lib/notice';
 import type { LiveItem, NotchTarget } from '../../lib/live';
 import { openWinNote } from '../../lib/win-notes.svelte';
-import { answerApproval, answerQuestions, data, focusSession, musicControl, musicFocus, sendNote, sendTask, todayApply, unfoldApprovals } from '../../lib/store.svelte';
+import { answerApproval, answerQuestions, data, focusSession, musicControl, musicFocus, retryDenied, sendNote, sendTask, todayApply, unfoldApprovals } from '../../lib/store.svelte';
 import { approvalJump, terminalTarget } from '../../lib/jump';
 import { MAX_METERS } from '../../lib/today';
+import { resting } from '../../lib/write';
 import { git, loadGit, localGitOn } from '../../lib/localgit.svelte';
 import { hub, hubOn } from '../../lib/sources.svelte';
 import type { SourceId } from '../../lib/sources';
@@ -160,8 +161,11 @@ export class Router {
       if (!n) return;
       // Küçültülmüş onay: hapına basınca kartı geri gelir (minimal çentikte kart yok, ada açılır).
       if (n.small && !notch.minimal) return this.#s.notices.grow(n.small.id);
+      // Engellenen işlemler: işarete basınca listeli kart açılır; kartın kendisine basınca o oturumun ayrıntısı.
+      if (n.denied && !this.#s.stage.card && !notch.minimal) return this.#s.notices.openDenied(n.denied.session);
       // Bakılan bildirim sıradan çıkar (kalıcı olan çentikte kalır, onay cevap bekler).
       this.#s.notices.settle(n.key);
+      if (n.denied) return this.#openSession(n.denied.session);
       // Windows bildirimi adayı değil kendi uygulamasını açar.
       if (n.win) return void openWinNote(n.win.id);
       return this.#openNotice(n);
@@ -272,13 +276,18 @@ export class Router {
   /** Karttan oturuma yazı: çalışıyorsa tur biterken iletilen not, boştaysa yeni görev. Kart gönderilince kapanır. */
   canWrite = (session: string | undefined): boolean => {
     const a = session && this.#s.features.agentNotes ? this.#s.ctx.agents.find(x => x.id === session) : undefined;
-    return a !== undefined && (a.status === 'running' ? a.canNote : a.status !== 'waiting_approval' && a.canTask);
+    return a !== undefined && (resting(a) ? a.canTask : a.status === 'running' && a.canNote);
+  };
+  /** Engellenenler kartı › "Yeniden denesin". */
+  retryDenied = async (session: string, id: number): Promise<string | null> => {
+    const a = this.#s.ctx.agents.find(x => x.id === session);
+    return a ? retryDenied(a, id) : 'Bu oturum kapanmış.';
   };
   writeCard = async (session: string, text: string): Promise<string | null> => {
     const a = this.#s.ctx.agents.find(x => x.id === session);
     if (!a) return 'Bu oturum kapanmış.';
     const key = this.#s.stage.card?.key;
-    const error = a.status === 'running' ? await sendNote(a, text, false) : await sendTask(a, text);
+    const error = resting(a) ? await sendTask(a, text) : await sendNote(a, text, false);
     if (error) return error;
     if (this.#s.stage.card?.key === key) this.#s.stage.mode = 'card';
     if (key) this.#s.notices.settle(key);
@@ -357,6 +366,10 @@ export class Router {
       if (this.jumpOn) void this.#goTerminal();
     } else if ((action === 'approve' || action === 'deny') && id && id === data.keyTarget) {
       data.keyDecision = { id, decision: action === 'approve' ? 'allow' : 'deny' };
+      // Ekranda onu alacak kart yoksa karar bekletilmez: sonra açılan kart görülmeden onaylanmasın.
+      setTimeout(() => {
+        if (data.keyDecision?.id === id) data.keyDecision = null;
+      }, 0);
     }
   };
 }

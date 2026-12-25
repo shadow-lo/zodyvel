@@ -18,16 +18,17 @@
   const f = $derived(data.settings.features);
   const flashOff = $derived(!data.settings.island.flash);
   const pcOff = $derived(!data.settings.modules.system);
+  const agentsOff = $derived(!data.settings.modules.agents);
   const musicOff = $derived(!data.settings.modules.music);
   const todayOff = $derived(!data.settings.modules.today);
   const modesOff = $derived(!data.settings.modules.modes);
   const classic = $derived(data.settings.appearance.look !== 'new');
   const changed = $derived(JSON.stringify(f) !== JSON.stringify(defaultFeatures()));
 
-  // Sistem pili var mı: sayfa açılınca bir kez sorulur. Yoksa (masaüstü) Pil bölümü hiç çizilmez.
+  // Sistem pili var mı: sayfa açılınca bir kez sorulur. Yoksa (masaüstü) Pil bölümü ve "Pildeyken de" hiç çizilmez.
   let hasBattery = $state(!inTauri);
   onMount(() => {
-    if (inTauri && show('diger')) void call<boolean>('power_present').then(p => (hasBattery = p ?? false));
+    if (inTauri && (show('diger') || show('claude'))) void call<boolean>('power_present').then(p => (hasBattery = p ?? false));
   });
 
   const set = <K extends keyof Features>(key: K, value: Features[K]) => update(s => (s.features[key] = value));
@@ -296,6 +297,30 @@
 {/if}
 
 {#if show('claude')}
+<section class="group">
+  <h3>Uyanık tut</h3>
+  <label class="row">
+    <span class="ic"><Icon name="pc" /></span>
+    <span class="tx">
+      <b>AI çalışırken bilgisayar uyumasın</b>
+      <small>AI bir işin ortasındayken bilgisayar kendiliğinden uyumaz; iş bitince ya da senden onay beklerken uyku serbest kalır. Prizdeyken ekran yine kendi süresinde kapanır. Kapağı kapatmak ve güç düğmesi her zaman uyutur.</small>
+      {#if f.keepAwake && agentsOff}
+        <span class="warn">AI ajanları modülü kapalı. <button class="link" onclick={() => go('moduller')}>Modüller</button></span>
+      {/if}
+    </span>
+    <input class="switch" type="checkbox" role="switch" checked={f.keepAwake} onchange={e => set('keepAwake', e.currentTarget.checked)} />
+  </label>
+  {#if hasBattery}
+    <label class="row" class:disabled={!f.keepAwake}>
+      <span class="ic"><Icon name="battery" /></span>
+      <span class="tx">
+        <b>Pildeyken de</b>
+        <small>Pil %20'ye inince ya da Windows pil tasarrufu açılınca kendiliğinden devreden çıkar. Yeni dizüstülerin çoğunda Windows pildeyken buna ancak ekran açıkken izin verir; orada iş bitene kadar ekran açık ve kilitsiz kalır.</small>
+      </span>
+      <input class="switch" type="checkbox" role="switch" checked={f.keepAwakeBattery} onchange={e => set('keepAwakeBattery', e.currentTarget.checked)} />
+    </label>
+  {/if}
+</section>
 <section class="group">
   <h3>Claude</h3>
   <label class="row">

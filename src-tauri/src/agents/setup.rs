@@ -32,6 +32,7 @@ const CLAUDE_EVENTS: &[&str] = &[
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionRequest",
+    "PermissionDenied",
     "Notification",
     "Stop",
     "StopFailure",
@@ -184,6 +185,8 @@ pub struct Found {
     pub awaits_task: bool,
     /// Limite takılan turda devam kararı bekleyen kayıt var mı (L1).
     pub awaits_limit: bool,
+    /// Otomatik modun engellediği işlemi bildiren kayıt var mı.
+    pub sees_denied: bool,
 }
 
 pub fn parse(text: Option<&str>) -> Result<Map<String, Value>, String> {
@@ -212,6 +215,7 @@ pub fn scan(root: &Map<String, Value>) -> Found {
                     found.waits_on_pre_tool |= event == "PreToolUse" && timeout > DECISION_TIMEOUT_SECS;
                     found.waits_on_plan |= event == "PermissionRequest" && timeout > PLAN_TIMEOUT_SECS;
                     found.awaits_task |= event == "Stop" && contains(handler, AWAIT_FLAG);
+                    found.sees_denied |= event == "PermissionDenied";
                     found.awaits_limit |= event == "StopFailure" && contains(handler, LIMIT_FLAG);
                     if !found.events.contains(event) {
                         found.events.push(event.clone());
@@ -389,8 +393,8 @@ pub fn inspect(provider: Provider, last_event_at: Option<u64>) -> Inspection {
             out.mode = out.installed.then_some(if found.interactive { "interactive" } else { "observe" });
             out.events = found.events;
             out.legacy = found.legacy;
-            out.needs_update =
-                provider == Provider::Claude && found.interactive && !(found.waits_on_pre_tool && found.waits_on_plan && found.awaits_task && found.awaits_limit);
+            let complete = found.waits_on_pre_tool && found.waits_on_plan && found.awaits_task && found.awaits_limit && found.sees_denied;
+            out.needs_update = provider == Provider::Claude && found.interactive && !complete;
         }
         Err(e) => out.error = Some(e),
     }
@@ -612,7 +616,7 @@ mod tests {
         assert_eq!(scan(&mid).legacy, 1);
 
         let keep_legacy = reparse(&plan(Provider::Codex, mid.clone(), Action::Remove { remove_legacy: false }, HOOK).unwrap());
-        assert_eq!(scan(&keep_legacy), Found { ours: 0, interactive: false, legacy: 1, events: vec![], waits_on_pre_tool: false, waits_on_plan: false, awaits_task: false, awaits_limit: false });
+        assert_eq!(scan(&keep_legacy), Found { ours: 0, interactive: false, legacy: 1, events: vec![], sees_denied: false, waits_on_pre_tool: false, waits_on_plan: false, awaits_task: false, awaits_limit: false });
 
         let clean = reparse(&plan(Provider::Codex, mid, Action::Remove { remove_legacy: true }, HOOK).unwrap());
         assert_eq!(scan(&clean).legacy, 0);
@@ -674,6 +678,16 @@ mod tests {
         old["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = json!(5);
         let found = scan(&old);
         assert!(found.interactive && !found.waits_on_pre_tool);
+    }
+
+    #[test]
+    fn install_without_denied_event_is_old() {
+        let install = |p| reparse(&plan(p, Map::new(), Action::Install { mode: Mode::Interactive, remove_legacy: false }, HOOK).unwrap());
+        let mut old = install(Provider::Claude);
+        assert!(scan(&old).sees_denied);
+        old["hooks"].as_object_mut().unwrap().remove("PermissionDenied");
+        assert!(!scan(&old).sees_denied);
+        assert!(!scan(&install(Provider::Codex)).sees_denied, "Codex'te bu olay yok");
     }
 
     #[test]

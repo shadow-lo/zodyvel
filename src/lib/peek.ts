@@ -158,8 +158,7 @@ export interface TourStep {
  * (Tanış · Aç · Karar ver). Kısayollar kullanıcının ayarlarından gelir (boşsa o cümle atlanır). Eski
  * "Küçük yardımcılar" ve "Hazırız" adımları kalktı: tur kısa, ayrıntı Ayarlar'da.
  */
-/** `flat`: Sekmeler teması (mini yok, panel doğrudan açılır; sabitlenenler çubuğun sağında). */
-export function tourSteps(keys: { toggle: string; approve: string; deny: string }, flat = false): TourStep[] {
+export function tourSteps(keys: { toggle: string; approve: string; deny: string }): TourStep[] {
   const decide =
     keys.approve && keys.deny
       ? ` ${keys.approve} onaylar, ${keys.deny} reddeder.`
@@ -178,9 +177,7 @@ export function tourSteps(keys: { toggle: string; approve: string; deny: string 
     {
       eyebrow: 'Açmak',
       title: 'Üzerime gel',
-      text: flat
-        ? `Panel açılır. Üstteki simgeler sekmeler, tekerlek de geçirir; sabitlediğin uygulamalar sağda.${toggle}`
-        : `Küçük görünüm açılır. Ortaya tıkla ya da tekerleği çevir: ayrıntı.${toggle}`,
+      text: `Küçük görünüm açılır. Ortaya tıkla ya da tekerleği çevir: ayrıntı.${toggle}`,
       mood: 'idle',
       field: null,
     },

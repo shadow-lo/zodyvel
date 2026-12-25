@@ -46,6 +46,7 @@ describe('karşılama kartları', () => {
   it('AI: bekleyen öne çıkar, sayılar doğru', () => {
     const c = aiCard([agent('a', 'running', NOW, 'Dosya düzenliyor'), agent('b', 'waiting_approval'), agent('c', 'done')], NOW);
     expect(c).toMatchObject({ kind: 'ai', tone: 'wait', title: 'p-b', sub: 'Onayını bekliyor', session: 'b', counts: { work: 1, wait: 1, done: 1, error: 0 } });
+    expect(aiCard([agent('e', 'error', NOW - 60_000, 'Giriş gerekiyor')], NOW).sub).toBe('Giriş gerekiyor · 1 dk');
     expect(aiCard([], NOW)).toMatchObject({ tone: 'idle', session: null });
   });
 

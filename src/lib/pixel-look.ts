@@ -1,5 +1,5 @@
-// Piksel görünümü yalnız adada ve Dock'ta: kök bileşen bağlamı kurar, simgeler ve Zody oradan okur. Ayarlar, Dock
-// panelleri, Başlat ve widget pencerelerinde bağlam yoktur; aynı bileşenler orada bugünkü çizimiyle kalır.
+// Piksel görünümü adada, Dock'ta, Dock'un panellerinde ve Başlat'ta: kök bileşen bağlamı kurar, simgeler ve Zody oradan
+// okur. Ayarlar ve widget pencerelerinde bağlam yoktur; aynı bileşenler orada bugünkü çizimiyle kalır.
 import { getContext, setContext } from 'svelte';
 import type { PixelTone } from './pixel';
 

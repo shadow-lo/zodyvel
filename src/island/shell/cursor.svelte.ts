@@ -138,8 +138,8 @@ export class Cursor {
     if (n.peekKey === key || this.#s.island.level > 0) return;
     if (this.miniShut === key) return;
     if (data.settings.island.reveal === 'click' || n.prefs.hover === 'click') return;
-    // Küçültülmüş onay tıklayınca kart olur; üstünden geçmek adayı açmaz.
-    if (target === 'notice' && (n.view.notice?.finish || (n.view.notice?.small && !n.minimal))) return;
+    // Küçültülmüş onay ve engellenen işlemler tıklayınca kart olur; üstünden geçmek adayı açmaz.
+    if (target === 'notice' && (n.view.notice?.finish || ((n.view.notice?.small || n.view.notice?.denied) && !n.minimal))) return;
     const delay = data.settings.island.hoverDelayMs;
     const widen = n.prefs.hover === 'peek' || n.prefs.hover === 'mini';
     if (miniFor(target, n.prefs, n.view.notice) || (widen && peekable(target, n.view.notice))) {

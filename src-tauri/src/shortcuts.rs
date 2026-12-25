@@ -486,6 +486,13 @@ fn pressed(keys: &Keys, action: Action) {
             }
         }
     };
+    // Riskli istek kısayolla onaylanmaz: tuş onun yerine kartı açar. Ret her zaman geçer.
+    let (action, id) = match id {
+        Some(id) if action == Action::Approve && keys.app.try_state::<Arc<crate::agents::AgentHub>>().is_some_and(|hub| hub.risky(&id)) => {
+            (Action::Approval, None)
+        }
+        id => (action, id),
+    };
     debuglog::line(format!("kısayol: {}", action.name()));
     // Ada açılmadan WebView2 belleği ısınsın: ilk kare soğuk önbellekle başlamasın.
     if let Some(shared) = keys.app.try_state::<island::Shared>() {

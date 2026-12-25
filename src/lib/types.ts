@@ -47,6 +47,12 @@ export interface AgentSession {
   missed?: boolean;
   /** L1: tur plan limitine takıldı; köprü limit yenilenince devam kararını bekliyor. */
   limit?: LimitHold | null;
+  /** Son tur biterken süren arka plan işleri. */
+  background?: BackgroundTask[];
+  /** Ajan yanıtladı ama arka plan işi sürüyor: durum "running" kalır, iş bitince araç kendiliğinden devam eder. */
+  holding?: boolean;
+  /** Bu istekte otomatik modun engellediği işlemler, eskiden yeniye. */
+  denied?: DeniedAction[];
   /** İzin kipi: "default", "plan", "acceptEdits", "bypassPermissions"… */
   mode: string | null;
   /** Oturumun klasörü. */
@@ -64,6 +70,35 @@ export interface AgentSession {
   /** Raftan bırakılan dosya bu oturuma gerçekten eklenir (Zodyvel'in başlattığı, süreci açık görev); değilse
    * yol panoya kopyalanır ve pencere öne gelir (K5). */
   attach?: boolean;
+}
+
+export interface BackgroundTask {
+  id: string;
+  /** "shell", "subagent"… */
+  kind: string;
+  name: string;
+  /** Kendiliğinden bitmesi beklenmeyen iş (geliştirme sunucusu, izleme): "Bitti"yi bekletmez. */
+  open: boolean;
+  /** Ajan yanıtlarken arkada ilk görüldüğü an (Unix ms). */
+  since: number;
+}
+
+export interface DeniedAction {
+  id: number;
+  action: string;
+  detail: string;
+  /** Metin `detail`den uzun; tamamı yalnız oturum ayrıntısında (`full`) gelir. */
+  more: boolean;
+  full: string | null;
+  /** Metnin tamamı elde yok (çok uzun). */
+  clipped: boolean;
+  reason: string;
+  /** Yeniden denemenin bir anlamı var (otomatik mod bir karar vermiş). */
+  retry: boolean;
+  at: number;
+  sub: boolean;
+  /** Yeniden denenmesi istendi; sonucu bekleniyor. */
+  sent: boolean;
 }
 
 /** Yeni görev için son kullanılan klasörler (Rust: list_recent_projects). */
@@ -171,6 +206,21 @@ export interface FileStat {
   removed: number;
 }
 
+/** İstekte bulunan risk (Rust `hook/src/risk.rs`). Boş liste "güvenli" demek değildir: yalnız tanınanlar işaretlenir. */
+export interface ApprovalRisk {
+  kind: 'delete' | 'write' | 'push';
+  /** Klasör, joker ya da çok sayıda dosya siliyor. */
+  bulk: boolean;
+  /** Gerçek hedef (bağlantı çözülmüş yol ya da "origin/main"); anlaşılmıyorsa boş ya da ham metin. */
+  target: string;
+  /** Hedef projenin dışında; null: komuttan anlaşılmıyor. */
+  outside: boolean | null;
+  /** Yazan yol bir bağlantı; `target` gerçek hedefidir. */
+  link: boolean;
+  /** Komutun bu riski taşıyan parçası. */
+  part: string;
+}
+
 export interface ApprovalRequest {
   id: string;
   sessionId: string;
@@ -179,7 +229,14 @@ export interface ApprovalRequest {
   /** permission: Onayla/Reddet · question: seçenekli sorular · plan: plan modunda sunulan plan */
   kind: 'permission' | 'question' | 'plan';
   action: string;
+  /** Tek satırlık özet; geride metin kaldıysa "…" ile biter ve `full` doludur. */
   detail: string;
+  /** Özet eksikse onaylanacak metnin tamamı (çok satırlı ya da uzun komut). */
+  full: string | null;
+  /** Metnin tamamı elde yok (çok uzun): adadan izin verilemez, yalnız reddedilir. */
+  clipped: boolean;
+  /** Doluysa izin yalnız tam kartta, tek seferlik verilir (kısayol, küçük kart, telefon ve "her zaman" yok). */
+  risks: ApprovalRisk[];
   questions: Question[];
   createdAt: number;
   /** Yalnız adadan karar verilebilen canlı isteklerde dolu. */
@@ -833,6 +890,10 @@ export interface Features {
   batteryAlerts: boolean;
   /** Şarj anı: kablo takılınca/çıkınca ve dolunca çentik kısa bir an yıldırım, yüzde ve saat olur (dizüstü). */
   chargeMoment: boolean;
+  /** Uyanık tut: AI çalışırken bilgisayar kendiliğinden uyumaz; iş bitince serbest. */
+  keepAwake: boolean;
+  /** Uyanık tut pildeyken de geçerli; %20'de ve pil tasarrufunda devreden çıkar. */
+  keepAwakeBattery: boolean;
   /** Yeni görünümde müzik kartı kapağın baskın rengini alır (kapak değişince bir kez hesaplanır). */
   coverTint: boolean;
   /** Zamanlayıcıda odak döngüsü: 25 dk odak, 5 dk mola; dördüncü odaktan sonra 15 dk uzun mola. */
@@ -1061,6 +1122,8 @@ export function defaultFeatures(): Features {
     battery: true,
     batteryAlerts: true,
     chargeMoment: true,
+    keepAwake: true,
+    keepAwakeBattery: false,
     coverTint: true,
     focus: true,
     planReview: true,

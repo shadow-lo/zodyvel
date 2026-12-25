@@ -77,6 +77,8 @@
   --green: #62e39b;
   --red: #ff6b81;
   --on-red: #2b0009;
+  /* Riskli onay isteği (RiskStrip). */
+  --risk: var(--red);
   --coral: #ff8f7a;
   --mint: #dcffe9;
   /* Revize (16 Kasım 2026, design/renk-animasyon-revize.html). Amber düğme ve yazı rengi tek yerde. */

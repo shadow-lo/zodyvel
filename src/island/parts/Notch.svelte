@@ -195,7 +195,7 @@
   {@const main = wideMain && !peekKey}
   {@const asMini = open && mini !== null && minipane !== undefined}
   {@const st = statusTone(item)}
-  <div class="pill" class:bub={!main && !open} class:open class:mini={asMini} class:short={main && !open && Boolean(item.short) && !(named && item.doing)} style:--k={tone(item)} style={asMini ? miniStyle : undefined} role="presentation" onmouseenter={() => onhover(item)}>
+  <div class="pill" class:bub={!main && !open} class:open class:mini={asMini} class:short={main && !open && Boolean(item.short) && !((named || item.hold) && item.doing)} style:--k={tone(item)} style={asMini ? miniStyle : undefined} role="presentation" onmouseenter={() => onhover(item)}>
     <!-- Fare soldaki AI bölgesinden (ya da sağdaki küçük simgelerden) hapa dönünce de bu hap hedef olur. -->
     <button class="hit" onclick={() => onopen(item)} onmouseenter={() => onhover(item)} aria-label={LABEL[item.kind]} title={main || open ? undefined : `${LABEL[item.kind]} · ${item.title}`}></button>
     {#if asMini && minipane}
@@ -258,8 +258,8 @@
         <span class="ic"><Zody mood="idle" size={21} bare eyeColor="var(--text-2)" /></span>
       {/if}
       {#if !(main && zdots && item.kind === 'working')}<span class="ic">{@render icon(item, 17)}</span>{/if}
-      {#if main && named && item.doing}
-        <b class="who">{item.who}</b><span class="dt clip">{item.doing}</span>
+      {#if main && (named || item.hold) && item.doing}
+        <b class="who" class:job={item.hold}>{item.who}</b><span class="dt clip">{item.doing}</span>
         {#if item.time}<span class="tm" {...led(!!px?.on, item.time, 1)}>{item.time}</span>{/if}
       {:else if main && item.short}
         <!-- Tek kısa satır (AI: görevin adı); fiil, dosya adı ve sanatçı fareyle açılan ara boyda. -->
@@ -286,20 +286,20 @@
     {:else if notice}
       <!-- Buraya yalnız gösterimi bitmiş bildirim gelir (yeni gelen kart olur, NoticeStage): bekleyen sonuç yazısıyla,
            diğerleri yalnız gözlerle durur. -->
-      {@const quiet = !notice.held && !notice.small}
+      {@const quiet = !notice.held && !notice.small && !notice.denied}
       {#if quiet}
         <!-- Hap yalnız gözler: müzik/sayaç ayrı küçük hap olarak solda kalır. -->
         {#each view.bubbles as item (item.key)}{@render pill(item, false)}{/each}
       {/if}
       <div class="pill" class:quiet style:--k={noticeTone} role="presentation" onmouseenter={() => onhover('notice')}>
         <button class="hit" onclick={() => onopen('notice')} aria-label="Aç"></button>
-        <span class="ic">{#if zdots && !quiet && !notice.small}{@render zodyDots(21)}{:else}<Zody mood={notice.mood} size={21} bare />{/if}</span>
+        <span class="ic">{#if zdots && !quiet && !notice.small && !notice.denied}{@render zodyDots(21)}{:else}<Zody mood={notice.mood} size={21} bare />{/if}</span>
         {#if notice.small}
           <!-- Küçültülmüş onay: kimin beklediği ve kalan karar süresi. -->
           <b class="say1">{notice.title}</b>
           {#if until !== null}<span class="tm">{leftText(until, seconds.now)}</span>{/if}
           {#if notice.more > 0}<span class="plus">+{notice.more}</span>{/if}
-        {:else if notice.held && !peekKey}
+        {:else if (notice.held && !peekKey) || notice.denied}
           <b class="say1">{notice.title}</b>
           {#if notice.detail}<span class="dt"><i class="sep">·</i>{notice.detail}</span>{/if}
           {#if notice.more > 0}<span class="plus">+{notice.more}</span>{/if}
@@ -371,6 +371,10 @@
     flex: none;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Arka plandaki işin adı (en çok 26 harf) proje adından uzun olabilir. */
+  .who.job {
+    max-width: 180px;
   }
   .pill.bub {
     gap: 5px;

@@ -33,6 +33,17 @@ describe('sorun raporu', () => {
     expect(text).not.toContain('Ctrl+Alt');
   });
 
+  it('şehir, koordinat ve liste ayarları rapora girmez', () => {
+    const settings = structuredClone(defaultSettings);
+    Object.assign(settings.features, { weatherCity: 'Trabzon', weatherLat: 41.0027, weatherLon: 39.7168 });
+    settings.features.widgetPlaces = [{ id: 'clock', screen: 'EV-MONITORU', x: 1, y: 2, w: 3, h: 4 }];
+    const text = reportText(info, settings, '');
+    for (const secret of ['Trabzon', '41.0027', '39.7168', 'EV-MONITORU', '[object Object]', 'weatherLat']) expect(text).not.toContain(secret);
+    expect(text).toContain('hava konumu seçili');
+    expect(text).toContain('limitResume ask');
+    expect(reportText(info, defaultSettings, '')).toContain('hava konumu boş');
+  });
+
   it('kayıt yoksa nedenini söyler', () => {
     expect(reportText({ ...info, debugOn: false, log: null }, defaultSettings, '')).toContain('(Ayrıntılı kayıt kapalı)');
     expect(reportText({ ...info, debugOn: true, log: null }, defaultSettings, '')).toContain('henüz satır yok');

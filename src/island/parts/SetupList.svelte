@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Kokpit kurulum listesi (md/karsilama-liste-devir.md §1, design/karsilama-calisma-alani.html sahne 2). K5'in
+  // Kurulum listesi: Kokpit, Sekmeler ve Piksel temalarında ilk açılış (md/karsilama-liste-devir.md §1, design/karsilama-calisma-alani.html sahne 2). K5'in
   // altı adımlı doğrusal turunun yerine tek ekranda dört satır: Adın · Ajanlarını bağla · Bir onay dene · Ada
   // nasıl açılsın. Sıra serbest, satır yerinde açılır, aynı anda tek satır açık. Solda Zody ve ilerleme halkası.
   // "Sonra bitiririm" (ya da Esc) listeyi kapatır; kalan satır varsa hapta mor nokta bekler (setupPending), göz
@@ -30,6 +30,7 @@
   const chosen = $derived((found ?? []).filter(i => picked[i.provider] && !i.installed && i.hookReady));
 
   const island = $derived(data.settings.island);
+  const theme = $derived(themeOf(data.settings.appearance.layout));
   const setup = $derived(setupState({ rows: island.setup, name: data.settings.appearance.name, linked }));
   let open = $state<SetupRow | null>(setupState({ rows: data.settings.island.setup, name: data.settings.appearance.name, linked: false }).first);
 
@@ -210,7 +211,7 @@
       {#if setup.complete}
         <button class="white" onclick={onclose}>Başla</button>
       {:else}
-        <small>Yarıda bırakabilirsin: kalan adım hapta mor bir nokta olarak bekler.</small>
+        <small>{theme.home === 'cockpit' ? 'Yarıda bırakabilirsin: kalan adım hapta mor bir nokta olarak bekler.' : 'Yarıda bırakabilirsin: Ayarlar › Ada › "Turu yeniden göster" listeyi geri açar.'}</small>
         <button class="ghost" onclick={onclose}>Sonra bitiririm</button>
       {/if}
     </div>
@@ -289,7 +290,7 @@
             {:else}
               <div class="seg" role="radiogroup" aria-label="Açılış">
                 <button role="radio" aria-checked={island.reveal === 'hover'} class:on={island.reveal === 'hover'} onclick={() => void save(s => (s.island.reveal = 'hover'))}>
-                  <b>Üzerine gelince</b><small>Göz atma açılır, tıklayınca tam alan</small>
+                  <b>Üzerine gelince</b><small>{theme.groups === 'flat' ? 'Panel açılır, tekerlek sekme değiştirir' : 'Göz atma açılır, tıklayınca tam alan'}</small>
                 </button>
                 <button role="radio" aria-checked={island.reveal === 'click'} class:on={island.reveal === 'click'} onclick={() => void save(s => (s.island.reveal = 'click'))}>
                   <b>Tıklayınca</b><small>Üzerine gelince yalnız Zody çıkar</small>
@@ -646,7 +647,7 @@
   }
   .themes {
     display: grid;
-    grid-template-columns: auto repeat(3, 1fr);
+    grid-template-columns: auto repeat(5, 1fr);
     align-items: center;
     gap: 6px;
   }
@@ -657,7 +658,7 @@
   }
   .th {
     align-items: center;
-    padding: 5px 10px;
+    padding: 5px 4px;
   }
   .sws {
     display: flex;

@@ -16,6 +16,10 @@ describe('writeMode', () => {
     expect(writeMode(agent({ status: 'done', canTask: true }))).toBe('task');
     expect(writeMode(agent({ status: 'waiting_input', canTask: false }))).toBe('copy');
   });
+  it('yalnız arka plan işini bekleyen oturuma görev verilir; köprüsü yoksa not', () => {
+    expect(writeMode(agent({ status: 'running', holding: true, canTask: true, canNote: true }))).toBe('task');
+    expect(writeMode(agent({ status: 'running', holding: true, canTask: false, canNote: true }))).toBe('queue');
+  });
   it("Codex'e adadan yazılmaz", () => {
     expect(writeMode(agent({ tool: 'codex', status: 'done', canNote: false, canTask: false }))).toBe('blocked');
   });

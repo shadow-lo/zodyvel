@@ -17,8 +17,8 @@ export class Greeter {
   greeting = $state<Greeting | null>(null);
   /** Açılış selamının yanındaki tek bilgi (K2; Island hesaplar): varsa selam hapı genişler. */
   info = $state<string | null>(null);
-  /** Hangi tur: Kokpit'in kurulum listesi ya da Zody/Saat'in üç adımlı turu. Tur açılırkenki temaya göre. */
-  tourKind = $state<'cockpit' | 'classic'>('classic');
+  /** Hangi tur: kurulum listesi (Kokpit, Sekmeler, Piksel) ya da Zody/Saat'in üç adımlı turu. Açılırkenki temaya göre. */
+  tourKind = $state<'list' | 'classic'>('classic');
   /** Uyanış "Merhaba!"dan "Kurulum için tıkla"ya geçti (K5). */
   wakeAsk = $state(false);
 
@@ -169,7 +169,7 @@ export class Greeter {
   /** Peek, selam ya da tur sırasında adanın boyu; null: Island kendi boyunu kullanır. `dock`: ada Dock'ta, selam ve
    *  kafa uzatma çizilmez (Zody zaten Dock'ta görünür); uyanış ve tur kalır. */
   size(level: number, notice: boolean, urgent = notice, dock = false): Size | null {
-    if (this.greeting === 'tour') return this.tourKind === 'cockpit' ? SETUP_LIST : MINI;
+    if (this.greeting === 'tour') return this.tourKind === 'list' ? SETUP_LIST : MINI;
     // Uyanış çentiğin canlı hapının (boş gözler, müzik, çalışan ajan) önüne geçer; gerçek bildirim önde kalır.
     if (this.greeting === 'oobe') return level > 0 || urgent ? null : OOBE_SIZE;
     if (this.greeting === 'tree') return level > 0 || urgent || dock ? null : TREE_SIZE;
@@ -206,7 +206,7 @@ export class Greeter {
   }
 
   #tour() {
-    this.tourKind = this.#cockpit() ? 'cockpit' : 'classic';
+    this.tourKind = themeOf(data.settings.appearance.layout).tour === 'classic' ? 'classic' : 'list';
     this.greeting = 'tour';
   }
 

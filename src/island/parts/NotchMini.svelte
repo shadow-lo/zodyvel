@@ -17,6 +17,7 @@
   // Boşta hiçbir şey kıpırdamaz: saniyelik sayaç yalnız pencere açıkken ve bir şey sürerken çalışır,
   // ilerleme çizgisi yalnız transform (scaleX) ile güncellenir.
   import Zody from '../../mascot/Zody.svelte';
+  import { holdJobs, jobName } from '../../lib/agent-hold';
   import { clockText } from '../../lib/clock-cards';
   import { toolName } from '../../lib/format';
   import { meterItems, MINI_SIZE, type LiveItem, type MiniKind } from '../../lib/live';
@@ -74,13 +75,14 @@
     return clockText(Math.max(0, to - from));
   });
   const statusText = $derived(
-    !session ? '' : session.status === 'running' ? 'Çalışıyor' : session.status === 'waiting_input' ? 'Seni bekliyor' : session.status === 'error' ? 'Hata' : session.step === 'Durduruldu' ? 'Durduruldu' : 'Bitti',
+    !session ? '' : session.status === 'running' ? (session.holding ? 'Arka planda' : 'Çalışıyor') : session.status === 'waiting_input' ? 'Seni bekliyor' : session.status === 'error' ? 'Hata' : session.step === 'Durduruldu' ? 'Durduruldu' : 'Bitti',
   );
   /** Tek sakin satır: tur sürerken anlık adım, bitince son cevabın başı (Markdown işaretleri atılır). */
   const detail = $derived.by(() => {
     if (!session) return '';
+    if (session.holding) return holdJobs(session).map(jobName).join(', ');
     if (session.status === 'running' && current) return [stepVerb(current), current.target && current.kind !== 'done' ? current.target : ''].filter(Boolean).join(' ');
-    const text = (session.status !== 'running' ? session.lastReply : null) ?? session.step;
+    const text = (session.status !== 'running' && session.status !== 'error' ? session.lastReply : null) ?? session.step;
     return text
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/[`*_#>]+/g, '')

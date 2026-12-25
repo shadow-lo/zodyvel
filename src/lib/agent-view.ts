@@ -1,5 +1,6 @@
 // AI panelinin saf hesapları: yapılacaklar ilerlemesi, izin kipi rozeti, döngü uyarısı, oturum sırası.
 
+import { holdJobs, openJobs, openText } from './agent-hold';
 import { since } from './format';
 import type { AgentSession, AgentStatus, AgentStep, AgentTodo, ChangedFile } from './types';
 
@@ -71,7 +72,7 @@ export const CONTEXT_HOT = 80;
 export const contextHot = (percent: number) => percent >= CONTEXT_HOT;
 
 /** Küçük oturum çipinin sağındaki kısa durum: "onay", "3/7", "bitti · 2 dk". */
-export function chipStatus(agent: Pick<AgentSession, 'status' | 'todos' | 'statusSince'>, now = Date.now()): string {
+export function chipStatus(agent: Pick<AgentSession, 'status' | 'todos' | 'statusSince' | 'holding'>, now = Date.now()): string {
   switch (agent.status) {
     case 'waiting_approval':
       return 'onay';
@@ -82,6 +83,7 @@ export function chipStatus(agent: Pick<AgentSession, 'status' | 'todos' | 'statu
     case 'done':
       return `bitti · ${since(agent.statusSince, now)}`;
     case 'running': {
+      if (agent.holding) return 'arka planda';
       const p = todoProgress(agent.todos);
       return p ? `${p.done}/${p.total}` : 'çalışıyor';
     }
@@ -98,7 +100,7 @@ export const statusTone: Record<AgentStatus, string> = {
 };
 
 /** Yeni görünümdeki oturum satırının ikinci satırı: "Çalışıyor · 2/5", "Bekliyor · 12 dk", "Bitti · 2 dk". */
-export function rowStatus(agent: Pick<AgentSession, 'status' | 'todos' | 'statusSince'>, now = Date.now()): string {
+export function rowStatus(agent: Pick<AgentSession, 'status' | 'todos' | 'statusSince' | 'holding' | 'background'>, now = Date.now()): string {
   switch (agent.status) {
     case 'waiting_approval':
       return 'Onay bekliyor';
@@ -107,8 +109,9 @@ export function rowStatus(agent: Pick<AgentSession, 'status' | 'todos' | 'status
     case 'error':
       return 'Hata';
     case 'done':
-      return `Bitti · ${since(agent.statusSince, now)}`;
+      return [`Bitti · ${since(agent.statusSince, now)}`, openText(openJobs(agent).length)].filter(Boolean).join(' · ');
     case 'running': {
+      if (agent.holding) return `Arka planda ${holdJobs(agent).length || 1} iş`;
       const p = todoProgress(agent.todos);
       return p ? `Çalışıyor · ${p.done}/${p.total}` : 'Çalışıyor';
     }

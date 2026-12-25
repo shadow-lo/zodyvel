@@ -26,8 +26,11 @@
 
 use serde_json::{Map, Value, json};
 
+pub mod background;
+pub mod denied;
 pub mod diff;
 pub mod limits;
+pub mod risk;
 
 /// Ayar dosyalarında bizim kayıtlarımızı tanıyan işaret.
 pub const MARKER: &str = "--zodyvel-hook-v1";
@@ -120,6 +123,42 @@ pub const CODEX_ASK_TOOL: &str = "request_user_input";
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 /// Adaya giden plan metninin üst sınırı (karakter).
 pub const MAX_PLAN: usize = 60_000;
+
+/// Onay kartında gösterilecek tam metnin üst sınırı (karakter). Daha uzunu adadan onaylanamaz.
+pub const MAX_APPROVAL: usize = 20_000;
+
+/// Onay isteğinde kullanıcının görmesi gereken metnin tamamı: komut, dosya yolu, adres; tanınmayan araçta ya da
+/// beklenen alan yoksa girdinin kendisi. Yama dosya listesiyle gösterilir, planın metni ayrı gider.
+pub fn approval_text(tool: &str, input: &Value) -> String {
+    let keys: &[&str] = match tool {
+        "Bash" | "PowerShell" | "shell" | "exec_command" => &["command", "cmd"],
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => &["file_path", "notebook_path"],
+        "WebFetch" => &["url"],
+        "WebSearch" | "web_search" => &["query"],
+        _ => &[],
+    };
+    let found = keys.iter().find_map(|k| match input.get(*k)? {
+        Value::String(s) => Some(s.clone()),
+        // Codex komutu parça parça da verebilir: ["bash", "-lc", "…"].
+        Value::Array(parts) => Some(parts.iter().map(|p| p.as_str().map_or_else(|| p.to_string(), str::to_owned)).collect::<Vec<_>>().join(" ")),
+        _ => None,
+    });
+    match found.filter(|text| !text.trim().is_empty()) {
+        Some(text) => text,
+        None if input.is_null() => String::new(),
+        None => input.to_string(),
+    }
+}
+
+/// Eski köprünün kırptığı metin: kırpma işareti metnin sonunda (JSON'da değerin sonunda) kalır.
+pub fn looks_clipped(input: &Value) -> bool {
+    match input {
+        Value::String(s) => s.ends_with('…') && s.chars().count() == MAX_TEXT + 1,
+        Value::Array(items) => items.iter().any(looks_clipped),
+        Value::Object(map) => map.values().any(looks_clipped),
+        _ => false,
+    }
+}
 
 /// Adada kararın beklendiği süre: plan okunmak için daha uzun beklenir.
 pub fn decision_timeout(tool: &str) -> u64 {
@@ -278,8 +317,20 @@ pub fn slim(payload: &Value) -> Value {
         if let Some(output) = obj.get("tool_response").and_then(output_tail) {
             out.insert("tool_output".to_owned(), Value::String(output));
         }
+        // Turun durma nedeni (`rate_limit`, `server_error`…). Yalnız bu olayda ve yalnız kod biçimindeyse gider:
+        // araç hatalarında aynı adlı alan komut çıktısı taşır.
+        if obj.get("hook_event_name").and_then(Value::as_str) == Some("StopFailure")
+            && let Some(code) = obj.get("error").and_then(Value::as_str).filter(|c| is_code(c))
+        {
+            out.insert("error".to_owned(), Value::String(code.to_owned()));
+        }
     }
     Value::Object(out)
+}
+
+/// Kısa bir hata kodu mu (`rate_limit`)? Serbest metin değildir.
+fn is_code(text: &str) -> bool {
+    (1..=40).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// Araç çıktısındaki metin alanlarının (stdout, stderr, output) sonu.
@@ -331,6 +382,25 @@ pub fn extras(payload: &Value) -> Map<String, Value> {
             out.insert("diff_stat".to_owned(), stats);
         }
     }
+    // Tur biterken süren işler. `SubagentStop` da aynı alanı taşır ama biten ajanı hâlâ sürüyor gösterir: okunmaz.
+    if event == Some("Stop")
+        && let Some(tasks) = background::tasks(payload)
+    {
+        out.insert("background".to_owned(), Value::Array(tasks));
+    }
+    // İstem metni gönderilmez; yalnız onu biten bir arka plan işinin yazıp yazmadığı.
+    if event == Some("UserPromptSubmit") && payload.get("prompt").and_then(Value::as_str).is_some_and(background::is_wake) {
+        out.insert("wake".to_owned(), Value::Bool(true));
+    }
+    if event == Some("PermissionDenied") {
+        let reason = denied::reason(payload.get("reason").and_then(Value::as_str).unwrap_or(""));
+        out.insert("denied".to_owned(), json!({ "reason": reason.text, "retry": reason.retry }));
+    }
+    if event == Some("PermissionDenied")
+        && let Some(input) = payload.get("tool_input")
+    {
+        whole_text(&mut out, payload.get("tool_name").and_then(Value::as_str).unwrap_or(""), input);
+    }
     if event == Some("PermissionRequest") {
         let tool = payload.get("tool_name").and_then(Value::as_str).unwrap_or("");
         if let Some(stats) = payload.get("tool_input").and_then(|input| diff::edit_stats(tool, input)) {
@@ -341,8 +411,28 @@ pub fn extras(payload: &Value) -> Map<String, Value> {
         {
             out.insert("plan".to_owned(), Value::String(plan));
         }
+        // Onay kartı neyi onayladığını eksiksiz göstersin: metin kırpılmadan (sınırlı) ayrıca gider.
+        if !matches!(tool, PLAN_TOOL | ASK_TOOL | "apply_patch")
+            && let Some(input) = payload.get("tool_input")
+        {
+            whole_text(&mut out, tool, input);
+        }
+        // Risk tam metinden bulunur: kırpılan komutun sonundaki silme de görülsün.
+        if let Some(input) = payload.get("tool_input") {
+            let cwd = payload.get("cwd").and_then(Value::as_str).unwrap_or("");
+            let project = std::env::var("CLAUDE_PROJECT_DIR").ok();
+            out.insert("risk".to_owned(), risk::to_value(&risk::find(tool, input, cwd, project.as_deref())));
+        }
     }
     out
+}
+
+/// Kartta gösterilecek metnin tamamı (sınırlı) ve sınırda kesilip kesilmediği.
+fn whole_text(out: &mut Map<String, Value>, tool: &str, input: &Value) {
+    let text = approval_text(tool, input);
+    let cut = text.chars().count() > MAX_APPROVAL;
+    out.insert("approval_text".to_owned(), Value::String(if cut { text.chars().take(MAX_APPROVAL).collect() } else { text }));
+    out.insert("approval_cut".to_owned(), Value::Bool(cut));
 }
 
 /// Planın metni: araç onu `plan` alanına diskteki plan dosyasından koyar; yoksa dosyanın kendisi okunur.
@@ -499,6 +589,31 @@ mod tests {
     }
 
     #[test]
+    fn background_goes_only_with_stop_and_prompt_text_never_goes() {
+        let tasks = json!([{ "id": "a", "type": "shell", "status": "running", "description": "Testler", "command": "npm test" }]);
+        let stop = json!({ "hook_event_name": "Stop", "session_id": "s", "background_tasks": tasks });
+        assert_eq!(extras(&stop)["background"][0]["name"], "Testler");
+        assert!(!extras(&json!({ "hook_event_name": "Stop" })).contains_key("background"), "eski sürüm: bilinmiyor");
+        let sub = json!({ "hook_event_name": "SubagentStop", "background_tasks": tasks });
+        assert!(!extras(&sub).contains_key("background"));
+
+        let wake = json!({ "hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>\n<task-id>gizli</task-id>" });
+        assert_eq!(extras(&wake)["wake"], true);
+        assert!(!envelope(Provider::Claude, Mode::Interactive, &wake, extras(&wake)).contains("gizli"));
+        assert!(extras(&json!({ "hook_event_name": "UserPromptSubmit", "prompt": "merhaba" })).is_empty());
+    }
+
+    #[test]
+    fn denied_action_carries_whole_command_and_reason() {
+        let command = format!("rm -rf build {}", "x".repeat(3000));
+        let p = json!({ "hook_event_name": "PermissionDenied", "tool_name": "Bash", "tool_input": { "command": command }, "reason": "[Undermining Oversight]" });
+        let e = extras(&p);
+        assert_eq!((e["approval_text"].as_str(), &e["approval_cut"]), (Some(command.as_str()), &json!(false)));
+        assert_eq!(e["denied"], json!({ "reason": "Denetimi zayıflatan işlem", "retry": true }));
+        assert!(!wants_reply(Mode::Interactive, "PermissionDenied", "Bash"));
+    }
+
+    #[test]
     fn pipe_name_is_safe() {
         assert_eq!(pipe_name("İlker A."), r"\\.\pipe\zodyvel-hooks-v1-x130lker_A_");
         assert!(pipe_name("ali").ends_with("-v1-ali"));
@@ -536,6 +651,38 @@ mod tests {
         assert!(output.starts_with('…') && output.ends_with("son"));
         assert_eq!(output.chars().count(), MAX_OUTPUT + 1);
         assert!(slim(&json!({ "tool_response": { "stdout": "" } })).get("tool_output").is_none());
+    }
+
+    #[test]
+    fn slim_keeps_only_the_stop_reason_code() {
+        let error = |event: &str, error: &str| slim(&json!({ "hook_event_name": event, "error": error })).get("error").cloned();
+        assert_eq!(error("StopFailure", "rate_limit"), Some(json!("rate_limit")));
+        assert_eq!(error("StopFailure", "API Error: C:/gizli/yol"), None, "serbest metin gitmez");
+        assert_eq!(error("PostToolUseFailure", "gizli"), None, "araç hatası gitmez");
+    }
+
+    #[test]
+    fn approval_carries_the_whole_command() {
+        let command = format!("echo {}\nrm -rf C:/onemli", "x".repeat(3000));
+        let event = |command: &str| json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": command } });
+        let out = extras(&event(&command));
+        assert_eq!(out["approval_text"], command.as_str());
+        assert_eq!(out["approval_cut"], false);
+        assert!(looks_clipped(&slim(&event(&command))["tool_input"]), "eski köprünün gönderdiği kırpık metin tanınır");
+        assert!(!looks_clipped(&json!({ "command": "echo bekle…" })));
+
+        let out = extras(&event(&"y".repeat(MAX_APPROVAL + 1)));
+        assert_eq!(out["approval_text"].as_str().unwrap().chars().count(), MAX_APPROVAL);
+        assert_eq!(out["approval_cut"], true);
+    }
+
+    #[test]
+    fn approval_text_never_hides_an_unknown_shape() {
+        assert_eq!(approval_text("shell", &json!({ "command": ["bash", "-lc", "rm -rf x"] })), "bash -lc rm -rf x");
+        assert_eq!(approval_text("Bash", &json!({ "script": "rm -rf x" })), r#"{"script":"rm -rf x"}"#);
+        assert_eq!(approval_text("mcp__db__query", &json!({ "sql": "drop table a" })), r#"{"sql":"drop table a"}"#);
+        assert_eq!(approval_text("X", &Value::Null), "");
+        assert!(extras(&json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "ls" } })).is_empty());
     }
 
     #[test]
@@ -681,6 +828,15 @@ mod tests {
         let mut pre = edit;
         pre["hook_event_name"] = json!("PreToolUse");
         assert!(extras(&pre).is_empty());
+    }
+
+    #[test]
+    fn risk_is_found_past_the_clipped_text() {
+        let command = format!("echo {}; git push --force origin main", "x".repeat(MAX_TEXT * 2));
+        let request = json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": command } });
+        assert!(!slim(&request).to_string().contains("--force"));
+        assert_eq!(extras(&request)["risk"][0]["target"], "origin/main");
+        assert!(extras(&json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "rm -rf /" } })).is_empty());
     }
 
     #[test]

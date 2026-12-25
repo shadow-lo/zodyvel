@@ -57,7 +57,7 @@ function sayRow(a: AgentSession, now: number): string {
   const minutes = Math.max(0, Math.round((now - a.statusSince) / 60_000));
   const long = minutes < 1 ? '' : minutes < 60 ? `${minutes} dk'dır ` : `${Math.floor(minutes / 60)} saattir `;
   const past = minutes < 1 ? 'Şimdi ' : `${since(a.statusSince, now)} önce `;
-  const text = a.status === 'waiting_approval' ? `${long}onayını bekliyor` : a.status === 'waiting_input' ? `${long}cevabını bekliyor` : a.status === 'running' ? `${long}çalışıyor` : a.status === 'error' ? `${past}hata verdi` : `${past}bitti`;
+  const text = a.status === 'waiting_approval' ? `${long}onayını bekliyor` : a.status === 'waiting_input' ? `${long}cevabını bekliyor` : a.status === 'running' ? (a.holding ? 'arka planda iş sürüyor' : `${long}çalışıyor`) : a.status === 'error' ? `${past}hata verdi` : `${past}bitti`;
   return text.charAt(0).toLocaleUpperCase('tr') + text.slice(1);
 }
 

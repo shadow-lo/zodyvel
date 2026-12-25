@@ -7,11 +7,10 @@
   import { Mascot } from '../../mascot';
   import { tourSteps } from '../../lib/peek';
   import { data } from '../../lib/store.svelte';
-  import { themeOf } from '../../lib/theme';
 
   let { onclose }: { onclose: () => void } = $props();
 
-  const steps = $derived(tourSteps(data.settings.shortcuts, themeOf(data.settings.appearance.layout).groups === 'flat'));
+  const steps = $derived(tourSteps(data.settings.shortcuts));
   let at = $state(0);
   const current = $derived(steps[at] ?? steps[0]!);
   const last = $derived(at === steps.length - 1);

@@ -48,7 +48,7 @@ export interface GlanceLine {
 export interface GlanceInput {
   scene: Scene;
   agents: readonly (Pick<AgentSession, 'id' | 'project' | 'status' | 'statusSince' | 'turnStartedAt' | 'step' | 'lastReply'> &
-    Partial<Pick<AgentSession, 'steps' | 'limit'>>)[];
+    Partial<Pick<AgentSession, 'steps' | 'limit' | 'holding'>>)[];
   /** R2 liste kipi (rowsMode): sahnedeki oturum da satıra girer. */
   all?: boolean;
   /** Bugün modülü kapalıysa null. */
@@ -81,12 +81,12 @@ function sessionLine(a: GlanceInput['agents'][number], now: number): GlanceLine 
       // Son adım sürüyorsa bir araç çalışıyor (turuncu), yoksa düşünüyor (mor nabız); lib/dots.ts ile aynı ayrım.
       const busy = a.steps?.at(-1)?.state === 'now';
       const text = a.step || said || (busy ? 'çalışıyor' : 'düşünüyor…');
-      return { key: a.id, tone: 'work', label: a.project, text, right: since(a.turnStartedAt ?? a.statusSince, now), go, dot: busy ? 'calisiyor' : 'dusunuyor' };
+      return { key: a.id, tone: 'work', label: a.project, text, right: since(a.turnStartedAt ?? a.statusSince, now), go, dot: a.holding ? 'arkada' : busy ? 'calisiyor' : 'dusunuyor' };
     }
     case 'error':
     case 'done':
       if (now - a.statusSince >= DONE_FRESH_MS) return null;
-      return { key: a.id, tone: a.status, label: a.project, text: a.status === 'error' ? 'hata verdi' : said || 'bitti', right: since(a.statusSince, now), go, dot: a.status === 'error' ? 'hata' : 'bitti' };
+      return { key: a.id, tone: a.status, label: a.project, text: a.status === 'error' ? a.step || 'hata verdi' : said || 'bitti', right: since(a.statusSince, now), go, dot: a.status === 'error' ? 'hata' : 'bitti' };
     default:
       return null;
   }
@@ -216,7 +216,7 @@ export function agentDot(a: GlanceInput['agents'][number], now: number): DotStat
     case 'waiting_input':
       return 'onay';
     case 'running':
-      return a.steps?.at(-1)?.state === 'now' ? 'calisiyor' : 'dusunuyor';
+      return a.holding ? 'arkada' : a.steps?.at(-1)?.state === 'now' ? 'calisiyor' : 'dusunuyor';
     case 'error':
       return now - a.statusSince < DONE_FRESH_MS ? 'hata' : 'bekliyor';
     case 'done':

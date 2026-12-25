@@ -53,6 +53,9 @@ export function demoAgents(): AgentSession[] {
       turnStartedAt: minutesAgo(4),
       turnEndedAt: null,
       turnFiles: 2,
+      denied: [
+        { id: 1, action: 'Komut çalıştırmak istedi', detail: 'git push origin main', more: false, full: null, clipped: false, reason: 'Varsayılan dala doğrudan gönderim', retry: true, at: minutesAgo(1), sub: false, sent: false },
+      ],
       steps: steps([
         ['prompt', '', 'done', 'Yeni istek'],
         ['read', 'Island.svelte', 'done'],
@@ -126,6 +129,7 @@ export function demoAgents(): AgentSession[] {
       turnStartedAt: minutesAgo(9),
       turnEndedAt: minutesAgo(2),
       turnFiles: 3,
+      background: [{ id: 'demo-b1', kind: 'shell', name: 'Geliştirme sunucusunu başlat', open: true, since: minutesAgo(8) }],
       steps: steps([
         ['write', 'README.md', 'done'],
         ['edit', 'index.md', 'done'],
@@ -404,6 +408,9 @@ export function demoApproval(session: AgentSession, kind: 'permission' | 'questi
     actionable: true,
     closedEarly: false,
     nativeOnly: false,
+    full: null,
+    clipped: false,
+    risks: [],
     files: [],
     always: null,
     plan: null,
@@ -421,7 +428,27 @@ export function demoApproval(session: AgentSession, kind: 'permission' | 'questi
       plan: DEMO_PLAN,
     };
   }
+  if (!question && counter % 4 === 0) {
+    // Riskli komut: kısayol ve küçük karttan izin yok, "her zaman" yok.
+    const detail = 'rm -rf ../eski-yedek && git push --force origin main';
+    return {
+      ...base,
+      kind: 'permission',
+      action: 'Komut çalıştırmak istiyor',
+      detail,
+      questions: [],
+      risks: [
+        { kind: 'delete', bulk: true, target: 'C:\\work\\eski-yedek', outside: true, link: false, part: 'rm -rf ../eski-yedek' },
+        { kind: 'push', bulk: false, target: 'origin/main', outside: null, link: false, part: 'git push --force origin main' },
+      ],
+    };
+  }
   // Örnek onaylar sırayla komut ve dosya düzenleme: ikisi de "her zaman izin ver" ile.
+  if (!question && counter % 4 === 3) {
+    // Çok satırlı komut: kart tamamını gösterir, sonuna gelinmeden izin verilmez.
+    const full = ['cd packages/api', ...Array.from({ length: 12 }, (_, i) => `pnpm test --filter api --shard ${i + 1}/12`), 'rm -rf dist'].join('\n');
+    return { ...base, kind: 'permission', action: 'Komut çalıştırmak istiyor', detail: 'cd packages/api …', full, questions: [] };
+  }
   if (!question && counter % 2 === 1) {
     return {
       ...base,

@@ -11,10 +11,11 @@
 
   // Durum çipi (Faz 1 §2.3): renkli zemin %13, parlayan nokta (durağan gölge, animasyon yok).
   // suffix: durumun yanındaki süre ("Çalışıyor · 4 dk").
-  let { status, suffix = null }: { status: AgentStatus; suffix?: string | null } = $props();
+  // label: durumun olağan adı yerine ("Arka planda çalışıyor").
+  let { status, suffix = null, label = null }: { status: AgentStatus; suffix?: string | null; label?: string | null } = $props();
 </script>
 
-<span class="badge {status}"><span class="dot"></span>{labels[status]}{#if suffix}{` · ${suffix}`}{/if}</span>
+<span class="badge {status}"><span class="dot"></span>{label ?? labels[status]}{#if suffix}{` · ${suffix}`}{/if}</span>
 
 <style>
   .badge {

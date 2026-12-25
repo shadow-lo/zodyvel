@@ -32,28 +32,18 @@ export function stripCells(side: Side, put: (x: number, y: number, alpha: number
     }
 }
 
-/** Ucu bir kez çizer, `ready` ile `url(...)` değerini verir. Dönen işlev resmi bırakır. */
-export function paintStrip(tone: PixelTone, side: Side, ready: (url: string | null) => void): () => void {
+/** Resmi bir kez çizer, `ready` ile `url(...)` değerini verir. Dönen işlev resmi bırakır. */
+export function paintUrl(size: { w: number; h: number }, draw: (g: CanvasRenderingContext2D) => void, ready: (url: string | null) => void): () => void {
   let url: string | null = null;
   let live = true;
   const canvas = document.createElement('canvas');
   const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-  canvas.width = Math.ceil(STRIP.w * dpr);
-  canvas.height = Math.ceil(STRIP.h * dpr);
+  canvas.width = Math.ceil(size.w * dpr);
+  canvas.height = Math.ceil(size.h * dpr);
   const g = canvas.getContext('2d');
   if (g) {
     g.scale(dpr, dpr);
-    const x = side === 'right' ? STRIP.w : 0;
-    const haze = g.createRadialGradient(x, STRIP.h, 0, x, STRIP.h, 260);
-    haze.addColorStop(0, `rgb(${tone.haze} / 0.42)`);
-    haze.addColorStop(1, `rgb(${tone.haze} / 0)`);
-    g.fillStyle = haze;
-    g.fillRect(0, 0, STRIP.w, STRIP.h);
-    g.fillStyle = `rgb(${tone.dot})`;
-    stripCells(side, (cx, cy, a) => {
-      g.globalAlpha = a;
-      g.fillRect(cx, cy, 3, 3);
-    });
+    draw(g);
     canvas.toBlob(blob => {
       if (!live || !blob) return;
       url = URL.createObjectURL(blob);
@@ -66,6 +56,23 @@ export function paintStrip(tone: PixelTone, side: Side, ready: (url: string | nu
     URL.revokeObjectURL(url);
     ready(null);
   };
+}
+
+/** Dock'un bir ucu. */
+export function paintStrip(tone: PixelTone, side: Side, ready: (url: string | null) => void): () => void {
+  return paintUrl(STRIP, g => {
+    const x = side === 'right' ? STRIP.w : 0;
+    const haze = g.createRadialGradient(x, STRIP.h, 0, x, STRIP.h, 260);
+    haze.addColorStop(0, `rgb(${tone.haze} / 0.42)`);
+    haze.addColorStop(1, `rgb(${tone.haze} / 0)`);
+    g.fillStyle = haze;
+    g.fillRect(0, 0, STRIP.w, STRIP.h);
+    g.fillStyle = `rgb(${tone.dot})`;
+    stripCells(side, (cx, cy, a) => {
+      g.globalAlpha = a;
+      g.fillRect(cx, cy, 3, 3);
+    });
+  }, ready);
 }
 
 // ---- Karoların üst kenarındaki kar (durağan) ----

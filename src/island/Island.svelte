@@ -104,7 +104,7 @@
   {/if}
   {#if s.tour}
     <div class="content enter" style:width="{s.size.w}px" style:height="{s.size.h}px">
-      {#if greeter.tourKind === 'cockpit'}
+      {#if greeter.tourKind === 'list'}
         <SetupList onclose={() => greeter.finishTour()} />
       {:else}
         <Welcome onclose={() => greeter.finishTour()} />

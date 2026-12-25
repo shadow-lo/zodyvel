@@ -5,12 +5,15 @@
   // transform/opacity; kart dururken tek hareket kalan süreyi gösteren çizgidir (fare üstündeyken durur).
   import { untrack } from 'svelte';
   import { LEAVE, play, SPRING } from '../../dock/flip';
+  import { risky } from '../../lib/approval';
   import { data } from '../../lib/store.svelte';
   import type { ZodyMood } from '../../lib/types';
   import type { Size } from '../levels';
   import { FADE_MS, FOLD_MS, FOLD_WAIT_MS, IN_MS } from '../shell/stage-times';
   import type { IslandShell } from '../shell/shell.svelte';
   import { winIcon } from '../../lib/win-notes.svelte';
+  import { reachable } from '../../lib/agent-hold';
+  import DeniedList from './DeniedList.svelte';
   import Finish from './Finish.svelte';
   import NoticeCard from './NoticeCard.svelte';
   import NoticeQueue from './NoticeQueue.svelte';
@@ -24,7 +27,9 @@
   const dim = $derived(`${size.w}x${size.h}`);
 
   const TONE: Partial<Record<ZodyMood, string>> = { attention: 'var(--amber)', done: 'var(--green)', error: 'var(--red)' };
-  const tone = $derived(card?.tab === 'today' || card?.tab === 'modes' ? 'var(--accent-2)' : (TONE[card?.mood ?? 'idle'] ?? 'var(--accent-soft)'));
+  /** Riskli onay isteği: kart da Zody de uyarı renginde. */
+  const danger = $derived(stage.request !== null && stage.request !== undefined && risky(stage.request));
+  const tone = $derived(danger ? 'var(--risk)' : card?.tab === 'today' || card?.tab === 'modes' ? 'var(--accent-2)' : (TONE[card?.mood ?? 'idle'] ?? 'var(--accent-soft)'));
 
   let bg = $state<HTMLElement>();
   let inner = $state<HTMLElement>();
@@ -129,7 +134,7 @@
 
 {#if card}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="stage" class:leaving={stage.leaving} style:width="{size.w}px" style:height="{size.h}px" style:--k={tone} style:--br="{card.finish ? 22 : 26}px" onpointerenter={stage.enter} onpointerleave={stage.leave}>
+  <div class="stage" class:leaving={stage.leaving} style:width="{size.w}px" style:height="{size.h}px" style:--k={tone} style:--amber={danger ? 'var(--risk)' : null} style:--br="{card.finish ? 22 : 26}px" onpointerenter={stage.enter} onpointerleave={stage.leave}>
     <div class="bg" bind:this={bg}></div>
     {#key card.key}
       <div class="in" bind:this={inner} use:pour out:lift>
@@ -147,6 +152,9 @@
         {:else if stage.mode === 'write' && card.ai}
           {@const to = card.ai}
           <NoticeWrite project={to.project} onsend={text => s.router.writeCard(to.session, text)} onclose={() => (stage.mode = 'card')} />
+        {:else if stage.denied?.denied?.length}
+          {@const from = stage.denied}
+          <div use:drop><DeniedList rows={from.denied ?? []} can={s.features.agentNotes && reachable(from)} onretry={id => s.router.retryDenied(from.id, id)} onopen={() => s.router.openNotch()} /></div>
         {/if}
       </div>
     {/key}

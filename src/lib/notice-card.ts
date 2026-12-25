@@ -2,6 +2,7 @@
 // Metinler güvenilmeyen içeriktir (AI aracı, Windows uygulaması): yalnız düz yazı olarak çizilir ve gizli yön/denetim
 // karakterleri ayıklanır.
 
+import { HIDDEN, readable, riskSay, risky } from './approval';
 import { toolName } from './format';
 import type { Notice } from './notice';
 import type { ApprovalRequest } from './types';
@@ -14,6 +15,9 @@ export const OPTS_H = 42;
 export const WRITE_H = 46;
 export const ROW_H = 38;
 export const LIST_PAD = 10;
+/** Engellenen işlemler kartının satırı (iki satır yazı) ve alt boşluğu. */
+export const DENIED_ROW_H = 42;
+export const DENIED_PAD = 8;
 /** Listede en çok bu kadar satır. */
 export const MAX_ROWS = 4;
 /** Kart gelince düğmeler bu kadar sonra çalışır: o an başka yere tıklayan yanlışlıkla onay vermesin, çift tık sıradaki
@@ -41,19 +45,10 @@ export interface CardView {
   below?: boolean;
 }
 
-// Denetim karakterleri, sıfır genişlikliler ve yazı yönünü değiştirenler: görünen komut ile gerçek komut farklı olabilir.
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/u;
 const HIDDEN_ALL = new RegExp(HIDDEN.source, 'gu');
 
 /** Tek satır düz yazı: gizli karakterler boşluk olur, boşluklar teklenir. */
 export const plain = (text: string): string => text.replace(HIDDEN_ALL, ' ').replace(/\s+/g, ' ').trim();
-
-/** İstek kartta olduğu gibi okunabiliyor mu; değilse karar tam kartta verilir ("İncele"). Sığıp sığmadığını ayrıca
- * kart ölçer. `…`: metin daha önce kısaltılmış, devamı görünmüyor. */
-export function readable(r: ApprovalRequest): boolean {
-  const text = r.detail.trim();
-  return text !== '' && r.files.length <= 1 && ![r.action, text].some(t => HIDDEN.test(t) || t.includes('…'));
-}
 
 /** Kalan karar süresi: "1:30 içinde". Süre dolunca karar aracın kendisine döner. */
 export function leftText(until: number | null, now: number): string {
@@ -79,7 +74,7 @@ export function quickAnswer(r: ApprovalRequest): { question: string; options: { 
 export function cardSize(n: Notice, r: ApprovalRequest | null): { w: number; h: number } {
   const quick = r && quickAnswer(r);
   if (quick) return { w: ASK_SIZE.w, h: ASK_SIZE.h + (quick.below ? OPTS_H : 0) };
-  return r?.kind === 'permission' || n.ai ? ASK_SIZE : CARD_SIZE;
+  return r?.kind === 'permission' || n.ai || n.denied ? ASK_SIZE : CARD_SIZE;
 }
 
 export function cardView(n: Notice, r: ApprovalRequest | null, fits = true, canWrite = false): CardView {
@@ -89,6 +84,8 @@ export function cardView(n: Notice, r: ApprovalRequest | null, fits = true, canW
     return { who: plain(n.win.app) || 'Windows', ctx: text ? head : '', say: text || head || 'Yeni bildirim', code: '', buttons: [{ act: 'open', label: 'Aç' }] };
   }
   const base = { who: 'Zody', ctx: plain(n.detail), say: plain(n.title), code: '' };
+  // Engellenenler: düğmeler listedeki satırlarda.
+  if (n.denied) return { who: plain(n.title), ctx: 'otomatik mod', say: plain(n.detail), code: '', buttons: [] };
   if (n.ai && !r) {
     const open: CardButton = { act: 'open', label: n.mood === 'error' ? 'Hatayı aç' : n.open?.section === 'changed' ? 'Farkı gör' : 'Aç' };
     return { who: plain(n.ai.project), ctx: plain(n.ai.meta), say: plain(n.ai.said) || base.say, code: '', buttons: canWrite ? [{ act: 'write', label: 'Yaz', plain: true }, open] : [open] };
@@ -109,7 +106,7 @@ export function cardView(n: Notice, r: ApprovalRequest | null, fits = true, canW
   if (r.kind === 'plan') return { ...base, buttons: [{ act: 'open', label: 'Planı oku' }] };
   return {
     ...base,
-    say: plain(r.action) || base.say,
+    say: risky(r) ? riskSay(r) : plain(r.action) || base.say,
     code: plain(r.detail),
     buttons: [
       { act: 'deny', label: 'Reddet', plain: true },

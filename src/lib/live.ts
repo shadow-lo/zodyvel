@@ -7,8 +7,10 @@
 // "Yalnız olunca" kipinde (notch.live false) süren etkinlikler gösterilmez, yalnız olaylar.
 // Saf fonksiyonlar: zamanlama ve çizim Island.svelte ve parts/Notch.svelte'de.
 
+import { holdName } from './agent-hold';
 import { clockText, meterLeft } from './clock-cards';
 import { toolName } from './format';
+import { plain } from './notice-card';
 import { heldText, type Notice } from './notice';
 import { stepVerb } from './steps';
 import type { Tab } from './tabs';
@@ -31,6 +33,8 @@ export interface LiveItem {
   /** Sekmeler teması: hapta proje adı ve yanında ne yaptığı ("zodyvel" "mood.ts düzenliyor"). Yoksa `short` yazılır. */
   who?: string;
   doing?: string;
+  /** Ajan yanıtladı, arka plan işi sürüyor: her temada "iş adı · arka planda · 3 dk" yazar. */
+  hold?: boolean;
   /** Dosya adı/komut gibi eşaralıklı yazılacak ayrıntı. */
   mono: boolean;
   /** Sağdaki süre ("24:58", "4 dk"); yoksa boş. */
@@ -175,9 +179,13 @@ export function doingText(a: AgentSession): string {
 
 /** Çalışan AI oturumu: en son hareket eden. Örnek oturumlar sayılmaz. */
 export function workingItem(agents: AgentSession[], now: number): LiveItem | null {
-  const running = agents.filter(a => a.status === 'running' && !a.demo);
+  const busy = agents.filter(a => a.status === 'running' && !a.demo);
+  // Gerçekten çalışan oturum, yalnız arka plan işini bekleyenden önce gelir.
+  const active = busy.filter(a => !a.holding);
+  const running = active.length ? active : busy;
   if (!running.length) return null;
   const a = running.reduce((m, x) => (x.lastSeen > m.lastSeen ? x : m));
+  if (a.holding) return holdItem(a, busy.length, now);
   const steps = a.steps.filter(s => !s.sub);
   const current = [...steps].reverse().find(s => s.state === 'now') ?? steps.at(-1) ?? null;
   const started = a.turnStartedAt ?? a.statusSince;
@@ -196,13 +204,37 @@ export function workingItem(agents: AgentSession[], now: number): LiveItem | nul
     doing: doingText(a),
     mono: Boolean(current?.target) && current?.kind !== 'search' && current?.kind !== 'web',
     time: minutes < 1 ? 'şimdi' : `${minutes} dk`,
-    over: `${a.project} · ${toolName(a.tool)}${running.length > 1 ? ` · +${running.length - 1} oturum` : ''}`,
+    over: `${a.project} · ${toolName(a.tool)}${busy.length > 1 ? ` · +${busy.length - 1} oturum` : ''}`,
     tab: 'ai',
     mood: 'working',
     session: a.id,
     tool: a.tool,
     steps: turn.slice(-5).map(s => (s.state === 'now' ? 'now' : 'done')),
     stepNo: turn.length,
+  };
+}
+
+/** Yanıtladı, arkada iş sürüyor (1A): kart ve ses yok, hap işin adını ve ne kadardır sürdüğünü yazar. */
+function holdItem(a: AgentSession, busy: number, now: number): LiveItem {
+  const name = plain(holdName(a));
+  const jobs = (a.background ?? []).filter(b => !b.open);
+  const minutes = Math.max(0, Math.floor((now - Math.min(now, ...jobs.map(b => b.since))) / 60_000));
+  return {
+    kind: 'working',
+    key: `working:${a.id}`,
+    title: name,
+    detail: 'arka planda',
+    short: clip(name, SHORT_TITLE),
+    who: clip(name, SHORT_TITLE),
+    doing: 'arka planda',
+    hold: true,
+    mono: false,
+    time: minutes < 1 ? 'şimdi' : `${minutes} dk`,
+    over: `${a.project} · ${toolName(a.tool)}${busy > 1 ? ` · +${busy - 1} oturum` : ''}`,
+    tab: 'ai',
+    mood: 'working',
+    session: a.id,
+    tool: a.tool,
   };
 }
 

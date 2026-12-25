@@ -50,6 +50,8 @@ Download the installer from the [latest release](https://github.com/shadow-lo/zo
 ## ✨ Features
 
 - 🤖 **AI agents:** live status of your AI coding sessions, approve or deny tool requests from the island. Nothing is ever approved automatically; after 90 s the request falls back to the tool's own prompt.
+- 🛑 **Risk warnings:** bulk deletes, writes outside the project and force pushes get a red strip on the approval card, and the shortcut cannot approve them. It does not catch every danger, so read the command.
+- ☕ **Keep awake:** Windows does not go to sleep while an AI task is running. On battery this is off by default.
 - 🟣 **Zody theme and Dots:** a hover area with the next to-do, your agenda, one row per running session and quick links; top bar tabs cycle with the mouse wheel, Ctrl+Tab or arrow keys.
 - 🛠️ **Zody's jobs:** describe a task in plain words and Zody turns it into a job on the AI model you pick. Nothing starts until you press OK, and irreversible steps ask again. Job notes are stored encrypted.
 - 🐙 **GitHub, read-only:** summaries of issues and pull requests, plus fork review: a rule-based security pre-filter and per-fork AI notes. Diffs are read as text, forks are never cloned or built. It is a helper, not an antivirus.

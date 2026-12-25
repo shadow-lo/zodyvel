@@ -75,8 +75,8 @@ export interface ThemeDef {
   /** Sekme grupları: Zody/Saat düzeni, Kokpit düzeni (lib/groups.ts) ya da T2 Sekmeler teması: grup yok, her sekme
    *  tek simge (lib/tabbar.ts, TabsBar.svelte); AI de tek ekran (mini yok). */
   groups?: 'classic' | 'cockpit' | 'flat';
-  /** İlk açılış turu: klasik tur ya da Kokpit uyanışı + kurulum listesi. */
-  tour?: 'classic' | 'cockpit';
+  /** İlk açılış turu: klasik üç adım, Kokpit uyanışı + kurulum listesi ya da "Hello" + kurulum listesi (Sekmeler). */
+  tour?: 'classic' | 'cockpit' | 'list';
   /** Zody Dots'un yeri; null: bu temada Dots yok. */
   dots?: DotsSlot | null;
   /** Açık panel buzlu cam olabilir (ada camı, Görünüm › Ada zemini). Yalnız bu temalarda seçenek görünür. */
@@ -123,6 +123,7 @@ export const THEME_DEFS: readonly ThemeDef[] = [
     fresh: true,
     extends: 'zody',
     groups: 'flat',
+    tour: 'list',
     glass: true,
   },
   // Piksel (design/piksel/piksel-tema.html, 24.12.2026): Sekmeler'in yerleşimi ve davranışı aynen; koyu kareli

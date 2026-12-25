@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-denied-retry"
+description = "Enables the agents_denied_retry command without any pre-configured scope."
+commands.allow = ["agents_denied_retry"]
+
+[[permission]]
+identifier = "deny-agents-denied-retry"
+description = "Denies the agents_denied_retry command without any pre-configured scope."
+commands.deny = ["agents_denied_retry"]

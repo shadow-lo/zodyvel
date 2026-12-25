@@ -28,11 +28,16 @@
   import { onMount } from 'svelte';
   import { flip } from 'svelte/animate';
   import { isoDay, monthGrid, nextPlan, plansOn, untilText } from '../../lib/agenda';
+  import { led } from '../../lib/pixel';
+  import { usePixel } from '../../lib/pixel-look';
+  import { WX_PIXELS } from '../../start/pixel-start';
+  import Pix from './Pix.svelte';
   import WxIcon from './WxIcon.svelte';
   import { deg, hourIsDay, initial, nextHours, notifTime, tint, unreadIds, wxKind, wxWarm } from './widgets';
   import type { Access, Notif } from './widgets';
 
   let { agenda }: { agenda: boolean } = $props();
+  const px = usePixel();
 
   // --- Hava (bölüm 4) ---
   let wx = $state<WeatherCard | null>(last.wx);
@@ -175,9 +180,9 @@
 {#if wx && wxNow}
   <div class="wx" title={wx.stale ? 'Son veri (güncellenemedi)' : undefined}>
     <div class="wx-top">
-      <span class="big" class:warm={wxWarm(wxNow)}><WxIcon kind={wxNow} size={40} /></span>
+      <span class="big" class:warm={wxWarm(wxNow)}><Pix name={WX_PIXELS[wxNow]} box={40}><WxIcon kind={wxNow} size={40} /></Pix></span>
       <span class="wx-meta">
-        <b class="temp">{deg(wx.weather.temp)}</b>
+        <b class="temp" {...led(!!px?.on, deg(wx.weather.temp), undefined, true)}>{deg(wx.weather.temp)}</b>
         <span class="city">{wx.city}</span>
         <span class="cond">{wx.weather.text}</span>
       </span>
@@ -189,7 +194,7 @@
       <div class="strip">
         {#each strip as h (h.time)}
           {@const k = wxKind(h.code, hourIsDay(h.time))}
-          <span class="hr"><small>{h.label}</small><span class:warm={wxWarm(k)}><WxIcon kind={k} /></span><b>{deg(h.temp)}</b></span>
+          <span class="hr"><small>{h.label}</small><span class:warm={wxWarm(k)}><Pix name={WX_PIXELS[k]}><WxIcon kind={k} /></Pix></span><b>{deg(h.temp)}</b></span>
         {/each}
       </div>
     {/if}
@@ -201,10 +206,10 @@
   <span class="nav">
     {#if away}<button class="pill" onclick={goToday}>Bugün</button>{/if}
     <button aria-label="Önceki ay" onclick={() => shift(-1)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" /></svg>
+      <Pix name="left" box={16}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" /></svg></Pix>
     </button>
     <button aria-label="Sonraki ay" onclick={() => shift(1)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+      <Pix name="right" box={16}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg></Pix>
     </button>
   </span>
 </div>
@@ -262,7 +267,7 @@
         </button>
         <span class="tm">{notifTime(n.at, now)}</span>
         <button class="x" aria-label="Bildirimi kapat" onclick={() => dismiss(n)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          <Pix name="x" box={12}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></Pix>
         </button>
       </div>
     {/each}
@@ -281,7 +286,7 @@
 
 <button class="win" onclick={() => void call('dock_windows_calendar')}>
   Windows takvimi ve bildirimler
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+  <Pix name="right" box={16}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg></Pix>
 </button>
 
 <style>

@@ -9,6 +9,7 @@
 // değişen dosya sayısı; uzun bekleyen onay ya da yanıt için bir kez hatırlatma. Pil notları da kısa not
 // olarak gösterilir (şarja takıldı, pilden çalışıyor, pil azaldı).
 
+import { openJobs, openText } from './agent-hold';
 import { duration, toolName } from './format';
 import { saidLine } from './said';
 import { lateLine, pick, TONE } from './tone';
@@ -40,6 +41,8 @@ export interface Notice {
   ai?: { session: string; project: string; meta: string; said: string };
   /** Küçültülmüş (ya da Rahatsız etme'de bekleyen) onay isteği: hapta "proje bekliyor" ve kalan süre yazar. */
   small?: { id: string; until: number | null };
+  /** Otomatik modun engellediği işlemler (2B): hapta "1 işlem engellendi", basınca listeli kart. */
+  denied?: { session: string };
 }
 
 /** Bitiş: Zodymetre (+5 dk / Yeniden / Tamam; adı ve bugünkü turu) ya da mod (kapattığı uygulamaları
@@ -67,6 +70,7 @@ export interface HeldResult {
   project: string;
   turnMs: number | null;
   files: number;
+  open?: number;
   said?: string;
 }
 
@@ -80,7 +84,7 @@ export const holdsResult = (e: AgentEvent, on: boolean) => on && e.kind === 'don
 
 /** Yeni bekleyen sonuç: aynı oturumun eskisi düşer (son tur geçerli), sıra korunur, en çok HELD_CAP. */
 export function pushHeld(list: readonly HeldResult[], e: AgentEvent): HeldResult[] {
-  const next = [...list.filter(h => h.session !== e.session), { key: e.key, session: e.session, tool: e.tool, project: e.project, turnMs: e.turnMs, files: e.files, ...(e.said && { said: e.said }) }];
+  const next = [...list.filter(h => h.session !== e.session), { key: e.key, session: e.session, tool: e.tool, project: e.project, turnMs: e.turnMs, files: e.files, ...(e.open && { open: e.open }), ...(e.said && { said: e.said }) }];
   return next.slice(-HELD_CAP);
 }
 
@@ -88,7 +92,7 @@ export function pushHeld(list: readonly HeldResult[], e: AgentEvent): HeldResult
 export function heldText(h: HeldResult): { title: string; detail: string; short: string } {
   return {
     title: h.turnMs !== null ? `Bitti · ${duration(h.turnMs)} · bekliyor` : 'Bitti · bekliyor',
-    detail: `${toolName(h.tool)} · ${h.project} · ${h.files} dosya değişti`,
+    detail: `${toolName(h.tool)} · ${h.project} · ${h.files} dosya değişti${h.open ? ` · ${openText(h.open)}` : ''}`,
     short: `${h.project} · ${h.files} dosya`,
   };
 }
@@ -105,6 +109,8 @@ export interface AgentEvent {
   turnMs: number | null;
   /** Turda değişen farklı dosya sayısı. */
   files: number;
+  /** Tur bittiği hâlde açık kalan iş sayısı (geliştirme sunucusu gibi); yoksa yazılmaz. */
+  open?: number;
   /** Ne olduğu: biten turda ajanın son cevabının ilk cümlesi, hatada hatanın adı. Yalnız bellekte. */
   said?: string;
 }
@@ -176,6 +182,7 @@ export function agentEvents(previous: ReadonlyMap<string, AgentStatus>, agents: 
       project: a.project,
       turnMs: a.turnStartedAt !== null && a.turnEndedAt !== null && a.turnEndedAt >= a.turnStartedAt ? a.turnEndedAt - a.turnStartedAt : null,
       files: a.turnFiles,
+      ...(a.status === 'done' && openJobs(a).length > 0 && { open: openJobs(a).length }),
       said: (a.status === 'done' ? saidLine(a.lastReply) : saidLine(a.step)) || undefined,
     }));
 }
@@ -298,7 +305,8 @@ export function noticeFor({
   if (!first && flash) {
     // Yazıda dosya sayısı görünüyorsa tıklayınca o oturumun Değişenler sekmesi açılır.
     const section = doneSummary && flash.files > 0 ? 'changed' : null;
-    const meta = doneSummary ? [flash.turnMs !== null ? duration(flash.turnMs) : '', flash.files > 0 ? `${flash.files} dosya` : ''].filter(Boolean).join(' · ') : '';
+    const facts = doneSummary ? [flash.turnMs !== null ? duration(flash.turnMs) : '', flash.files > 0 ? `${flash.files} dosya` : ''].filter(Boolean) : [];
+    const meta = [facts.length ? facts.join(' · ') : toolName(flash.tool), openText(flash.open ?? 0)].filter(Boolean).join(' · ');
     return {
       key: flash.key,
       mood: flash.kind,
@@ -306,7 +314,7 @@ export function noticeFor({
       tab: 'ai',
       more: 0,
       open: { session: flash.session, section },
-      ai: { session: flash.session, project: flash.project, meta: meta || toolName(flash.tool), said: flash.said ?? '' },
+      ai: { session: flash.session, project: flash.project, meta, said: flash.said ?? '' },
     };
   }
   // Bekleyen sonuç (F2): Bitiş gibi kalır, kısa olaylar onu iter ama silmez.

@@ -58,12 +58,14 @@ pub fn model_key(model: &str) -> Option<String> {
 pub fn price(key: &str, prompt: u64) -> Option<Price> {
     let p = |input: f64, output: f64, cache_read: f64| Some(Price { input, output, cache_read });
     match key {
+        "fable-5-2" | "mythos-5-2" => p(8.0, 40.0, 0.2),
         "fable-5-1" | "mythos-5-1" => p(10.0, 50.0, 0.25),
         "fable-5-0" | "mythos-5-0" => p(10.0, 50.0, 1.0),
-        "opus-5-5" => p(4.0, 20.0, 0.2),
+        "opus-5-6" | "opus-5-5" => p(4.0, 20.0, 0.2),
         "opus-5-0" | "opus-4-8" | "opus-4-7" | "opus-4-6" | "opus-4-5" => p(5.0, 25.0, 0.5),
         "opus-4-1" | "opus-4-0" | "opus-3-0" => p(15.0, 75.0, 1.5),
-        "sonnet-5-5" | "sonnet-5-0" => p(2.0, 10.0, 0.2),
+        "sonnet-5-6" | "sonnet-5-5" => p(2.0, 10.0, 0.1),
+        "sonnet-5-0" => p(2.0, 10.0, 0.2),
         "sonnet-4-6" | "sonnet-4-5" | "sonnet-4-0" | "sonnet-3-7" => p(3.0, 15.0, 0.3),
         "haiku-5-5" if prompt <= 100_000 => p(0.1, 0.5, 0.01),
         "haiku-5-5" => p(0.5, 2.5, 0.05),
@@ -606,6 +608,16 @@ mod tests {
         let big = Tokens { input: 200_000, ..Tokens::default() };
         assert!((cost("haiku-5-5", &big).unwrap() - 0.1).abs() < 1e-12);
         assert_eq!(cost("gpt-5", &t), None);
+    }
+
+    #[test]
+    fn newest_models_are_priced() {
+        let of = |id: &str| price(&model_key(id).unwrap(), 1_000).map(|p| (p.input, p.output, p.cache_read));
+        assert_eq!(of("claude-fable-5-2"), Some((8.0, 40.0, 0.2)));
+        assert_eq!(of("claude-opus-5-6"), Some((4.0, 20.0, 0.2)));
+        assert_eq!(of("claude-opus-5-6[1m]"), Some((4.0, 20.0, 0.2)));
+        assert_eq!(of("claude-sonnet-5-6"), Some((2.0, 10.0, 0.1)));
+        assert_eq!(of("claude-sonnet-5-5"), Some((2.0, 10.0, 0.1)));
     }
 
     #[test]

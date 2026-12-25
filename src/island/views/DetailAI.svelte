@@ -26,6 +26,7 @@
     type IslandContext,
   } from '../../lib/store.svelte';
   import type { AgentStep, SessionContext, StepContent } from '../../lib/types';
+  import AgentHold from '../parts/AgentHold.svelte';
   import ApprovalCard from '../parts/ApprovalCard.svelte';
   import LimitCards from '../parts/LimitCards.svelte';
   import { themeOf } from '../../lib/theme';
@@ -37,7 +38,7 @@
   import StepView from '../parts/StepView.svelte';
   import UsagePanel from '../parts/UsagePanel.svelte';
   import ToolZody from '../parts/ToolZody.svelte';
-  import { writeMode } from '../../lib/write';
+  import { resting, writeMode } from '../../lib/write';
   import Px from '../parts/Px.svelte';
 
   interface Props {
@@ -101,7 +102,7 @@
   // Son "Tur tamamlandı" adımı seçiliyken ajanın son cevabı tam hâliyle gösterilir; tur bitmişse bu adım
   // kendiliğinden seçilir (cevabı okuyup yeni isteği yazmak için).
   const replyStepId = $derived(lead?.lastReply ? (lead.steps.filter(s => s.kind === 'done').at(-1)?.id ?? null) : null);
-  const finished = $derived(lead?.status === 'done' && replyStepId !== null && lead.steps.at(-1)?.id === replyStepId);
+  const finished = $derived((lead?.status === 'done' || lead?.holding) && replyStepId !== null && lead.steps.at(-1)?.id === replyStepId);
   const step = $derived(
     (pickedId !== null ? lead?.steps.find(s => s.id === pickedId) : undefined) ??
       (lead ? (finished ? lead.steps.at(-1)! : defaultStep(lead.steps)) : null),
@@ -175,7 +176,7 @@
     if (lead) actionError = await openFolder(lead.id, target);
   }
 
-  const running = $derived(lead?.status === 'running');
+  const running = $derived(lead?.status === 'running' && !lead.holding);
   const badge = $derived(modeBadge(lead?.mode ?? null));
   const loop = $derived(features.loopAlert && lead ? loopOf(lead.steps) : null);
 
@@ -183,7 +184,7 @@
   // Boştaki oturum: tur sonunda bekleyen köprü varsa görev gönderilir (AI aracı uyanır); yoksa metin
   // panoya kopyalanır ve oturumun penceresi öne gelir (pencereye yazı enjekte edilmez).
   const notesOn = $derived(features.agentNotes);
-  const idle = $derived(lead ? lead.status !== 'running' && lead.status !== 'waiting_approval' : false);
+  const idle = $derived(lead ? resting(lead) : false);
   const queueable = $derived(Boolean(lead?.canNote) && !idle);
   const taskable = $derived(Boolean(lead?.canTask) && idle);
   let draft = $state('');
@@ -304,7 +305,7 @@
             </span>
           </span>
           <span class="right">
-            <StatusBadge status={lead.status} />
+            <StatusBadge status={lead.status} label={lead.holding ? 'Arka planda çalışıyor' : null} />
             <span class="icons">
               {#if lead.folder}
                 <button onclick={() => open('folder')} title="Klasörü aç · {lead.folder}" aria-label="Klasörü aç"
@@ -325,6 +326,7 @@
       {#each permissions as request (request.id)}
         <div class="ask"><ApprovalCard {request} /></div>
       {/each}
+      {#if !showUsage && !question && !plan && !permissions.length}<AgentHold {lead} notes={notesOn} />{/if}
 
       {#if showUsage}
         <UsagePanel onclose={() => (data.usageOpen = false)} />
@@ -415,7 +417,7 @@
         {#if onwrite && writeMode(lead) !== 'blocked'}
           <!-- Ajana not yazma sahnesine taşındı; sıradaki notlar burada iptal edilebilir kalır. -->
           <div class="compose moved">
-            <span>{queueable ? 'Not, tur bitince ya da hemen iletilir.' : taskable ? 'Bitti; yeni görevle uyanır.' : 'Yeni istek panoya kopyalanır.'}</span>
+            <span>{queueable ? 'Not, tur bitince ya da hemen iletilir.' : taskable ? `${lead.holding ? 'Arka planda iş sürüyor' : 'Bitti'}; yeni görevle uyanır.` : 'Yeni istek panoya kopyalanır.'}</span>
             <button class="send" onclick={() => onwrite?.(lead.id)}>✎ Yaz</button>
           </div>
         {:else}

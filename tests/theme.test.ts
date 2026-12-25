@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SURFACES, THEME_DEFS, THEMES, themeOf, themeVars } from '../src/lib/theme';
+import { defaultSettings } from '../src/lib/types';
 
 const base = readFileSync(new URL('../src/styles/base.css', import.meta.url), 'utf8');
 
@@ -25,6 +26,8 @@ describe('tema', () => {
     expect([themeOf('zody').home, themeOf('clock').home, themeOf('cockpit').home]).toEqual([null, 'clock', 'cockpit']);
     expect([themeOf('zody').groups, themeOf('clock').groups, themeOf('cockpit').groups]).toEqual(['classic', 'classic', 'cockpit']);
     expect([themeOf('clock').tour, themeOf('cockpit').tour]).toEqual(['classic', 'cockpit']);
+    // Ajan bağlama adımı yalnız kurulum listesinde: yeni kurulumun teması onu açmalı.
+    expect([themeOf(defaultSettings.appearance.layout).tour, themeOf('tabs').tour, themeOf('pixel').tour]).toEqual(['list', 'list', 'list']);
   });
 
   it('Zody Dots yeri: B + A dokunuşları, türeyen temalara da geçer', () => {

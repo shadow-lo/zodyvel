@@ -69,6 +69,18 @@ describe('canlı çentik: süren etkinlikler', () => {
     expect(workingItem([todo], 0)?.short).toBe('Testleri düzeltiyor');
   });
 
+  it('yanıtladı, arkada iş sürüyor (1A): işin adı, "arka planda" ve işin süresi; açık kalan iş sayılmaz', () => {
+    const job = { id: 'b1', kind: 'shell', name: 'Testleri çalıştır', open: false, since: MIN };
+    const server = { ...job, id: 'b2', name: 'pnpm dev', open: true, since: 0 };
+    const a = session('s1', 'running', { holding: true, background: [job, server], lastSeen: 9 });
+    expect(workingItem([a], 4 * MIN)).toMatchObject({ short: 'Testleri çalıştır', who: 'Testleri çalıştır', doing: 'arka planda', hold: true, time: '3 dk', session: 's1' });
+    const two = { ...a, background: [job, { ...job, id: 'b3', name: 'Kodu tara', since: 3 * MIN }] };
+    expect(workingItem([two], 4 * MIN)).toMatchObject({ who: '2 iş', time: '3 dk' });
+    // Gerçekten çalışan başka oturum varsa hap onu yazar.
+    expect(workingItem([a, session('s2', 'running', { lastSeen: 1 })], 4 * MIN)).toMatchObject({ session: 's2' });
+    expect(workingItem([a, session('s2', 'running')], 0)?.hold).toBeUndefined();
+  });
+
   it('kısa hap: uzun şarkı adı 26 karaktere iner, Türkçe harfler bölünmez', () => {
     const long = { ...song, title: 'Çok Uzun Bir Şarkı Adı Gerçekten Çok Uzun Şöyle' };
     const m = musicItem(long)!;

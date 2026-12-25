@@ -16,6 +16,9 @@ const request = (id: string, over: Partial<ApprovalRequest> = {}): ApprovalReque
   actionable: true,
   closedEarly: false,
   nativeOnly: false,
+  full: null,
+  clipped: false,
+  risks: [],
   files: [],
   always: null,
   plan: null,
@@ -111,6 +114,15 @@ describe('ajan olayları', () => {
     expect(agentEvents(new Map([['a', 'running']]), [session('a', 'error')], 1)[0]?.kind).toBe('error');
     // Kullanıcının durdurduğu tur (mini AI › Durdur) bitti bildirimi çıkarmaz (Faz 9).
     expect(agentEvents(new Map([['a', 'running']]), [session('a', 'done', { step: 'Durduruldu' })], 1)).toEqual([]);
+  });
+
+  it('açık kalan iş "Bitti"nin bağlam satırına yazılır; hatada yazılmaz', () => {
+    const open = [{ id: 'b', kind: 'shell', name: 'pnpm dev', open: true, since: 0 }];
+    const before = new Map<string, AgentStatus>([['a', 'running']]);
+    const [flash] = agentEvents(before, [session('a', 'done', { background: open, turnStartedAt: 0, turnEndedAt: 240_000 })], 1);
+    expect(flash).toMatchObject({ kind: 'done', open: 1 });
+    expect(noticeFor({ approvals: [], flash, doneSummary: true })?.ai?.meta).toBe('4 dk · 1 iş açık');
+    expect(agentEvents(before, [session('a', 'error', { background: open })], 1)[0]?.open).toBeUndefined();
   });
 
   it('önceki durumu bilinmeyen oturum olay üretmez (ilk yükleme)', () => {

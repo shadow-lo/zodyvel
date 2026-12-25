@@ -44,8 +44,8 @@ impl Model {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Model::Sonnet => "Sonnet 5.5",
-            Model::Opus => "Opus 5.5",
+            Model::Sonnet => "Sonnet 5.6",
+            Model::Opus => "Opus 5.6",
         }
     }
 }

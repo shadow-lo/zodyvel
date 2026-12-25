@@ -82,7 +82,7 @@
 <header class="page-head about">
   <Zody mood="done" size={64} alive interactive />
   <div>
-    <h1>Zodyvel 0.8.0</h1>
+    <h1>Zodyvel{info ? ` ${info.version}` : ''}</h1>
     <p>AI ajanları, müzik, takvim ve sistem yükü için hafif Windows adası. Zody, Zodyvel'in maskotu.</p>
   </div>
 </header>

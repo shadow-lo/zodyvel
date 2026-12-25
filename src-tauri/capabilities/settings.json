@@ -17,6 +17,8 @@
     "allow-agents-answer",
     "allow-agents-decide",
     "allow-agents-demo",
+    "allow-agents-denied-dismiss",
+    "allow-agents-denied-retry",
     "allow-agents-editor-present",
     "allow-agents-focus",
     "allow-agents-limit-dismiss",

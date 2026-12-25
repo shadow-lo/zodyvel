@@ -1357,6 +1357,15 @@ struct Flyout {
 pub struct FlyoutShow {
     kind: String,
     origin: f64,
+    /// Güç panelinde "Hazırda beklet" görünsün mü (power.rs); başka panelde hep `false`.
+    hibernate: bool,
+}
+
+impl FlyoutShow {
+    fn new(kind: String, origin: f64) -> Self {
+        let hibernate = kind == "power" && power::hibernate_shown();
+        Self { kind, origin, hibernate }
+    }
 }
 
 static FLY: Mutex<Option<Flyout>> = Mutex::new(None);
@@ -1478,7 +1487,7 @@ fn open_panel(
     };
     let scale = anchor.scale;
     let rect = flyout_rect(anchor.strip, anchor.center, (w * scale).round() as i32, (h * scale).round() as i32, 0, (16.0 * scale).round() as i32);
-    let show = FlyoutShow { kind: kind.to_owned(), origin: origin_in(rect, anchor.center, scale) };
+    let show = FlyoutShow::new(kind.to_owned(), origin_in(rect, anchor.center, scale));
     fly(|f| {
         f.kind = kind.to_owned();
         f.id = id.to_owned();
@@ -1635,7 +1644,8 @@ pub fn flyout_kind() -> String {
 #[tauri::command]
 pub fn dock_flyout_kind() -> FlyoutShow {
     PANEL_READY.store(true, Ordering::Release);
-    fly(|f| FlyoutShow { kind: if f.open { f.kind.clone() } else { String::new() }, origin: f.origin })
+    let (kind, origin) = fly(|f| (if f.open { f.kind.clone() } else { String::new() }, f.origin));
+    FlyoutShow::new(kind, origin)
 }
 
 /// Paneli hemen gizler (arayüz kendi kapanış animasyonunu bitirince ya da pencere hiç beklememeliyse).

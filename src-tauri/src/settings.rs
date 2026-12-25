@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -284,6 +284,10 @@ pub struct Features {
     pub battery_alerts: bool,
     /// Şarj anı: kablo takılınca/çıkınca ve dolunca çentik kısa bir an yıldırım, yüzde ve saat olur (dizüstü).
     pub charge_moment: bool,
+    /// Uyanık tut: AI çalışırken bilgisayar kendiliğinden uyumaz (`awake.rs`); iş bitince istek bırakılır.
+    pub keep_awake: bool,
+    /// Uyanık tut pildeyken de geçerli; %20'de ve Windows pil tasarrufunda devreden çıkar. Varsayılan kapalı: pildeyken ekranı da açık tutabilir.
+    pub keep_awake_battery: bool,
     /// Yeni görünümde müzik kartı kapağın baskın rengini alır (kapak değişince bir kez hesaplanır).
     pub cover_tint: bool,
     /// Zamanlayıcıda odak döngüsü: 25 dk odak, 5 dk mola; dördüncü odaktan sonra 15 dk uzun mola.
@@ -422,6 +426,8 @@ impl Default for Features {
             battery: true,
             battery_alerts: true,
             charge_moment: true,
+            keep_awake: true,
+            keep_awake_battery: false,
             cover_tint: true,
             focus: true,
             plan_review: true,
@@ -806,9 +812,14 @@ impl Settings {
         true
     }
 
-    /// Pil okunacak mı: Bilgisayar ekranındaki pil (modül açıksa), pil bildirimleri ya da şarj anı.
+    /// AI çalışırken bilgisayar uyanık tutulacak mı (ajan modülü kapalıyken çalışan oturum bilinmez).
+    pub fn awake_wanted(&self) -> bool {
+        self.modules.agents && self.features.keep_awake
+    }
+
+    /// Pil okunacak mı: Bilgisayar ekranındaki pil (modül açıksa), pil bildirimleri, şarj anı ya da uyanık tutma.
     pub fn power_wanted(&self) -> bool {
-        (self.modules.system && self.features.battery) || self.features.battery_alerts || self.features.charge_moment
+        (self.modules.system && self.features.battery) || self.features.battery_alerts || self.features.charge_moment || self.awake_wanted()
     }
 
     /// Kaydedilecek kısayollar: kapalı özelliğin kısayolu (yazma sahnesi, onaya/terminale git) tuş çalmaz.
@@ -1069,12 +1080,7 @@ pub struct Store {
 
 pub fn init(app: &AppHandle) -> tauri::Result<Settings> {
     let path = app.path().app_config_dir()?.join("settings.json");
-    // Dosya yoksa yeni kurulum; varsa ama okunamıyorsa eski kullanıcının görünümü değişmesin diye Klasik.
-    let mut current = match fs::read(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::fresh(),
-        read => read.ok().and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok()).unwrap_or_default(),
-    }
-    .sanitized();
+    let mut current = load(&path).sanitized();
     if current.migrate_tabs() && let Err(e) = save(&path, &current) {
         crate::debuglog::line(format!("Sekmeler geçişi kaydedilemedi: {e}"));
     }
@@ -1082,13 +1088,65 @@ pub fn init(app: &AppHandle) -> tauri::Result<Settings> {
     Ok(current)
 }
 
-fn save(path: &PathBuf, settings: &Settings) -> std::io::Result<()> {
+/// Son sağlam ayar dosyasının kopyası (her açılışta, okunabilen dosyadan).
+const BACKUP: &str = "settings.yedek.json";
+/// Okunamayan dosyadan en çok bu kadar kopya saklanır (`settings.bozuk-1.json`…).
+const MAX_BAD: u32 = 5;
+
+/// Ayar dosyasını okur. Dosya yoksa yeni kurulum. Bozuksa üstüne yazılmadan önce kenara alınır ve son sağlam
+/// kopya yüklenir; o da yoksa varsayılanlar.
+fn load(path: &Path) -> Settings {
+    let backup = path.with_file_name(BACKUP);
+    match read_patiently(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::fresh(),
+        Err(e) => crate::debuglog::line(format!("Ayar dosyası okunamadı: {:?}", e.kind())),
+        Ok(bytes) => match serde_json::from_slice::<Settings>(&bytes) {
+            Ok(settings) => {
+                if fs::read(&backup).ok().as_deref() != Some(&bytes[..]) && let Err(e) = write_whole(&backup, &bytes) {
+                    crate::debuglog::line(format!("Ayar yedeği yazılamadı: {:?}", e.kind()));
+                }
+                return settings;
+            }
+            Err(e) => crate::debuglog::line(format!("Ayar dosyası bozuk (satır {}, sütun {})", e.line(), e.column())),
+        },
+    }
+    set_aside(path);
+    let saved = fs::read(&backup).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    crate::debuglog::line(if saved.is_some() { "Ayarlar son sağlam kopyadan yüklendi" } else { "Sağlam ayar kopyası yok; varsayılanlar yüklendi" });
+    saved.unwrap_or_default()
+}
+
+/// Dosya o an başka bir programca (virüs tarayıcısı, eşitleme) tutuluyorsa bozuk sayılmasın diye kısa süre dener.
+fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
+    for _ in 0..4 {
+        match fs::read(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(std::time::Duration::from_millis(50)),
+            done => return done,
+        }
+    }
+    fs::read(path)
+}
+
+/// Okunamayan dosyayı yanına kopyalar (olmazsa taşır): sonraki kayıt onu ezse de içeriği kurtarılabilir.
+fn set_aside(path: &Path) {
+    let slot = |n: u32| path.with_file_name(format!("settings.bozuk-{n}.json"));
+    let to = (1..MAX_BAD).map(slot).find(|p| !p.exists()).unwrap_or_else(|| slot(MAX_BAD));
+    if fs::copy(path, &to).is_err() && let Err(e) = fs::rename(path, &to) {
+        crate::debuglog::line(format!("Bozuk ayar dosyası kenara alınamadı: {:?}", e.kind()));
+    }
+}
+
+fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    // Önce geçici dosyaya yaz, sonra yer değiştir: yarım kalmış ayar dosyası oluşmaz.
+    write_whole(path, &serde_json::to_vec_pretty(settings)?)
+}
+
+/// Önce geçici dosyaya yaz, sonra yer değiştir: yarım kalmış dosya oluşmaz.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(settings)?)?;
+    fs::write(&tmp, bytes)?;
     fs::rename(&tmp, path)
 }
 
@@ -1235,6 +1293,9 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
     if next.power_wanted() != prev.power_wanted() {
         crate::power::set_enabled(app, next.power_wanted());
     }
+    if (next.awake_wanted(), f.keep_awake_battery) != (prev.awake_wanted(), pf.keep_awake_battery) {
+        crate::awake::configure(app);
+    }
     if m.today != pm.today {
         crate::today::set_enabled(app, m.today);
     }
@@ -1366,6 +1427,33 @@ pub fn open_window(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn broken_settings_file_is_kept_and_the_last_good_copy_returns() {
+        let dir = std::env::temp_dir().join(format!("zodyvel-ayar-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        assert_eq!(load(&path), Settings::fresh(), "dosya yoksa yeni kurulum");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "yeni kurulumda ek dosya yok");
+
+        // Kopya yokken bozuk dosya: varsayılanlar, ama içerik saklanır.
+        fs::write(&path, b"{ yarim").unwrap();
+        assert_eq!(load(&path), Settings::default());
+        assert_eq!(fs::read(dir.join("settings.bozuk-1.json")).unwrap(), b"{ yarim");
+
+        let mut mine = Settings::default();
+        mine.appearance.name = "Deneme".into();
+        save(&path, &mine).unwrap();
+        assert_eq!(load(&path).appearance.name, "Deneme");
+        assert!(dir.join(BACKUP).exists(), "okunabilen dosyanın kopyası alınır");
+
+        fs::write(&path, b"").unwrap();
+        assert_eq!(load(&path).appearance.name, "Deneme", "son sağlam kopya yüklenir");
+        assert_eq!(fs::read(dir.join("settings.bozuk-1.json")).unwrap(), b"{ yarim", "eski kopya ezilmez");
+        assert!(dir.join("settings.bozuk-2.json").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn widget_list_keeps_order_drops_unknown_and_duplicates() {
@@ -1682,9 +1770,22 @@ mod tests {
         let mut s = Settings::default();
         s.features.battery = false;
         s.features.battery_alerts = false;
+        s.features.keep_awake = false;
         assert!(s.power_wanted(), "şarj anı açıkken güç olayı dinlenir");
         s.features.charge_moment = false;
-        assert!(!s.power_wanted(), "üçü de kapalıysa Windows kaydı bırakılır");
+        assert!(!s.power_wanted(), "hepsi kapalıysa Windows kaydı bırakılır");
+    }
+
+    #[test]
+    fn keep_awake_needs_the_agents_module() {
+        let mut s = Settings::default();
+        s.features.battery = false;
+        s.features.battery_alerts = false;
+        s.features.charge_moment = false;
+        assert!(s.awake_wanted() && s.power_wanted(), "uyanık tutma pil eşiği için güç olayını dinler");
+        assert!(!s.features.keep_awake_battery, "pildeyken uyanık tutma kullanıcının açmasını bekler");
+        s.modules.agents = false;
+        assert!(!s.awake_wanted() && !s.power_wanted());
     }
 
     #[test]

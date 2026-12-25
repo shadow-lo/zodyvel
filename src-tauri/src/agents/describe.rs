@@ -9,6 +9,23 @@ pub fn short(text: &str, limit: usize) -> String {
     if line.chars().count() > limit { line.chars().take(limit).collect::<String>() + "…" } else { line.to_owned() }
 }
 
+/// Hatayla duran turun nedeni (`StopFailure` olayının `error` kodu). Tanınmayan kod genel metinde kalır.
+pub fn stop_reason(code: Option<&str>) -> &'static str {
+    match code.unwrap_or("") {
+        "rate_limit" => "Plan limitine takıldı",
+        "authentication_failed" => "Giriş gerekiyor",
+        "oauth_org_not_allowed" => "Kuruluş bu girişe izin vermiyor",
+        "account_on_hold" => "Hesap askıda",
+        "billing_error" => "Ödeme sorunu",
+        "server_error" | "overloaded" => "Sunucu hatası",
+        "max_output_tokens" => "Yanıt uzunluk sınırına takıldı",
+        "model_not_found" => "Model bulunamadı",
+        "invalid_request" => "İstek reddedildi",
+        "cloud_credential_error" => "Bulut kimliği geçersiz",
+        _ => "Tur hatayla durdu",
+    }
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
@@ -121,16 +138,12 @@ fn text_of(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
-/// Onay kartının başlığı ve ayrıntısı.
-pub fn approval(tool: &str, input: &Value) -> (String, String) {
-    let detail = |keys: &[&str]| field(input, keys).map(|s| first_line(s, 160));
+/// Onay kartının başlığı ve tek satırlık özeti. `text`: gösterilecek metnin tamamı (`zodyvel_hook::approval_text`).
+pub fn approval(tool: &str, input: &Value, text: &str) -> (String, String) {
+    let detail = first_line(text, 160);
     match tool {
-        "Bash" | "PowerShell" | "shell" | "exec_command" => {
-            ("Komut çalıştırmak istiyor".into(), detail(&["command"]).unwrap_or_default())
-        }
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
-            ("Dosya değiştirmek istiyor".into(), detail(&["file_path", "notebook_path"]).unwrap_or_default())
-        }
+        "Bash" | "PowerShell" | "shell" | "exec_command" => ("Komut çalıştırmak istiyor".into(), detail),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => ("Dosya değiştirmek istiyor".into(), detail),
         "apply_patch" => {
             let files: Vec<&str> = field(input, &["command", "input", "patch"])
                 .unwrap_or("")
@@ -140,9 +153,9 @@ pub fn approval(tool: &str, input: &Value) -> (String, String) {
                 .collect();
             ("Yama uygulamak istiyor".into(), short(&files.join(", "), 160))
         }
-        "WebFetch" => ("Web sayfası açmak istiyor".into(), detail(&["url"]).unwrap_or_default()),
-        "WebSearch" | "web_search" => ("Web'de aramak istiyor".into(), detail(&["query"]).unwrap_or_default()),
-        other => (format!("{other} kullanmak istiyor"), short(&compact(input), 160)),
+        "WebFetch" => ("Web sayfası açmak istiyor".into(), detail),
+        "WebSearch" | "web_search" => ("Web'de aramak istiyor".into(), detail),
+        other => (format!("{other} kullanmak istiyor"), detail),
     }
 }
 
@@ -152,14 +165,6 @@ fn first_line(text: &str, limit: usize) -> String {
     let line = short(text, limit);
     let more = text.lines().filter(|l| !l.trim().is_empty()).nth(1).is_some();
     if more && !line.ends_with('…') { line + " …" } else { line }
-}
-
-fn compact(input: &Value) -> String {
-    match input {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
 }
 
 /// Planın kısa adı: ilk başlık, yoksa ilk dolu satır (Markdown işaretleri atılır).
@@ -172,7 +177,7 @@ pub fn plan_title(plan: &str) -> String {
 }
 
 /// "Her zaman izin ver" önerisinin kullanıcıya gösterilen hâli: ne izinli olacak ve nereye yazılacak.
-/// Ör. "Bash(npm test:*) · bu projede, yalnız sende".
+/// Ör. "Bash(npm test:*) · bu projede, yalnız sende". Kural kartta eksiksiz okunamayacaksa `None`: kalıcı izin sunulmaz.
 pub fn always_label(entry: &Value) -> Option<String> {
     let s = |k: &str| entry.get(k).and_then(Value::as_str).unwrap_or("");
     let what = match s("type") {
@@ -192,11 +197,11 @@ pub fn always_label(entry: &Value) -> Option<String> {
             if rules.is_empty() {
                 return None;
             }
-            short(&rules.join(", "), 120)
+            whole(rules.join(", "))?
         }
         "addDirectories" => {
             let dirs: Vec<&str> = entry.get("directories")?.as_array()?.iter().filter_map(Value::as_str).collect();
-            format!("{} klasörüne erişim", short(&dirs.join(", "), 100))
+            format!("{} klasörüne erişim", whole(dirs.join(", "))?)
         }
         "setMode" if s("mode") == "acceptEdits" => "dosya düzenlemelerini sormadan kabul et".into(),
         _ => return None,
@@ -209,6 +214,11 @@ pub fn always_label(entry: &Value) -> Option<String> {
         _ => "",
     };
     Some(if place.is_empty() { what } else { format!("{what} · {place}") })
+}
+
+/// Kalıcı izin metni kısaltılmaz: çok uzunsa ya da birden çok satırsa gösterilemez sayılır.
+fn whole(text: String) -> Option<String> {
+    (text.chars().count() <= 300 && !text.contains(['\n', '\r'])).then_some(text)
 }
 
 pub const TEMP_NAME: &str = "Geçici klasör";
@@ -236,7 +246,7 @@ mod tests {
         assert_eq!(step("Bash", &json!({ "command": "pnpm test\n--watch" })), "Komut · pnpm test");
         assert_eq!(step("Edit", &json!({ "file_path": "C:\\p\\src\\App.svelte" })), "Düzenliyor · App.svelte");
         assert_eq!(step("mcp__github__create_issue", &json!({})), "github · create_issue kullanıyor");
-        let (action, detail) = approval("Bash", &json!({ "command": "rm -rf node_modules" }));
+        let (action, detail) = approval("Bash", &json!({}), "rm -rf node_modules");
         assert_eq!(action, "Komut çalıştırmak istiyor");
         assert_eq!(detail, "rm -rf node_modules");
     }
@@ -270,6 +280,14 @@ mod tests {
     }
 
     #[test]
+    fn always_allow_is_not_offered_when_the_rule_cannot_be_read() {
+        let rule = |content: &str| json!({ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": content }], "behavior": "allow", "destination": "session" });
+        assert!(always_label(&rule("echo tamam\nrm -rf /")).is_none());
+        assert!(always_label(&rule(&"x".repeat(400))).is_none());
+        assert!(always_label(&rule(&"x".repeat(200))).unwrap().contains(&"x".repeat(200)));
+    }
+
+    #[test]
     fn labels_always_allow_suggestions() {
         let rule = json!({ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "npm test:*" }], "behavior": "allow", "destination": "localSettings" });
         assert_eq!(always_label(&rule).unwrap(), "Bash(npm test:*) · bu projede, yalnız sende");
@@ -283,14 +301,14 @@ mod tests {
     /// Ada kartı yalnız görünen komutu onaylatır: devamı varsa "…" ile bellidir (src/lib/notice-card.ts).
     #[test]
     fn hidden_command_lines_are_marked() {
-        assert_eq!(approval("Bash", &json!({ "command": "echo ok\nrm -rf x" })).1, "echo ok …");
-        assert_eq!(approval("Bash", &json!({ "command": "echo ok\n  \n" })).1, "echo ok");
+        assert_eq!(approval("Bash", &json!({}), "echo ok\nrm -rf x").1, "echo ok …");
+        assert_eq!(approval("Bash", &json!({}), "echo ok\n  \n").1, "echo ok");
     }
 
     #[test]
     fn patch_approval_lists_files() {
         let patch = "*** Begin Patch\n*** Update File: src/a.rs\n-x\n+y\n*** Add File: docs/b.md\n+z\n*** End Patch";
-        assert_eq!(approval("apply_patch", &json!({ "command": patch })).1, "a.rs, b.md");
+        assert_eq!(approval("apply_patch", &json!({ "command": patch }), "").1, "a.rs, b.md");
     }
 
     #[test]

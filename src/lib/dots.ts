@@ -6,9 +6,9 @@
 
 import type { ZodyMood } from './types';
 
-export type DotState = 'uyku' | 'bekliyor' | 'dusunuyor' | 'calisiyor' | 'onay' | 'bildirim' | 'bitti' | 'hata' | 'limit' | 'dinliyor';
+export type DotState = 'uyku' | 'bekliyor' | 'dusunuyor' | 'calisiyor' | 'arkada' | 'onay' | 'bildirim' | 'bitti' | 'hata' | 'limit' | 'dinliyor';
 
-export const DOT_STATES: readonly DotState[] = ['uyku', 'bekliyor', 'dusunuyor', 'calisiyor', 'onay', 'bildirim', 'bitti', 'hata', 'limit', 'dinliyor'];
+export const DOT_STATES: readonly DotState[] = ['uyku', 'bekliyor', 'dusunuyor', 'calisiyor', 'arkada', 'onay', 'bildirim', 'bitti', 'hata', 'limit', 'dinliyor'];
 
 /** Nabız Hattı'ndaki nokta sayısı; limitte her nokta %20 kalan. */
 export const DOT_COUNT = 5;
@@ -32,6 +32,8 @@ export interface DotInput {
   working: number;
   /** Bunların kaçında şu an bir araç (komut, düzenleme) sürüyor; geri kalanı düşünüyordur. */
   busy: number;
+  /** Yanıtlamış, yalnız arka plan işini bekleyen oturumlar (`working`e girmez): noktalar yanar, kıpırdamaz. */
+  holding?: number;
   /** Biten oturum var (moodFor `done`). */
   done: boolean;
   /** Çentikteki taze bildirimin Zody hâli (yoksa null). Onay/hata/bitti bildirimi kendi durumuna gider. */
@@ -49,7 +51,7 @@ export interface DotInput {
 const known = (limits: readonly (number | null)[]): number[] => limits.filter((p): p is number => typeof p === 'number' && Number.isFinite(p));
 
 /**
- * Hedef durum (öncelik): ses dinliyor > ses düşünüyor > onay > hata > limite takıldı (%0) > çalışıyor > düşünüyor > bildirim > bitti >
+ * Hedef durum (öncelik): ses dinliyor > ses düşünüyor > onay > hata > limite takıldı (%0) > çalışıyor > düşünüyor > arkada iş > bildirim > bitti >
  * limit azaldı (≤ LIMIT_LOW) > uyku > bekliyor. Çalışan oturumlardan biri araç kullanıyorsa "çalışıyor".
  */
 export function dotTarget(i: DotInput): DotState {
@@ -61,6 +63,7 @@ export function dotTarget(i: DotInput): DotState {
   if (left.some(p => p <= 0)) return 'limit';
   const jobRun = i.jobs?.running ?? 0;
   if (i.working + jobRun > 0) return i.busy + jobRun > 0 ? 'calisiyor' : 'dusunuyor';
+  if ((i.holding ?? 0) > 0) return 'arkada';
   if (i.notice === 'done') return 'bitti';
   if ((i.notice !== null && i.notice !== 'sleep') || (i.jobs?.ready ?? 0) > 0) return 'bildirim';
   if (i.done) return 'bitti';
@@ -139,7 +142,7 @@ export function dotRows(state: DotState, limits: readonly (number | null)[], row
 export const LOOPING: ReadonlySet<DotState> = new Set(['dusunuyor', 'calisiyor']);
 /** Çentikte noktaların göründüğü durumlar (17.12.2026): yalnız AI gerçekten bir şey yaparken (düşünüyor,
  *  çalışıyor, onay bekliyor, hata). Boşta, uykuda, limitte, bitince ve AI kullanmayanlarda hapta yalnız gözler. */
-export const NOTCH_DOTS: ReadonlySet<DotState> = new Set(['dusunuyor', 'calisiyor', 'onay', 'hata']);
+export const NOTCH_DOTS: ReadonlySet<DotState> = new Set(['dusunuyor', 'calisiyor', 'arkada', 'onay', 'hata']);
 
 /** Noktaların yanındaki Zody'nin yüzü (A dokunuşu): bitince gülümseme yayı, uykuda kapalı göz. */
 export function faceMood(state: DotState): ZodyMood {
@@ -148,6 +151,7 @@ export function faceMood(state: DotState): ZodyMood {
       return 'sleep';
     case 'dusunuyor':
     case 'calisiyor':
+    case 'arkada':
       return 'working';
     case 'dinliyor':
       return 'attention';
@@ -169,6 +173,7 @@ export const DOT_LABEL: Record<DotState, string> = {
   bekliyor: 'Zody bekliyor',
   dusunuyor: 'Claude düşünüyor',
   calisiyor: 'Claude çalışıyor',
+  arkada: 'Arka planda iş sürüyor',
   onay: 'Onay bekleniyor',
   bildirim: 'Yeni bildirim',
   bitti: 'İş bitti',

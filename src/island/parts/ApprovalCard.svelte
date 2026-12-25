@@ -2,8 +2,11 @@
   import { seconds, tickSeconds } from '../../lib/seconds.svelte';
   import { lineCounts, toolName, windowLabel } from '../../lib/format';
   import { untrack, type Snippet } from 'svelte';
+  import { approvalText, reveal, risky } from '../../lib/approval';
+  import { ARM_MS } from '../../lib/notice-card';
   import { answerApproval, data, focusSession, passToTool } from '../../lib/store.svelte';
   import type { ApprovalRequest } from '../../lib/types';
+  import RiskStrip from './RiskStrip.svelte';
 
   interface Props {
     request: ApprovalRequest;
@@ -31,8 +34,63 @@
   let error = $state<string | null>(null);
   // "Her zaman izin ver" kalıcı bir kural yazar: önce ne izinli olacağı gösterilir, ikinci tıkla verilir.
   let confirming = $state(false);
+
+  // Görmediğin şeyi onaylatmaz: komut kutuya sığmıyorsa izin düğmeleri ancak sonuna gelinince çıkar.
+  const text = $derived(approvalText(request));
+  const lines = $derived(text.split('\n').length);
+  let box = $state<HTMLElement>();
+  /** Risk uyarısının kutusu: onun da sonuna inilmeli. */
+  let strip = $state<HTMLElement>();
+  let seen = $state(false);
+  /** Düğmenin yerine "İzin ver" yeni geldiyse çift tık onu da basmasın. */
+  let armedAt = 0;
+  let last: string | null = null;
+  const danger = $derived(risky(request));
+  /** Mini kartta riskli istek: yalnız uyarı ve ret; komut ve izin ayrıntıda. */
+  const brief = $derived(danger && onfile !== undefined);
+  const canAllow = $derived(seen && !request.clipped && !brief);
+  const unread = (el?: HTMLElement) => el !== undefined && el !== null && el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+  function look() {
+    if (seen) return;
+    // Kutu bekleniyor ama daha çizilmedi ya da gizli: ölçülemeyen metin görülmüş sayılmaz.
+    if (text && !files.length && !confirming && !box?.clientHeight) return;
+    if (danger && !strip?.clientHeight) return;
+    if (unread(strip) || unread(box)) return;
+    seen = true;
+  }
+  $effect.pre(() => {
+    const id = request.id;
+    if (last !== null && last !== id) armedAt = performance.now() + ARM_MS;
+    if (last !== id) {
+      seen = false;
+      confirming = false;
+    }
+    last = id;
+  });
+  $effect(() => {
+    void request.id;
+    void text;
+    const boxes = [strip, box].filter(el => el !== undefined && el !== null);
+    untrack(() => {
+      for (const el of boxes) el.scrollTop = 0;
+      look();
+    });
+    if (!boxes.length) return;
+    const sizes = new ResizeObserver(look);
+    for (const el of boxes) sizes.observe(el);
+    return () => sizes.disconnect();
+  });
+  /** Komutun devamı: mini görünümde ayrıntı açılır, ayrıntıda kutu aşağı kayar. */
+  function more() {
+    if (onfile) return onfile();
+    armedAt = performance.now() + ARM_MS;
+    const el = unread(strip) ? strip : box;
+    el?.scrollBy({ top: el.clientHeight * 0.85 });
+  }
+
   async function decide(decision: 'allow' | 'deny' | 'always') {
     if (busy) return;
+    if (decision !== 'deny' && (!canAllow || performance.now() < armedAt)) return;
     busy = true;
     error = await answerApproval(request.id, decision);
     busy = false;
@@ -48,7 +106,11 @@
     if (!pending || pending.id !== request.id) return;
     untrack(() => {
       data.keyDecision = null;
-      void decide(pending.decision);
+      // Riskli istek kısayolla onaylanmaz (Rust da göndermez); ret geçer.
+      if (pending.decision === 'allow' && danger) return;
+      if (pending.decision === 'allow' && !canAllow) {
+        if (!request.clipped) more();
+      } else void decide(pending.decision);
     });
   });
 
@@ -56,6 +118,13 @@
   const app = $derived(data.agents.find(a => a.id === request.sessionId)?.app ?? null);
   async function focus() {
     error = await focusSession(request.sessionId);
+  }
+  /** Metnin tamamı adada yok: istek araca bırakılır, penceresi öne gelir. */
+  async function inTool() {
+    const { id, sessionId } = request;
+    const known = app !== null;
+    error = await passToTool(id);
+    if (!error && known) error = await focusSession(sessionId);
   }
 
   const MAX_FILES = 2;
@@ -72,9 +141,12 @@
     {#if left !== null}<span class="left" class:low={left <= 15}>{left} sn</span>{/if}
     {#if onlater && request.actionable}<button class="later" onclick={onlater} title="Kartı küçült, sonra cevapla{left !== null ? ' (süre dolarsa karar aracın penceresine geçer)' : ''}">Sonra ⌄</button>{/if}
   </header>
-  <p class="action">{request.action}{#if next}<span class="extra">{` · Sıradaki: ${next}`}</span>{:else if extra > 0}<span class="extra"> · +{extra} istek daha</span>{/if}</p>
+  {#if !brief}<p class="action">{request.action}{#if !confirming && !files.length && lines > 1}<span class="extra">{` · ${lines} satır`}</span>{/if}{#if next}<span class="extra">{` · Sıradaki: ${next}`}</span>{:else if extra > 0}<span class="extra"> · +{extra} istek daha</span>{/if}</p>{/if}
+  {#if danger}<RiskStrip risks={request.risks} mini={brief} bind:el={strip} onscroll={look} />{/if}
   {#if confirming && request.always}
-    <p class="confirm">Bundan sonra sormadan izin verilecek: <b>{request.always}</b></p>
+    <p class="confirm">Bundan sonra sormadan izin verilecek: <b>{reveal(request.always)}</b></p>
+  {:else if brief}
+    <!-- Komut ayrıntıda, tamamıyla. -->
   {:else if files.length}
     <div class="files">
       {#each files as file (file.path)}
@@ -90,9 +162,11 @@
       {/each}
       {#if moreFiles > 0}<span class="more">+{moreFiles} dosya</span>{/if}
     </div>
-  {:else if request.detail}
-    <code class="detail mono">{request.detail}</code>
+  {:else if text}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <code class="detail mono" class:mini={onfile} class:low={danger} bind:this={box} onscroll={look} tabindex={request.full ? 0 : undefined}>{text}</code>
   {/if}
+  {#if request.clipped && request.actionable && !brief}<p class="cut">Çok uzun, tamamı burada gösterilemiyor. İzni {toolName(request.tool)} penceresinde ver.</p>{/if}
   {#if error}<p class="error">{error}</p>{/if}
   {#if request.actionable && confirming}
     <div class="actions">
@@ -103,14 +177,22 @@
     <div class="actions">
       {#if keyed && (keys.approve || keys.deny)}
         <span class="keys" title="Klavye kısayolları">
-          {#if keys.approve}<kbd>{keys.approve}</kbd>{' onayla'}{/if}{#if keys.approve && keys.deny}{' · '}{/if}{#if keys.deny}<kbd>{keys.deny}</kbd>{' reddet'}{/if}
+          {#if danger}Kısayolla onaylanmaz{:else if keys.approve && canAllow}<kbd>{keys.approve}</kbd>{' onayla'}{/if}{#if (danger || (keys.approve && canAllow)) && keys.deny}{' · '}{/if}{#if keys.deny}<kbd>{keys.deny}</kbd>{' reddet'}{/if}
         </span>
       {/if}
       <button class="deny" disabled={busy} onclick={() => decide('deny')}>Reddet</button>
-      {#if request.always}
+      {#if request.always && canAllow && !danger}
         <button class="deny always" disabled={busy} onclick={() => (confirming = true)} title={request.always}>Her zaman izin ver</button>
       {/if}
-      <button class="allow" disabled={busy} onclick={() => decide('allow')}>İzin ver</button>
+      {#if canAllow}
+        <button class="allow" class:danger disabled={busy} onclick={() => decide('allow')}>İzin ver</button>
+      {:else if brief}
+        <button class="allow danger" disabled={busy} onclick={more}>İncele</button>
+      {:else if request.clipped}
+        <button class="allow" disabled={busy} onclick={inTool}>{toolName(request.tool)} içinde aç</button>
+      {:else}
+        <button class="allow" disabled={busy} onclick={more}>{onfile ? 'Tamamını gör' : 'Devamını gör'}</button>
+      {/if}
     </div>
   {:else}
     <!-- Karar araçta verilecek; kart yalnız bilgi. Araç ilerleyince kendiliğinden kalkar, istenirse kapatılır. -->
@@ -192,9 +274,27 @@
     box-shadow: inset 0 0 0 1px var(--line);
     color: #e9ecf5;
     font-size: var(--fs-12);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.35;
+    /* Komutun tamamı okunur: satırlar korunur, uzun satır alta iner, sığmayan kutunun içinde kayar. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 180px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  /* Üstte risk uyarısı varken düğmeler de ekranda kalsın. */
+  .detail.low {
+    max-height: 110px;
+  }
+  .detail.mini {
+    max-height: calc(3 * 1.35em + 12px);
+    box-sizing: border-box;
+  }
+  .cut {
+    margin: 0;
+    font-size: var(--fs-11-5);
+    color: var(--text-2);
   }
   .files {
     display: flex;
@@ -241,6 +341,7 @@
     background: var(--surface);
     font-size: var(--fs-12);
     color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .confirm b {
     color: var(--text);
@@ -304,6 +405,14 @@
   }
   .allow:hover {
     background: var(--primary-bg-hover);
+  }
+  .allow.danger {
+    background: color-mix(in srgb, var(--risk) 24%, transparent);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--risk) 55%, transparent);
+  }
+  .allow.danger:hover {
+    background: color-mix(in srgb, var(--risk) 34%, transparent);
   }
   .native,
   .error {

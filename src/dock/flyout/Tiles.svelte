@@ -7,6 +7,8 @@
   import type { Settings } from '../../lib/types';
   import DockTile from '../DockTile.svelte';
   import TileIcon from '../TileIcon.svelte';
+  import Pix from './Pix.svelte';
+  import { TILE_PIXELS } from './pixel-panel';
   import { missingTiles, sampleData } from '../tile-view';
   import { applyPreset, cleanTiles, lookOf, PRESETS, shiftTile, TILE_IDS, TILES, type Looks, type TileId, type TileLook } from '../tiles';
 
@@ -103,7 +105,7 @@
         {@const note = noteOf(id)}
         <li class:sel={sel === id} class:off={!on}>
           <button type="button" class="pick" aria-pressed={sel === id} onclick={() => select(id)}>
-            <TileIcon {id} /><span>{TILES[id].name}</span>{#if note}<small>{note}</small>{/if}
+            <Pix name={TILE_PIXELS[id]}><TileIcon {id} /></Pix><span>{TILES[id].name}</span>{#if note}<small>{note}</small>{/if}
           </button>
           <button type="button" class="knob" role="switch" aria-checked={on} aria-label="{TILES[id].name}: Dock'ta göster" onclick={() => toggle(id)}></button>
         </li>
@@ -113,7 +115,7 @@
 
   <section class="one">
     <div class="card">
-      <h3><TileIcon id={sel} size={22} />{info.name}</h3>
+      <h3><Pix name={TILE_PIXELS[sel]} box={22}><TileIcon id={sel} size={22} /></Pix>{info.name}</h3>
       {#if missing[sel]}<p class="warn">{missing[sel]} Ayarlar'dan açınca Dock'ta görünür.</p>{/if}
       <h4>Ne göstersin</h4>
       <div class="forms">

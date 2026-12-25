@@ -1,0 +1,191 @@
+/* Dock panellerinin ve pencere önizlemesinin Piksel görünümü (dil: design/piksel, design/piksel-kis): yalnız `.dk.pixel.pop`,
+   yani Dock Piksel iken panelin kökü (panel-look.svelte.ts). Yazı ve yüzey renkleri ile karolar pixel-dock.css'ten gelir.
+   Yer, boy ve boşluk bugünkü gibi; süren hareket yok, kar durağan. */
+.dk.pixel.pop {
+  --glass: linear-gradient(180deg, rgb(190 204 255 / 0.05), rgb(190 204 255 / 0.012));
+  --px-fill: linear-gradient(105deg, var(--px-hi), var(--px-hi2));
+  --px-rim: linear-gradient(118deg, #fff 0, rgb(var(--px-glow)) 26%, rgb(var(--px-glow) / 0.35) 42%, transparent 62%);
+  background: var(--px-end, none) 100% 100% / 330px 300px no-repeat, var(--px-start, none) 0 0 / 330px 300px no-repeat, var(--px-sky);
+}
+/* Gizli simgelerin küçük paneli tümüyle köşede kalır: tek köşe, biraz koyu. */
+.dk.pixel.pop.tight {
+  background: linear-gradient(color-mix(in srgb, var(--px-sky) 45%, transparent) 0 0), var(--px-end, none) 100% 100% / 330px 300px no-repeat, var(--px-sky);
+}
+/* Kenar ışığı: Dock'taki gibi soldan başlar, söner. */
+.dk.pixel.pop::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(112deg, #fff 0, rgb(var(--px-glow)) 9%, rgb(var(--px-glow) / 0.3) 26%, transparent 48%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* ---- Simgeler ---- */
+.dk.pixel.pop .pix {
+  fill: currentColor;
+  stroke: none;
+  color: var(--tc, var(--px-btn));
+}
+.dk.pixel.pop :is(.armed, .play, .force, .bad, .now, .tile.on i, .x:hover, .mute.on) .pix {
+  color: inherit;
+}
+.dk.pixel.pop:not(.colors) button:hover .pix {
+  color: inherit;
+}
+
+/* ---- Kartlar ---- */
+.dk.pixel.pop :is(.card, .next, .wx, .nt, .ask:has(> button), .grid > button:not(.day, .t), .back) {
+  position: relative;
+  background: var(--glass), var(--px-card);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.dk.pixel.pop :is(.grid > button:not(.day, .t), .back, .tile):hover {
+  background: var(--glass), var(--surface-3);
+}
+/* Kış: kartların üst kenarında duran ince kar (Dock karolarındakiyle aynı). */
+.dk.pixel.pop.snowy :is(.card, .next, .wx, .grid > button:not(.day, .t, .armed))::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 6px;
+  background: var(--px-cap-l) 12px 0 no-repeat, var(--px-cap-r) calc(100% - 13px) 0 no-repeat;
+  pointer-events: none;
+}
+
+/* ---- Seçili olan ve ana düğme ---- */
+.dk.pixel.pop :is(.play, .day.now, .tile.on i, .tb.main, .seg button.on, li.sel, .out.on) {
+  position: relative;
+  background: var(--px-fill);
+  color: #fff;
+}
+.dk.pixel.pop :is(li.sel, .out.on) {
+  background: linear-gradient(105deg, color-mix(in srgb, var(--px-hi) 80%, transparent), color-mix(in srgb, var(--px-hi2) 55%, transparent));
+}
+.dk.pixel.pop :is(.play, .day.now, .tile.on i, .tb.main, .seg button.on, li.sel, .out.on)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: var(--px-rim);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+.dk.pixel.pop :is(.play, .tb.main):hover {
+  background: linear-gradient(105deg, color-mix(in srgb, var(--px-hi) 82%, #fff), color-mix(in srgb, var(--px-hi2) 82%, #fff));
+}
+.dk.pixel.pop :is(.ctl button, .tile i) {
+  border-radius: 10px;
+}
+/* Sessiz: uyarı değil, seçili gibi dolu. */
+.dk.pixel.pop .mute.on {
+  color: var(--px-sky);
+}
+/* İkinci basış ve zorla kapatma kırmızı kalır. */
+.dk.pixel.pop :is(.grid > .armed, .grid > .armed:hover) {
+  background: var(--red);
+  box-shadow: none;
+}
+
+/* ---- Takvim ---- */
+.dk.pixel.pop .day {
+  border-radius: 9px;
+}
+.dk.pixel.pop :is(.day i, .nt.new::after) {
+  border-radius: 1px;
+}
+.dk.pixel.pop .day.now i {
+  background: #fff;
+}
+.dk.pixel.pop .next::before {
+  border-radius: 0;
+  mask: repeating-linear-gradient(#000 0 4px, transparent 4px 5.2px);
+}
+.dk.pixel.pop .plan em {
+  border-radius: 4px;
+}
+
+/* ---- Rakamlar (lib/pixel.ts led) ---- */
+.dk.pixel.pop :is(.temp, .num)[data-led] {
+  --lp: 4px;
+  position: relative;
+}
+.dk.pixel.pop :is(.temp, .num)[data-led]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: calc(var(--lw) * var(--lp));
+  height: calc(5 * var(--lp));
+  transform: translateY(-50%);
+  background: var(--px-led);
+  mask: var(--led) 0 0 / 100% 100% no-repeat;
+}
+.dk.pixel.pop .num[data-led]::after {
+  left: auto;
+  right: 0;
+}
+
+/* ---- Kaydırıcılar: üstlerindeki sabit çizgiler parçalara böler, kayan dolguya maske konmaz ---- */
+.dk.pixel.pop .slide {
+  border-radius: 6px;
+}
+.dk.pixel.pop .slide i {
+  border-radius: 0;
+}
+.dk.pixel.pop .slide:not(.off) i {
+  background: linear-gradient(90deg, var(--accent), var(--accent-soft));
+}
+.dk.pixel.pop .slide::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 6px, var(--px-sky) 6px 8px);
+  pointer-events: none;
+}
+.dk.pixel.pop .slide input {
+  z-index: 1;
+}
+.dk.pixel.pop .slide input::-webkit-slider-thumb {
+  border-radius: 0;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--px-sky);
+  opacity: 1;
+}
+.dk.pixel.pop .sm::-webkit-slider-runnable-track {
+  border-radius: 0;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 4px, var(--px-sky) 4px 6px),
+    linear-gradient(90deg, var(--accent-soft) calc(6px + (100% - 12px) * var(--f)), var(--surface-3) 0);
+}
+.dk.pixel.pop .sm::-webkit-slider-thumb {
+  border-radius: 2px;
+}
+
+/* ---- Önizleme, menü ve widget paneli ---- */
+.dk.pixel.pop .thumb {
+  background: color-mix(in srgb, var(--px-sky) 92%, var(--accent));
+}
+.dk.pixel.pop .ln {
+  background: repeating-linear-gradient(90deg, var(--line-strong) 0 3px, transparent 3px 6px);
+}
+.dk.pixel.pop .knob {
+  border-radius: 6px;
+}
+.dk.pixel.pop .knob::after {
+  border-radius: 4px;
+}
+.dk.pixel.pop .knob[aria-checked='true'] {
+  background: linear-gradient(90deg, var(--accent), var(--accent-soft));
+}
+.dk.pixel.pop .forms > button {
+  background: var(--px-sky);
+}

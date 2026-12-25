@@ -5,6 +5,7 @@ mod agents;
 mod apps;
 mod ask;
 mod autostart;
+mod awake;
 mod beyinyeri;
 mod brain;
 mod controls;
@@ -284,6 +285,8 @@ fn main() {
             agents::agents_note_remove,
             agents::agents_limit_resume,
             agents::agents_limit_dismiss,
+            agents::agents_denied_retry,
+            agents::agents_denied_dismiss,
             agents::agents_open,
             brain::brain_status,
             brain::brain_check_login,
@@ -389,6 +392,7 @@ fn main() {
             let handle = app.handle();
             let current = settings::init(handle)?;
             agents::init(handle, current.modules.agents);
+            awake::configure(handle);
             tasks::init(handle);
             jobs::init(handle);
             phone::init(handle, current.modules.phone);

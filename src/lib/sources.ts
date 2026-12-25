@@ -134,6 +134,7 @@ export interface AgentLite {
   tool: string;
   project: string;
   status: 'running' | 'waiting_input' | 'waiting_approval' | 'done' | 'error';
+  holding?: boolean;
 }
 
 export interface HubInput {
@@ -219,7 +220,7 @@ function agentTile(a: AgentLite, label: string, waiting: boolean): Tile {
   const kind: TileKind = a.tool === 'codex' ? 'codex' : 'claude';
   const base = { id: sessionTile(a.id), kind, label, count: 0, hint: `${TILE_NAMES[kind]} · ${a.project}` };
   if (waiting || a.status === 'waiting_approval') return { ...base, note: 'onay', tone: 'attention' };
-  if (a.status === 'running') return { ...base, note: 'çalışıyor', tone: 'busy' };
+  if (a.status === 'running') return { ...base, note: a.holding ? 'arka planda' : 'çalışıyor', tone: 'busy' };
   if (a.status === 'error') return { ...base, note: 'hata', tone: 'alert' };
   if (a.status === 'waiting_input') return { ...base, note: 'bekliyor', tone: 'calm' };
   return { ...base, note: 'bitti', tone: 'calm' };

@@ -185,7 +185,7 @@
   </label>
   <div class="row">
     <span class="ic"><Icon name="info" /></span>
-    <span class="tx"><b>Tanıtım turu</b><small>Zody ve Saat temasında üç kısa adım; Kokpit temasında dört satırlık kurulum listesi. Adada hemen açılır.</small></span>
+    <span class="tx"><b>Tanıtım turu</b><small>Zody ve Saat temasında üç kısa adım; Sekmeler, Piksel ve Kokpit temasında ajan bağlamayı da içeren dört satırlık kurulum listesi. Adada hemen açılır.</small></span>
     <button class="btn" onclick={() => update(s => (s.island.welcomed = false))}>Turu yeniden göster</button>
   </div>
 </section>

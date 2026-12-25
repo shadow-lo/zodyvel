@@ -26,6 +26,8 @@ export function moodFor(i: MoodInput): ZodyMood {
 
 /** "Çalışıyor" görünüp bu süre hiç olay gelmeyen oturum aslında bekliyordur (süren bir komut yoksa). */
 export const QUIET_MS = 5 * 60_000;
+/** Arka plan işi (derleme, test) beklenirken sessizlik olağandır; bu kadar sonra yine de takılmış sayılır. */
+export const HOLD_QUIET_MS = 60 * 60_000;
 
 /**
  * Görünen durum. AI aracı, kullanıcı turu yarıda kesince ya da soruyu kendi penceresinde kapatınca
@@ -35,7 +37,7 @@ export const QUIET_MS = 5 * 60_000;
 export function liveAgent(agent: AgentSession, now: number): AgentSession {
   const quiet = now - agent.lastSeen;
   const busy = agent.steps.at(-1)?.state === 'now';
-  if (agent.status === 'running' && !busy && quiet > QUIET_MS) {
+  if (agent.status === 'running' && !busy && quiet > (agent.holding ? HOLD_QUIET_MS : QUIET_MS)) {
     return {
       ...agent,
       status: 'waiting_input',

@@ -61,10 +61,10 @@ describe('yerel git', () => {
   });
 
   it('GitHub listesi: en yeni önde, klonlular işaretli', () => {
-    const rows = remoteRows([line('Shadow/Api', true, 1), line('shadow/zodyvel', false, 5)], [repo('Zodyvel')]);
+    const rows = remoteRows([line('Deniz/Api', true, 1), line('shadow/zodyvel', false, 5)], [repo('Zodyvel')]);
     expect(rows.map(r => [r.slug, r.cloned])).toEqual([
       ['shadow/zodyvel', true],
-      ['Shadow/Api', false],
+      ['Deniz/Api', false],
     ]);
   });
 

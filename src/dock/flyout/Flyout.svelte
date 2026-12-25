@@ -8,9 +8,9 @@
   import { onMount, tick } from 'svelte';
   import { call, inTauri, on } from '../../lib/ipc';
   import { motionLevel, osReducedMotion, type MotionLevel } from '../../lib/motion';
-  import { applyTheme } from '../../lib/theme';
   import type { Settings } from '../../lib/types';
   import { LEAVE, play, SPRING } from '../flip';
+  import { panelLook } from '../panel-look.svelte';
   import Calendar, { warm } from './Calendar.svelte';
   import Menu from './Menu.svelte';
   import Power from './Power.svelte';
@@ -20,12 +20,13 @@
   import { fit, FOOT } from './fit';
   import type { MenuView } from './widgets';
 
-  type Show = { kind: string; origin: number };
+  type Show = { kind: string; origin: number; hibernate?: boolean };
   /** Kapanışın süresi; dock/mod.rs `CLOSE_MS` bundan biraz uzun. */
   const CLOSE_MS = 120;
 
   let kind = $state('');
   let origin = $state(0);
+  let hibernate = $state(false);
   let settings = $state<Settings | undefined>();
   let motion = $state<MotionLevel>('full');
   // Her açılışta içerik yeniden okunsun diye sayaç (bileşen yeniden kurulur).
@@ -34,10 +35,12 @@
   let closing: Animation | null = null;
   let demo = $state<MenuView | undefined>();
 
+  // Renkler Dock ile aynı (Ayarlar › Dock › Tema); Piksel'de zemin, simgeler ve rakamlar da.
+  const look = panelLook();
   const theme = (s: Settings | undefined) => {
     settings = s;
     if (!s) return;
-    applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
+    look.settings(s);
     motion = motionLevel(s.island, osReducedMotion());
   };
 
@@ -47,6 +50,7 @@
     closing = null;
     kind = next.kind;
     origin = next.origin;
+    hibernate = next.hibernate ?? false;
     shown++;
     await tick();
     if (!panel) return;
@@ -84,9 +88,10 @@
       const q = new URLSearchParams(location.search);
       void import('../demo').then(m => {
         demo = q.has('tepsi') ? m.demoTrayMenu : m.demoMenu;
-        applyTheme(q.get('tema') ?? 'gece', q.get('zemin') ?? 'siyah');
+        // `piksel=winter`: Piksel görünümü o renkte (dock.html ile aynı).
+        theme(m.demoSettings(q));
         document.documentElement.style.setProperty('background', q.has('acik') ? '#eef0f4' : '#1d2030', 'important');
-        void open({ kind: q.get('panel') ?? 'menu', origin: 140 });
+        void open({ kind: q.get('panel') ?? 'menu', origin: 140, hibernate: !q.has('beklet-yok') });
       });
     }
     const stops = [
@@ -113,7 +118,7 @@
 <svelte:window oncontextmenu={e => !(e.target as HTMLElement).closest?.('input, textarea') && e.preventDefault()} />
 
 {#if kind}
-  <div class="panel" class:tight={kind === 'tray'} bind:this={panel} style:bottom="{FOOT}px" style:transform-origin="{origin}px 100%">
+  <div class="panel {look.class}" class:tight={kind === 'tray'} data-tone={look.tone} bind:this={panel} style={look.style} style:bottom="{FOOT}px" style:transform-origin="{origin}px 100%">
     {#key shown}
       {#if kind === 'tray'}
         <div class="body"><Tray /></div>
@@ -123,7 +128,7 @@
           {#if kind === 'calendar'}
             <Calendar agenda={settings?.modules.agenda ?? false} />
           {:else if kind === 'power'}
-            <Power />
+            <Power {hibernate} />
           {:else if kind === 'tiles'}
             <Tiles {settings} />
           {:else if kind === 'menu'}

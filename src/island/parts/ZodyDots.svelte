@@ -45,7 +45,7 @@
   const mood = $derived(state === 'bitti' && !slot.smile ? 'idle' : faceMood(state));
   /** Gözler noktalarla aynı renkte: düşünürken mor, çalışırken turuncu (yoksa gözler çay yeşili, noktalar başka
    *  renk kalıyordu). Diğer durumlarda Zody'nin kendi durum rengi zaten noktalarla uyumlu. */
-  const EYE: Partial<Record<DotState, string>> = { dusunuyor: 'var(--accent)', calisiyor: 'var(--st-working)' };
+  const EYE: Partial<Record<DotState, string>> = { dusunuyor: 'var(--accent)', calisiyor: 'var(--st-working)', arkada: 'var(--st-working)' };
   const eye = $derived(EYE[state]);
   const label = $derived(
     state === 'limit' && rows.length > 0 && limits.length > 0 ? `${DOT_LABEL.limit}: ${rows.map(r => `${r.lit}/${count}`).join(', ')}` : DOT_LABEL[state],
@@ -178,6 +178,11 @@
     --c: var(--st-working);
     --co: 1;
     animation: zd-work 1.2s calc(var(--i) * 1.2s * 4 / 36) infinite;
+  }
+  /* arkada: beş nokta da yanık, hareket yok (ajan yanıtladı, arka plan işi sürüyor). */
+  [data-state='arkada'] b {
+    --c: var(--st-working);
+    --co: 1;
   }
   /* Hapta çalışıyor: nabza küçük bir sıçrama eklenir (5 px noktada salt büyüme zor seçiliyordu). */
   .live[data-state='calisiyor'] b {
