@@ -74,6 +74,7 @@ fn bar_state(bar: HWND) -> u32 {
 
 #[cfg(test)]
 use super::bar_test::{bar_state, set_bar_state};
+use crate::lang::{tr, trf};
 
 #[cfg(not(test))]
 fn set_bar_state(bar: HWND, state: u32) {
@@ -456,7 +457,7 @@ impl Hider {
                 let _ = join.join();
                 Err(error)
             }
-            Err(_) => Err("Görev çubuğu iş parçacığı başlayamadı.".into()),
+            Err(_) => Err(tr("Görev çubuğu iş parçacığı başlayamadı.").into()),
         }
     }
 
@@ -536,15 +537,15 @@ unsafe extern "system" fn listener_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
 
 fn keeper_thread(ready: mpsc::Sender<Result<u32, String>>) {
     let Some(mut bar) = taskbar() else {
-        let _ = ready.send(Err("Windows görev çubuğu bulunamadı.".into()));
+        let _ = ready.send(Err(tr("Windows görev çubuğu bulunamadı.").into()));
         return;
     };
     if !responsive(bar) {
-        let _ = ready.send(Err("Windows görev çubuğu yanıt vermiyor; dokunulmadı.".into()));
+        let _ = ready.send(Err(tr("Windows görev çubuğu yanıt vermiyor; dokunulmadı.").into()));
         return;
     }
     let Some(lock) = BarLock::take(Duration::from_secs(3)) else {
-        let _ = ready.send(Err("Görev çubuğu başka bir Zodyvel tarafından kullanılıyor; dokunulmadı.".into()));
+        let _ = ready.send(Err(tr("Görev çubuğu başka bir Zodyvel tarafından kullanılıyor; dokunulmadı.").into()));
         return;
     };
     // 1. Önce işaret: önceki bir oturumdan kalmışsa ondaki (gerçek) eski ayar korunur.
@@ -552,7 +553,7 @@ fn keeper_thread(ready: mpsc::Sender<Result<u32, String>>) {
     let autohide_was = earlier.map_or_else(|| bar_state(bar) & ABS_AUTOHIDE != 0, |m| m.autohide_was);
     let saved = Marker { autohide_was, owner: std::process::id(), restoring: false };
     if let Err(error) = marker::write(saved) {
-        let _ = ready.send(Err(format!("İşaret dosyası yazılamadı, görev çubuğuna dokunulmadı: {error}")));
+        let _ = ready.send(Err(trf!("İşaret dosyası yazılamadı, görev çubuğuna dokunulmadı: {0}", error)));
         return;
     }
     if let Err(error) = StopSignal::arm() {
@@ -560,7 +561,7 @@ fn keeper_thread(ready: mpsc::Sender<Result<u32, String>>) {
         if earlier.is_none() {
             marker::remove();
         }
-        let _ = ready.send(Err(format!("Kurtarma sinyali kurulamadı, görev çubuğuna dokunulmadı: {error}")));
+        let _ = ready.send(Err(trf!("Kurtarma sinyali kurulamadı, görev çubuğuna dokunulmadı: {0}", error)));
         return;
     }
     // 2. Gizle.

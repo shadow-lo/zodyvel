@@ -1,7 +1,7 @@
 <script lang="ts">
   // Özellikler: modüllerin içindeki küçük eklemeler tek tek açılıp kapanır. Kapalı özellik veri okumaz,
   // olay dinlemez ve adada yer kaplamaz. Yeni her özellik buraya bir satır olarak eklenir.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { call, callOrThrow, inTauri } from '../../lib/ipc';
   import { data } from '../../lib/store.svelte';
   import { defaultFeatures, type Features, type SetupPreview, type StatusInspection } from '../../lib/types';
@@ -29,6 +29,36 @@
   let hasBattery = $state(!inTauri);
   onMount(() => {
     if (inTauri && (show('diger') || show('claude'))) void call<boolean>('power_present').then(p => (hasBattery = p ?? false));
+  });
+
+  // Adada aramalar (Rust: calls). Kapalıyken hiçbir uygulama izlenmez.
+  const calls = $derived(data.settings.calls ?? { on: false, discord: true, whatsapp: true });
+  const setCalls = (key: 'on' | 'discord' | 'whatsapp', on: boolean) => update(s => (s.calls = { on: false, discord: true, whatsapp: true, ...s.calls, [key]: on }));
+
+  // Adada mesaj kartları (Rust: win_notes). İzin yalnız anahtar açılınca ya da düğmeyle istenir.
+  type Access = 'allowed' | 'denied' | 'unspecified';
+  const messages = $derived(data.settings.messages ?? { on: false, discord: true, whatsapp: true, hideText: false });
+  let access = $state<Access | null>(null);
+  let asking = $state(false);
+  async function askAccess() {
+    asking = true;
+    access = (await call<Access>('notifs_request_access')) ?? access;
+    asking = false;
+  }
+  async function setMessages(key: 'on' | 'discord' | 'whatsapp' | 'hideText', on: boolean) {
+    await update(s => (s.messages = { on: false, discord: true, whatsapp: true, hideText: false, ...s.messages, [key]: on }));
+    if (key === 'on' && on) await askAccess();
+  }
+  /** İzin Windows Ayarları'ndan verilmiş olabilir: o zaman istek soru sormadan dinlemeyi başlatır. */
+  async function readAccess() {
+    if (!messages.on || asking) return;
+    const now = (await call<Access>('notifs_status')) ?? null;
+    if (now === 'allowed' && access !== null && access !== 'allowed') return void askAccess();
+    if (!asking) access = now;
+  }
+  const messagesOn = $derived(messages.on);
+  $effect(() => {
+    if (messagesOn && show('ada')) untrack(() => void readAccess());
   });
 
   const set = <K extends keyof Features>(key: K, value: Features[K]) => update(s => (s.features[key] = value));
@@ -150,6 +180,8 @@
   ] as const;
 </script>
 
+<svelte:window onfocus={() => show('ada') && void readAccess()} />
+
 {#if !part}
 <header class="page-head">
   <h1>Özellikler</h1>
@@ -190,6 +222,61 @@
     </span>
     <input class="switch" type="checkbox" role="switch" checked={f.zodyChat} onchange={e => set('zodyChat', e.currentTarget.checked)} />
   </label>
+  <label class="row">
+    <span class="ic"><Icon name="island" /></span>
+    <span class="tx">
+      <b>Aramalar</b>
+      <small>Discord ya da WhatsApp araması sürerken adanın yanında küçük bir hap çıkar: mikrofonu aç ya da kapat, süreyi gör, uygulamayı öne getir. Discord'da sağırlaştırma ve ayrılma da var. Zodyvel sesi dinlemez, ekrandaki mesajları okumaz, kimle konuştuğunu kaydetmez. Discord düğmeleri şimdilik yalnız Discord Türkçeyken çalışır.</small>
+    </span>
+    <input class="switch" type="checkbox" role="switch" checked={calls.on} onchange={e => setCalls('on', e.currentTarget.checked)} />
+  </label>
+  {#if calls.on}
+    <label class="row">
+      <span class="ic"></span>
+      <span class="tx"><b>Discord aramaları</b></span>
+      <input class="switch" type="checkbox" role="switch" checked={calls.discord} onchange={e => setCalls('discord', e.currentTarget.checked)} />
+    </label>
+    <label class="row">
+      <span class="ic"></span>
+      <span class="tx"><b>WhatsApp aramaları</b></span>
+      <input class="switch" type="checkbox" role="switch" checked={calls.whatsapp} onchange={e => setCalls('whatsapp', e.currentTarget.checked)} />
+    </label>
+  {/if}
+  <label class="row">
+    <span class="ic"><Icon name="bell" /></span>
+    <span class="tx">
+      <b>Mesajlar</b>
+      <small>Discord ya da WhatsApp'tan mesaj gelince adada kısa bir kart çıkar; basınca uygulama açılır. Yazılar kaydedilmez, dışarı gitmez. Rahatsız etme açıkken ve tam ekranda çıkmaz. Uygulamanın Windows bildirimleri açık olmalı.</small>
+    </span>
+    <input class="switch" type="checkbox" role="switch" checked={messages.on} onchange={e => setMessages('on', e.currentTarget.checked)} />
+  </label>
+  {#if messages.on}
+    {#if access !== null && access !== 'allowed'}
+      <div class="row">
+        <span class="ic"><Icon name="info" /></span>
+        <span class="tx">
+          <b>Windows izni gerekiyor</b>
+          <small>{access === 'denied' ? 'İzin verilmemiş. Windows Ayarları › Gizlilik ve güvenlik › Bildirimler sayfasından açabilirsin.' : 'Windows, bildirimleri okumak için sana sorar. İzin vermezsen hiçbir şey okunmaz.'}</small>
+        </span>
+        <button class="btn" disabled={asking} onclick={askAccess}>{asking ? 'Bekleniyor…' : 'İzin iste'}</button>
+      </div>
+    {/if}
+    <label class="row">
+      <span class="ic"></span>
+      <span class="tx"><b>Discord mesajları</b></span>
+      <input class="switch" type="checkbox" role="switch" checked={messages.discord} onchange={e => setMessages('discord', e.currentTarget.checked)} />
+    </label>
+    <label class="row">
+      <span class="ic"></span>
+      <span class="tx"><b>WhatsApp mesajları</b></span>
+      <input class="switch" type="checkbox" role="switch" checked={messages.whatsapp} onchange={e => setMessages('whatsapp', e.currentTarget.checked)} />
+    </label>
+    <label class="row">
+      <span class="ic"></span>
+      <span class="tx"><b>Metni gizle</b><small>Kartta yalnız gönderenin adı yazar.</small></span>
+      <input class="switch" type="checkbox" role="switch" checked={messages.hideText} onchange={e => setMessages('hideText', e.currentTarget.checked)} />
+    </label>
+  {/if}
 </section>
 {/if}
 

@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Position, Size, WebviewUrl, WebviewWind
 
 use super::limits::{self, Engel, Pencere, Son};
 use super::{Durum, GorevIstegi};
+use crate::lang::{tr, trf};
 use crate::actions::access;
 use crate::actions::spec::Erisim;
 use crate::settings::{self, BROWSER_ARGS};
@@ -43,7 +44,7 @@ fn pencere(window: &WebviewWindow, izinli: &[&str]) -> Result<(), String> {
 }
 
 fn etiket_izinli(etiket: &str, izinli: &[&str]) -> Result<(), String> {
-    if izinli.contains(&etiket) { Ok(()) } else { Err("Bu pencereden kullanılamaz.".into()) }
+    if izinli.contains(&etiket) { Ok(()) } else { Err(tr("Bu pencereden kullanılamaz.").into()) }
 }
 
 /// Açılışta kapatılan Deneysel anahtarı için çentik notu gösterilsin mi (bir kez `true` döner).
@@ -106,7 +107,7 @@ pub fn remote_state(window: WebviewWindow) -> Result<Durum, String> {
 pub fn remote_set_experimental(window: WebviewWindow, app: AppHandle, on: bool) -> Result<Bilgi, String> {
     pencere(&window, &[crate::settings::WINDOW_LABEL])?;
     if on && access::erisim_seviyesi(&app) < Erisim::Orta {
-        return Err("Önce erişim seviyesini Orta yap.".into());
+        return Err(tr("Önce erişim seviyesini Orta yap.").into());
     }
     super::deneysel_ayarla(&app, on)?;
     bilgi_duyur(&app);
@@ -143,7 +144,7 @@ pub(super) fn izinli_adaylarda(izinli: &[String], adaylar: &[Aday]) -> Result<()
     if izinli.iter().all(|e| adaylar.iter().any(|a| a.exe == limits::exe_adi(e))) {
         Ok(())
     } else {
-        Err("İzinli uygulama açık pencerelerde yok.".into())
+        Err(tr("İzinli uygulama açık pencerelerde yok.").into())
     }
 }
 
@@ -159,7 +160,7 @@ pub fn remote_candidates(window: WebviewWindow, app: AppHandle) -> Vec<Aday> {
 pub(super) fn temiz_metin(ham: &str) -> Result<String, String> {
     let tek: String = ham.split_whitespace().collect::<Vec<_>>().join(" ");
     let kisa: String = tek.chars().take(GOREV_EN_UZUN).collect();
-    if kisa.is_empty() { Err("Görev metni boş.".into()) } else { Ok(kisa) }
+    if kisa.is_empty() { Err(tr("Görev metni boş.").into()) } else { Ok(kisa) }
 }
 
 /// Zody'ye giden görev isteği. Ekran ve pencere başlıkları veridir; bu cümle her görevde başa konur.
@@ -180,7 +181,7 @@ pub(super) fn istem(metin: &str, d: &Durum) -> String {
 pub async fn remote_start(window: WebviewWindow, app: AppHandle, text: String, allowed: Vec<String>, minutes: Option<u64>, steps: Option<u32>) -> Result<Durum, String> {
     pencere(&window, ADA)?;
     if !settings::current(&app).modules.brain {
-        return Err("Zody asistanı kapalı (Ayarlar → Zody asistanı).".into());
+        return Err(tr("Zody asistanı kapalı (Ayarlar → Zody asistanı).").into());
     }
     let metin = temiz_metin(&text)?;
     izinli_adaylarda(&allowed, &adaylar(super::os::gorunen_pencereler()))?;
@@ -210,7 +211,7 @@ pub(super) fn bitis_nedeni(adim: u32, cevap: &str) -> Son {
         return Son::Tamam;
     }
     let ozet: String = cevap.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(100).collect();
-    Son::Hata(if ozet.is_empty() { "Zody hiçbir adım atmadan bıraktı".into() } else { format!("Zody hiçbir adım atmadan bıraktı: {ozet}") })
+    Son::Hata(if ozet.is_empty() { tr("Zody hiçbir adım atmadan bıraktı").into() } else { trf!("Zody hiçbir adım atmadan bıraktı: {0}", ozet) })
 }
 
 // ---------------------------------------------------------------- görev sürerken
@@ -284,7 +285,7 @@ fn cerceve_ac(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, CERCEVE, WebviewUrl::App("frame.html".into()))
-        .title("Zodyvel · Uzaktan Kontrol çerçevesi")
+        .title(tr("Zodyvel · Uzaktan Kontrol çerçevesi"))
         .decorations(false)
         .transparent(true)
         .always_on_top(true)

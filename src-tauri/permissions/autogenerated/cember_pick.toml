@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cember-pick"
+description = "Enables the cember_pick command without any pre-configured scope."
+commands.allow = ["cember_pick"]
+
+[[permission]]
+identifier = "deny-cember-pick"
+description = "Denies the cember_pick command without any pre-configured scope."
+commands.deny = ["cember_pick"]

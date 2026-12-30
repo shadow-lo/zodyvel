@@ -16,11 +16,15 @@ export const NOTCH: Size = { w: GEOMETRY.notchW, h: GEOMETRY.notchH };
 export const HIDDEN: Size = { w: 0, h: 0 };
 export const MINI: Size = { w: 620, h: 190 };
 
+/** Küçük tema (Sade): bütün sekmeler bu tek boyda açılır, geçişte ada oynamaz. */
+export const COMPACT: Size = { w: 420, h: 196 };
+
 /** Açık ada: AI minisi 620×190; sabit sekmeler (K11) ve AI ayrıntısı boylarını kayıttan (tabs.ts) alır.
  * Seviye 0'da `notch` verilirse çentik o boydadır (canlı çentik, ara boy, Bitiş; lib/live.ts). `extra`: Z3 ilk
  * açılan alanın kısa satırları için AI minisine eklenen boy (lib/glance.ts). `home`: Karşılama Ekranı'nın kendi boyu. */
 export function sizeFor(level: Level, tab: Tab, notch: Size | null = null, layout: Layout = 'zody', extra = 0, home: Size | null = null): Size {
   if (level === 0) return notch ?? NOTCH;
+  if (level === 1 && themeOf(layout).compact) return COMPACT;
   const gap = flatGap(layout);
   if (level === 1 && !isFixed(tab)) {
     const mini = tab === 'ai' && home ? home : tab === 'ai' && extra !== 0 ? { w: MINI.w, h: Math.min(WINDOW.h, MINI.h + extra) } : MINI;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cember-content"
+description = "Enables the cember_content command without any pre-configured scope."
+commands.allow = ["cember_content"]
+
+[[permission]]
+identifier = "deny-cember-content"
+description = "Denies the cember_content command without any pre-configured scope."
+commands.deny = ["cember_content"]

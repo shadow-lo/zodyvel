@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Ayarlar penceresi (Denetim Merkezi): solda 7 üst sayfa, sağda seçili üst sayfanın bölümleri alt alta.
+  // Ayarlar penceresi (Denetim Merkezi): solda 8 üst sayfa, sağda seçili üst sayfanın bölümleri alt alta.
   // Değişiklikler hemen kaydedilir ve adaya ulaşır. Üst sayfalar ve bölümleri pages.ts GROUPS/BLOCKS'ta.
   import { onMount, tick } from 'svelte';
   import Zody from '../mascot/Zody.svelte';
@@ -19,6 +19,7 @@
   import Modules from './pages/Modules.svelte';
   import Notifications from './pages/Notifications.svelte';
   import Overview from './pages/Overview.svelte';
+  import RingMenu from './pages/RingMenu.svelte';
   import Shortcuts from './pages/Shortcuts.svelte';
   import Sources from './pages/Sources.svelte';
   import StartMenu from './pages/StartMenu.svelte';
@@ -173,6 +174,8 @@
           <Dock />
         {:else if b.page === 'baslat'}
           <StartMenu />
+        {:else if b.page === 'cember'}
+          <RingMenu />
         {:else if b.page === 'baslangic'}
           <Startup />
         {:else if b.page === 'hakkinda'}

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "items": [
+    { "type": "action", "name": "Zody'ye sor", "note": "Tek satır yaz", "icon": "spark", "color": "#ffb65c", "target": "ask" },
+    {
+      "type": "group", "name": "Oturumlar", "note": "1 onay bekliyor", "icon": "pulse", "color": "#a99bff", "status": "wait", "badge": 1,
+      "items": [
+        { "type": "action", "name": "api-sunucu", "note": "Onay bekliyor", "icon": "term", "status": "wait", "target": "session" },
+        { "type": "action", "name": "landing", "note": "Çalışıyor, 4 dk", "icon": "term", "status": "work", "target": "session" },
+        { "type": "action", "name": "phone-app", "note": "Bitti, 9 dk önce", "icon": "term", "status": "done", "target": "session" }
+      ]
+    },
+    {
+      "type": "group", "name": "Projeler", "note": "3 proje", "icon": "box", "color": "#6fcfff",
+      "items": [
+        { "type": "action", "name": "landing", "note": "3 uygulama açılır", "icon": "box", "target": "project" },
+        { "type": "action", "name": "api-sunucu", "note": "2 uygulama açılır", "icon": "box", "target": "project" },
+        { "type": "action", "name": "phone-app", "note": "4 uygulama açılır", "icon": "box", "target": "project" }
+      ]
+    },
+    {
+      "type": "group", "name": "İstemler", "note": "Seç, panoya kopyala", "icon": "quote", "color": "#ff92bd",
+      "items": [
+        { "type": "action", "name": "Kodu incele", "note": "Panoya kopyalar", "icon": "quote", "target": "prompt" },
+        { "type": "action", "name": "Test yaz", "note": "Panoya kopyalar", "icon": "quote", "target": "prompt" },
+        { "type": "action", "name": "Hatayı açıkla", "note": "Panoya kopyalar", "icon": "quote", "target": "prompt" },
+        { "type": "action", "name": "Commit özeti", "note": "Panoya kopyalar", "icon": "quote", "target": "prompt" }
+      ]
+    },
+    { "type": "app", "name": "Not Defteri", "note": "Uygulamayı aç", "icon": "code", "color": "#6ea6ff", "tile": "#2f6fed", "target": "{windows}\\notepad.exe" },
+    { "type": "app", "name": "Terminal", "note": "Uygulamayı aç", "icon": "term", "color": "#86e3ae", "tile": "#3b4252", "target": "{localappdata}\\Microsoft\\WindowsApps\\wt.exe" },
+    { "type": "web", "name": "Tarayıcı", "note": "github.com", "icon": "globe", "color": "#62e0d0", "tile": "#1c9a8b", "target": "https://github.com" },
+    {
+      "type": "group", "name": "Dosyalar", "note": "4 klasör", "icon": "folder", "color": "#ffd160",
+      "items": [
+        { "type": "file", "name": "İndirilenler", "note": "Klasörü aç", "icon": "down", "target": "{downloads}" },
+        { "type": "file", "name": "Belgeler", "note": "Klasörü aç", "icon": "file", "target": "{documents}" },
+        { "type": "file", "name": "Resimler", "note": "Klasörü aç", "icon": "img", "target": "{pictures}" },
+        { "type": "file", "name": "Masaüstü", "note": "Klasörü aç", "icon": "folder", "target": "{desktop}" }
+      ]
+    }
+  ]
+}

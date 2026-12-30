@@ -22,6 +22,7 @@ use std::sync::{Mutex, OnceLock};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use crate::lang::tr;
 use crate::debuglog;
 use core::FileChange;
 
@@ -65,7 +66,7 @@ pub struct CommitResult {
 
 fn enabled(app: &AppHandle) -> Result<(), String> {
     let f = crate::settings::current(app).features;
-    if f.sources && f.source_github && f.local_git { Ok(()) } else { Err("Yerel Git kapalı (Ayarlar › Kaynaklar › GitHub).".into()) }
+    if f.sources && f.source_github && f.local_git { Ok(()) } else { Err(tr("Yerel Git kapalı (Ayarlar › Kaynaklar › GitHub).").into()) }
 }
 
 /// Yerel Git kapandı: taranmış depo listesi bellekten atılır (denetim D10).
@@ -74,7 +75,7 @@ pub fn forget() {
 }
 
 fn git() -> Result<PathBuf, String> {
-    GIT.get_or_init(exec::find_git).clone().ok_or_else(|| "Git bulunamadı. Git for Windows'u kur ya da GitHub Desktop'u güncelle.".into())
+    GIT.get_or_init(exec::find_git).clone().ok_or_else(|| tr("Git bulunamadı. Git for Windows'u kur ya da GitHub Desktop'u güncelle.").into())
 }
 
 /// GitHub kaynağına bağlı token (Windows Kimlik Bilgisi Yöneticisi'nden; varsa). Push/fetch/pull'da yalnız
@@ -89,13 +90,13 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Son taramadaki depo; yoksa hata (adadan gelen yol yalnız bu listeden biri olabilir).
 fn known(path: &str) -> Result<PathBuf, String> {
-    lock(&KNOWN).iter().find(|p| p.to_string_lossy() == path).cloned().ok_or_else(|| "Bu depo listede yok; Yenile'ye bas.".into())
+    lock(&KNOWN).iter().find(|p| p.to_string_lossy() == path).cloned().ok_or_else(|| tr("Bu depo listede yok; Yenile'ye bas.").into())
 }
 
 /// Depoda tek işlem: bitince (hata olsa da) kilit kalkar.
 fn exclusive<T>(repo: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     if !lock(&BUSY).insert(repo.to_path_buf()) {
-        return Err("Bu depoda başka bir işlem sürüyor.".into());
+        return Err(tr("Bu depoda başka bir işlem sürüyor.").into());
     }
     let result = work();
     lock(&BUSY).remove(repo);
@@ -133,7 +134,7 @@ fn view(git: &Path, repo: &Path, slug: bool) -> RepoView {
 }
 
 fn scan(app: &AppHandle) -> Result<Overview, String> {
-    scan_while(app, true, || true).ok_or_else(|| "Tarama yarıda kaldı.".into())
+    scan_while(app, true, || true).ok_or_else(|| tr("Tarama yarıda kaldı.").into())
 }
 
 /// `still` yanlış dönünce sıradaki depolara bakmadan bırakır (`None`).
@@ -339,14 +340,14 @@ pub async fn git_pull(app: AppHandle, path: String) -> Result<(), String> {
 pub fn git_open_folder(app: AppHandle, path: String) -> Result<(), String> {
     enabled(&app)?;
     let repo = known(&path)?;
-    if crate::win::shell_open(&repo.to_string_lossy()) { Ok(()) } else { Err("Klasör açılamadı.".into()) }
+    if crate::win::shell_open(&repo.to_string_lossy()) { Ok(()) } else { Err(tr("Klasör açılamadı.").into()) }
 }
 
 /// Ayarlar › "Klasör ekle": Windows klasör seçicisi. Vazgeçilirse `None`.
 #[tauri::command]
 pub async fn git_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     let owner = app.get_webview_window("settings").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
-    let picked = tauri::async_runtime::spawn_blocking(move || crate::win::pick_folder(owner, "Depo ya da depoların olduğu klasörü seç"))
+    let picked = tauri::async_runtime::spawn_blocking(move || crate::win::pick_folder(owner, tr("Depo ya da depoların olduğu klasörü seç")))
         .await
         .map_err(|e| e.to_string())?;
     Ok(picked.and_then(|p| core::clean_folder(&p)))
@@ -357,9 +358,9 @@ pub async fn git_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
 #[tauri::command]
 pub async fn git_desktop_repos() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let base = std::env::var_os("APPDATA").map(PathBuf::from).ok_or("GitHub Desktop bulunamadı.")?;
+        let base = std::env::var_os("APPDATA").map(PathBuf::from).ok_or(tr("GitHub Desktop bulunamadı."))?;
         let db = base.join("GitHub Desktop").join("IndexedDB").join("file__0.indexeddb.leveldb");
-        let entries = std::fs::read_dir(&db).map_err(|_| "GitHub Desktop'un depo listesi bulunamadı.".to_string())?;
+        let entries = std::fs::read_dir(&db).map_err(|_| tr("GitHub Desktop'un depo listesi bulunamadı.").to_string())?;
         let mut found = BTreeSet::new();
         let mut budget: u64 = 64 * 1024 * 1024;
         for entry in entries.flatten() {

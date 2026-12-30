@@ -27,9 +27,16 @@ import { dotLimits } from '../../lib/limits';
 import { themeOf } from '../../lib/theme';
 import { remote } from '../../lib/remote.svelte';
 import { remoteSize, remoteView } from '../../lib/remote';
+import { CARD_W, cardHeight } from '../../lib/privacy';
+import { privacyUses } from '../../lib/privacy.svelte';
 import type { IslandShell } from './shell.svelte';
 
 const OSD_HOLD_MS = 1500;
+/** Mikrofon/kamera kartının hapa ve adanın kenarına uzaklığı. */
+export const PV_GAP = 6;
+export const PV_EDGE = 8;
+/** Ses göstergesi ve şarj kapsülü köşedeki nokta için bu kadar uzar: yazıya binmesin. */
+export const PV_ROOM = 12;
 
 export class NotchState {
   #s: IslandShell;
@@ -39,9 +46,11 @@ export class NotchState {
   prefs = $derived(data.settings.notch ?? defaultSettings.notch);
   // Minimal mod (Bildirimler, 4.12.2026): çentik yalnız Zody; her etkinlik gösterilir, saniyelik sayaç yok.
   minimal = $derived(this.prefs.minimal === true);
+  /** Yazısız ya da tek kısa yazılı çentik (Minimal mod, Sade): ara boy, mini pencere ve saniyelik sayaç yok. */
+  plain = $derived.by(() => this.minimal || this.#s.compact);
   viewPrefs = $derived(this.minimal ? minimalPrefs(this.prefs) : this.prefs);
   timerTicks = $derived.by(() =>
-    !this.minimal &&
+    !this.plain &&
       !this.#s.dock &&
       this.prefs.live &&
       ((this.prefs.timer && this.#s.ctx.meters.some(m => m.endsAt !== null)) || (this.prefs.mode && this.#s.ctx.modeRun?.endsAt != null)),
@@ -61,10 +70,13 @@ export class NotchState {
       hold: this.peekKey,
       pausedMeters: data.pausedMeters,
       pausedAt: data.musicPausedAt,
-      aiFirst: this.#s.flat && !this.minimal,
+      aiFirst: this.#s.flat && !this.plain,
+      // Arama sürerken boştaki ada gizlenmez: yan hap tek başına kalmasın.
+      privacy: this.#s.privacy !== null || this.#s.calls.list.length > 0,
     });
-    // Ada Dock'ta: süren etkinlik ve boştaki Zody çizilmez (Dock'taki Zody gösterir); bekleyen olay ve "n sırada" kalır.
-    return this.#s.dock ? { ...view, lead: null, bubbles: [], idle: view.idle && this.#s.notices.parked > 0 } : view;
+    // Ada Dock'ta: süren etkinlik ve boştaki Zody çizilmez (Dock'taki Zody gösterir); bekleyen olay, "n sırada" ve
+    // mikrofon/kamera noktası kalır.
+    return this.#s.dock ? { ...view, lead: null, bubbles: [], idle: !view.notice && (this.#s.privacy !== null || (view.idle && this.#s.notices.parked > 0)) } : view;
   });
   // Ses göstergesi (Faz 10): ses tuşuna basılınca çentik kapsülü 1,5 sn ses çubuğuna döner; yalnız ada kapalıyken.
   osd = $state<VolumeOsd | null>(null);
@@ -97,14 +109,24 @@ export class NotchState {
   });
   miniKind = $derived(this.peekTarget ? miniFor(this.peekTarget, this.prefs, this.view.notice) : null);
   miniTimers = $derived.by(() => this.miniKind === 'timer' ? Math.min(3, meterItems(this.#s.ctx.meters, Math.max(this.liveNow, data.minute)).length) : 0);
-  size = $derived.by(() => {
+  /** Çentiğin kendisi; nokta kartı açıkken ada (`size`) bundan büyüktür. */
+  base = $derived.by(() => {
     if (!this.on) return null;
-    if (this.osdOn) return { w: OSD_W, h: OSD_H };
-    if (this.chargeOn && this.charge) return { w: CHARGE_W[this.charge.kind], h: CHARGE_H };
+    const room = this.#s.privacy ? PV_ROOM : 0;
+    if (this.osdOn) return { w: OSD_W + room, h: OSD_H };
+    if (this.chargeOn && this.charge) return { w: CHARGE_W[this.charge.kind] + room, h: CHARGE_H };
     if (this.remoteV) return remoteSize(this.remoteV);
     if (this.view.notice?.finish) return FINISH_SIZE;
     if (this.miniKind) return { w: notchWidth(Math.max(this.width, MINI_SIZE[this.miniKind].w)), h: miniHeight(this.miniKind, this.miniTimers) };
     return { w: notchWidth(this.width || 120), h: this.peekKey ? PEEK_H : NOTCH_H };
+  });
+  // Mikrofon/kamera kartı: fare hapın içindeki noktaya gelince hapın altında (Dock'ta üstünde) açılır; ada kartı da kapsar.
+  privacyOpen = $state(false);
+  privacyCard = $derived.by(() => this.privacyOpen && this.#s.privacyAt === 'pill');
+  size = $derived.by(() => {
+    const b = this.base;
+    if (!b || !this.privacyCard) return b;
+    return { w: Math.max(b.w, CARD_W + 2 * PV_EDGE), h: b.h + PV_GAP + cardHeight(privacyUses().length) + PV_EDGE };
   });
   // Gerçek bildirim (onay/bitti/not, OSD, uzaktan kontrol): uyanışı yalnız bunlar böler; boş hap ve müzik bölmez.
   urgentOn = $derived.by(() => this.#s.notices.large !== null || this.#s.stage.on || this.view.notice !== null || this.osdOn || this.remoteOn || this.chargeOn);
@@ -164,6 +186,10 @@ export class NotchState {
     });
     $effect(() => {
       if (s.island.level > 0 && untrack(() => this.peekKey)) this.peekKey = null;
+    });
+    // Nokta söndü ya da hapın yerini başka bir şey aldı: "çıktı" olayı gelmez, kart kendisi kapanır.
+    $effect(() => {
+      if (s.privacyAt !== 'pill') untrack(() => (this.privacyOpen = false));
     });
     // Zody Dots: hedef değişince bir adım; "bitti" süresi dolunca bir adım daha (tek zamanlayıcı).
     $effect(() => {

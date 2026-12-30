@@ -20,6 +20,7 @@ use windows::Foundation::Uri;
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior};
 use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage};
 use windows::core::HSTRING;
+use crate::lang::tr;
 
 const FORECAST: &str = "https://api.open-meteo.com/v1/forecast?";
 const GEOCODE: &str = "https://geocoding-api.open-meteo.com/v1/search?";
@@ -29,7 +30,7 @@ const REFRESH_MS: u64 = 30 * 60 * 1000;
 /// Hiç verisi yokken hatadan sonra bekleme.
 const RETRY_MS: u64 = 5 * 60 * 1000;
 const CITY_MAX: usize = 60;
-const NET_ERROR: &str = "Hava durumu servisine ulaşılamıyor.";
+const NET_ERROR: &str = crate::lang::key("Hava durumu servisine ulaşılamıyor.");
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,7 +110,7 @@ fn encode(s: &str) -> String {
 /// GET; yalnız bu dosyanın iki sabit adresinden biri. Yönlendirme izlenmez.
 fn get(url: &str) -> Result<String, String> {
     if !(url.starts_with(FORECAST) || url.starts_with(GEOCODE)) {
-        return Err(NET_ERROR.into());
+        return Err(tr(NET_ERROR).into());
     }
     let run = || -> windows::core::Result<Option<(u16, String)>> {
         let filter = HttpBaseProtocolFilter::new()?;
@@ -143,7 +144,7 @@ fn get(url: &str) -> Result<String, String> {
     };
     match run() {
         Ok(Some((200, body))) => Ok(body),
-        _ => Err(NET_ERROR.into()),
+        _ => Err(tr(NET_ERROR).into()),
     }
 }
 
@@ -166,8 +167,8 @@ fn num(v: &Value) -> Option<f64> {
 
 /// Open-Meteo `forecast` yanıtından görünüm. Eksik/yanlış alan hatadır (yarım kart gösterilmez).
 pub fn parse_forecast(city: &str, body: &str, at: u64) -> Result<WeatherView, String> {
-    let v: Value = serde_json::from_str(body).map_err(|_| NET_ERROR.to_string())?;
-    let bad = || "Hava durumu yanıtı anlaşılamadı.".to_string();
+    let v: Value = serde_json::from_str(body).map_err(|_| tr(NET_ERROR).to_string())?;
+    let bad = || tr("Hava durumu yanıtı anlaşılamadı.").to_string();
     let cur = &v["current"];
     let daily = &v["daily"];
     let list = |key: &str| daily[key].as_array().cloned().unwrap_or_default();
@@ -216,32 +217,32 @@ fn hourly(v: &Value) -> Vec<Hour> {
 /// WMO hava kodu → Türkçe durum metni (Open-Meteo belgesindeki tablo).
 pub fn describe(code: u32) -> &'static str {
     match code {
-        0 => "Açık",
-        1 => "Çoğunlukla açık",
-        2 => "Parçalı bulutlu",
-        3 => "Kapalı",
-        45 => "Sisli",
-        48 => "Kırağılı sis",
-        51 => "Hafif çisenti",
-        53 => "Çisenti",
-        55 => "Yoğun çisenti",
-        56 | 57 => "Dondurucu çisenti",
-        61 => "Hafif yağmurlu",
-        63 => "Yağmurlu",
-        65 => "Şiddetli yağmur",
-        66 | 67 => "Dondurucu yağmur",
-        71 => "Hafif kar",
-        73 => "Karlı",
-        75 => "Yoğun kar",
-        77 => "Kar taneleri",
-        80 => "Hafif sağanak",
-        81 => "Sağanak",
-        82 => "Şiddetli sağanak",
-        85 => "Hafif kar sağanağı",
-        86 => "Yoğun kar sağanağı",
-        95 => "Gök gürültülü fırtına",
-        96 | 99 => "Dolulu fırtına",
-        _ => "Bilinmiyor",
+        0 => tr("Açık@@hava"),
+        1 => tr("Çoğunlukla açık"),
+        2 => tr("Parçalı bulutlu"),
+        3 => tr("Kapalı@@hava"),
+        45 => tr("Sisli"),
+        48 => tr("Kırağılı sis"),
+        51 => tr("Hafif çisenti"),
+        53 => tr("Çisenti"),
+        55 => tr("Yoğun çisenti"),
+        56 | 57 => tr("Dondurucu çisenti"),
+        61 => tr("Hafif yağmurlu"),
+        63 => tr("Yağmurlu"),
+        65 => tr("Şiddetli yağmur"),
+        66 | 67 => tr("Dondurucu yağmur"),
+        71 => tr("Hafif kar"),
+        73 => tr("Karlı"),
+        75 => tr("Yoğun kar"),
+        77 => tr("Kar taneleri"),
+        80 => tr("Hafif sağanak"),
+        81 => tr("Sağanak"),
+        82 => tr("Şiddetli sağanak"),
+        85 => tr("Hafif kar sağanağı"),
+        86 => tr("Yoğun kar sağanağı"),
+        95 => tr("Gök gürültülü fırtına"),
+        96 | 99 => tr("Dolulu fırtına"),
+        _ => tr("Bilinmiyor"),
     }
 }
 
@@ -333,15 +334,15 @@ pub async fn widgets_weather(app: AppHandle) -> Option<WeatherView> {
 pub async fn weather_set_city(app: AppHandle, city: String) -> Result<String, String> {
     let city = clean_city(&city);
     if city.is_empty() || city.chars().count() > CITY_MAX {
-        return Err("Şehir adı 1–60 karakter olmalı.".into());
+        return Err(tr("Şehir adı 1–60 karakter olmalı.").into());
     }
     if !crate::settings::current(&app).features.widget_weather {
-        return Err("Önce Hava durumu modülünü aç.".into());
+        return Err(tr("Önce Hava durumu modülünü aç.").into());
     }
-    let url = format!("{GEOCODE}name={}&count=1&language=tr&format=json", encode(&city));
-    let (label, lat, lon) = tauri::async_runtime::spawn_blocking(move || get(&url).and_then(|body| parse_geocode(&body).ok_or_else(|| "Bu şehri bulamadım.".to_string())))
+    let url = format!("{GEOCODE}name={}&count=1&language={}&format=json", encode(&city), crate::lang::now());
+    let (label, lat, lon) = tauri::async_runtime::spawn_blocking(move || get(&url).and_then(|body| parse_geocode(&body).ok_or_else(|| tr("Bu şehri bulamadım.").to_string())))
         .await
-        .map_err(|_| NET_ERROR.to_string())??;
+        .map_err(|_| tr(NET_ERROR).to_string())??;
     let saved = label.clone();
     crate::settings::modify(&app, move |s| {
         s.features.weather_city = saved;

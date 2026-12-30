@@ -78,6 +78,16 @@
     gap: 8px;
     padding-bottom: 3px;
   }
+  /* Uzun dillerde önce adım, sonra başlık kısalır; Durdur düğmesi hep görünür. */
+  .rn.run > b,
+  .rn.run > .st {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rn.run > .st {
+    flex-shrink: 8;
+  }
   .z {
     flex: none;
     display: block;
@@ -94,12 +104,14 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    flex-shrink: 0;
   }
   .st {
     margin-right: auto;
     color: var(--text-3);
   }
   .btn {
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     gap: 5px;

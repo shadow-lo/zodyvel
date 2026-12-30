@@ -10,6 +10,7 @@
   import Pix from './Pix.svelte';
   import { TILE_PIXELS } from './pixel-panel';
   import { missingTiles, sampleData } from '../tile-view';
+  import { t } from '../../lib/i18n';
   import { applyPreset, cleanTiles, lookOf, PRESETS, shiftTile, TILE_IDS, TILES, type Looks, type TileId, type TileLook } from '../tiles';
 
   let { settings }: { settings?: Settings } = $props();
@@ -96,7 +97,7 @@
     <h3>Dock widget'ları</h3>
     <h4>Hazır düzenler</h4>
     <div class="pre">
-      {#each Object.keys(PRESETS) as name (name)}<button type="button" class="tb" onclick={() => preset(name)}>{name}</button>{/each}
+      {#each Object.keys(PRESETS) as name (name)}<button type="button" class="tb" onclick={() => preset(name)}>{t(name)}</button>{/each}
       {#if before}<button type="button" class="tb back" onclick={() => before && save(before.widgets, before.looks)}>Geri al</button>{/if}
     </div>
     <ul>
@@ -127,7 +128,7 @@
       </div>
       <div class="two">
         {#if info.need}{@render seg('Ne zaman görünsün', look.need, 'Hep', info.need, need => change({ need }))}{/if}
-        {#if info.act}{@render seg('Tıklayınca', look.act, 'Adada aç', info.act, act => change({ act }))}{/if}
+        {#if info.act}{@render seg('Tıklayınca', look.act, 'Panel aç', info.act, act => change({ act }))}{/if}
       </div>
       <div class="foot">
         {#if at < 0}
@@ -193,6 +194,10 @@
     outline-offset: 2px;
   }
   .tb {
+    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     height: 34px;
     padding: 0 13px;
     border-radius: 11px;
@@ -257,8 +262,17 @@
   }
   .pick span {
     flex: 1;
+    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .pick small {
+    flex: 0 0 auto;
+    max-width: 50%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-3);

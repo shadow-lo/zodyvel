@@ -34,6 +34,8 @@ pub mod risk;
 
 /// Ayar dosyalarında bizim kayıtlarımızı tanıyan işaret.
 pub const MARKER: &str = "--zodyvel-hook-v1";
+/// Sekme kipi: Zodyvel "Terminale git"te köprüyü bununla çalıştırır (`tab.rs`).
+pub const TAB_MARKER: &str = "--zodyvel-tab-v1";
 pub const PROTOCOL_VERSION: u64 = 1;
 /// W3 (DERIN 3.5): Zodyvel her açılışta tam exe yolunu köprünün yanına bu dosyaya yazar; köprü pipe'ın karşısındaki
 /// sürecin yolunu bununla karşılaştırır (yalnız ada bakmak yetmiyordu).

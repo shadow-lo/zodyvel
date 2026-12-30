@@ -2,19 +2,19 @@
 //!
 //! Köprüyü araç (AI aracı, Codex) çalıştırır; araç da bir terminalde (Windows Terminal, konsol,
 //! VS Code…) ya da bir masaüstü uygulamasında çalışır. Köprü üst süreç zincirinde yukarı çıkar:
-//! 1. Zincirdeki ilk konsola bağlanıp konsol penceresini alır. Windows Terminal'de bu gizli sözde
-//!    konsoldur; sahibi Terminal penceresidir (`GA_ROOTOWNER`).
-//! 2. Konsol yoksa ya da görünmüyorsa zincirde görünür üst düzey penceresi olan ilk süreç seçilir.
+//! 1. Sürecin konsoluna bağlanıp görünür penceresini arar. Windows Terminal'de konsol gizlidir; sahibi
+//!    Terminal penceresidir (`GA_ROOTOWNER`).
+//! 2. Konsol yoksa ya da görünmüyorsa sürecin kendi görünür üst düzey penceresine bakar.
 //!
-//! Yalnız pencere tutamacı ve uygulamanın exe adı gönderilir. Bulunamazsa hiçbir şey eklenmez.
+//! Yalnız pencere tutamacı, uygulamanın exe adı ve sekmedeki kabuğun süreç numarası gönderilir. Bulunamazsa hiçbir şey eklenmez.
 
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM};
 use windows::Win32::System::Console::{
-    AttachConsole, FreeConsole, GetConsoleWindow, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-    SetStdHandle,
+    AttachConsole, FreeConsole, GetConsoleProcessList, GetConsoleWindow, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE,
+    STD_OUTPUT_HANDLE, SetStdHandle,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -44,7 +44,7 @@ fn processes() -> HashMap<u32, Process> {
 }
 
 /// Sürecin başlama anı (100 ns birimi); okunamazsa `None`.
-fn started(pid: u32) -> Option<u64> {
+pub fn started(pid: u32) -> Option<u64> {
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
     let (mut created, mut exited, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
     let ok = unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) }.is_ok();
@@ -82,30 +82,48 @@ fn owner_pid(hwnd: HWND) -> u32 {
     pid
 }
 
-/// Zincirdeki ilk konsolun penceresi (ya da sahibi). Bağlanmak köprünün stdin/stdout'unu
-/// değiştirebilir: aracın borularına geri dönülür.
-fn console_window(chain: &[u32]) -> Option<HWND> {
+/// Bu sürecin bağlı olduğu konsolun görünür penceresi. Windows Terminal'de konsolun kendisi gizlidir, sahibi
+/// Terminal penceresidir; sekme başka pencereye taşınınca sahip de değişir.
+pub fn attached_window() -> Option<HWND> {
+    let console = unsafe { GetConsoleWindow() };
+    if console.is_invalid() {
+        return None;
+    }
+    let root = unsafe { GetAncestor(console, GA_ROOTOWNER) };
+    Some(if root.is_invalid() { console } else { root }).filter(|&hwnd| visible(hwnd))
+}
+
+/// Bağlı konsoldaki süreçlerden zincirde en üstte olanı: sekmenin kabuğu. Araç kapansa da sekme durdukça yaşar.
+fn shell_of(chain: &[u32], pid: u32) -> u32 {
+    let mut list = [0u32; 64];
+    let n = (unsafe { GetConsoleProcessList(&mut list) } as usize).min(list.len());
+    chain.iter().rev().find(|p| list[..n].contains(p)).copied().unwrap_or(pid)
+}
+
+/// Aracın penceresi ve (konsoldaysa) sekmenin kabuğu. Zincir yakından uzağa gezilir: her süreçte önce konsolunun
+/// görünür penceresine, yoksa kendi penceresine bakılır. Aracın köprü için açtığı penceresiz konsol böylece atlanır,
+/// VS Code'un içindeki terminalde de VS Code'un penceresi bulunur.
+/// Bağlanmak köprünün stdin/stdout'unu değiştirebilir: aracın borularına geri dönülür.
+fn locate(chain: &[u32]) -> Option<(HWND, Option<u32>)> {
     let kinds: [STD_HANDLE; 3] = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
     let saved: Vec<Option<HANDLE>> = kinds.iter().map(|&k| unsafe { GetStdHandle(k) }.ok()).collect();
     let mut found = None;
     for &pid in chain {
-        if unsafe { AttachConsole(pid) }.is_err() {
-            continue;
+        if unsafe { AttachConsole(pid) }.is_ok() {
+            found = attached_window().map(|hwnd| (hwnd, Some(shell_of(chain, pid))));
+            let _ = unsafe { FreeConsole() };
         }
-        let console = unsafe { GetConsoleWindow() };
-        let _ = unsafe { FreeConsole() };
-        if !console.is_invalid() {
-            let root = unsafe { GetAncestor(console, GA_ROOTOWNER) };
-            found = Some(if root.is_invalid() { console } else { root });
+        found = found.or_else(|| top_window(pid).map(|hwnd| (hwnd, None)));
+        if found.is_some() {
+            break;
         }
-        break;
     }
     for (&kind, handle) in kinds.iter().zip(saved) {
         if let Some(handle) = handle {
             let _ = unsafe { SetStdHandle(kind, handle) };
         }
     }
-    found.filter(|&hwnd| visible(hwnd))
+    found
 }
 
 struct Search {
@@ -130,11 +148,28 @@ fn top_window(pid: u32) -> Option<HWND> {
     (!search.found.is_invalid()).then_some(search.found)
 }
 
-/// `{ "hwnd": sayı, "app": "WindowsTerminal.exe" }`; bulunamazsa `None`.
+/// `{ "hwnd": sayı, "app": "WindowsTerminal.exe", "shell": pid, "born": sayı }`; son ikisi yalnız konsolda
+/// (sekmeyi bulmak için, `tab.rs`). Bulunamazsa `None`.
 pub fn find() -> Option<Value> {
     let procs = processes();
     let chain = ancestors(&procs);
-    let hwnd = console_window(&chain).or_else(|| chain.iter().find_map(|&pid| top_window(pid)))?;
+    let (hwnd, shell) = locate(&chain)?;
     let app = procs.get(&owner_pid(hwnd)).map(|p| p.exe.clone()).unwrap_or_default();
-    Some(json!({ "hwnd": hwnd.0 as usize as u64, "app": app }))
+    let mut out = json!({ "hwnd": hwnd.0 as usize as u64, "app": app });
+    if let Some((shell, born)) = shell.and_then(|pid| Some((pid, started(pid)?))) {
+        out["shell"] = json!(shell);
+        out["born"] = json!(born);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tanilama {
+    /// Elle: bir terminal sekmesinden çalıştırılır, bulunan yeri `ZV_YER` dosyasına yazar.
+    #[test]
+    #[ignore = "yalnız bir terminal sekmesinin içinden anlamlı"]
+    fn yeri_yaz() {
+        let Some(out) = std::env::var_os("ZV_YER") else { return };
+        std::fs::write(out, super::find().map(|v| v.to_string()).unwrap_or_default()).unwrap();
+    }
 }

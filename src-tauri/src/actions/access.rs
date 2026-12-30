@@ -9,6 +9,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use super::spec::Erisim;
+use crate::lang::tr;
 use crate::settings;
 
 /// Acil durdurma bu oturumda basıldı mı (diske yazılmaz).
@@ -59,9 +60,9 @@ pub fn access_get(app: AppHandle) -> Durum {
 pub fn access_set(app: AppHandle, window: tauri::WebviewWindow, level: String) -> Result<Durum, String> {
     // Erişim seviyesi yalnız ayarlar penceresinden değişir (derin analiz 3-#12).
     if window.label() != settings::WINDOW_LABEL {
-        return Err("Bu pencereden kullanılamaz.".into());
+        return Err(tr("Bu pencereden kullanılamaz.").into());
     }
-    let yeni = Erisim::parse(&level).ok_or("Bilinmeyen erişim seviyesi.")?;
+    let yeni = Erisim::parse(&level).ok_or(tr("Bilinmeyen erişim seviyesi."))?;
     let eski = efektif(kayitli(&app), DURDU.load(Ordering::SeqCst));
     settings::modify(&app, |s| s.brain.access = yeni.as_str().to_owned())?;
     DURDU.store(false, Ordering::SeqCst);

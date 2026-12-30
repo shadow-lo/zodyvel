@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findDate, findTime, minutesIn, normalize, numberWords, parse } from '../src/lib/commands';
+import { parse } from '../src/lib/commands';
+import { findDate, findTime, minutesIn, normalize, numberWords } from '../src/lib/komut/tr';
 
 // 22 Ekim 2026 Perşembe, 09:00
 const NOW = new Date(2026, 9, 22, 9, 0);

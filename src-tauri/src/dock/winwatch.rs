@@ -34,8 +34,9 @@ use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyS
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, DispatchMessageW, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    EVENT_SYSTEM_MOVESIZEEND, EnumWindows, GA_ROOT, GetAncestor, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, InternalGetWindowText, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PostMessageW, PostThreadMessageW, RegisterClassW,
+    EVENT_SYSTEM_MOVESIZEEND, EnumWindows, GA_ROOT, GA_ROOTOWNER, GetAncestor, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetMessageW, GetWindow,
+    GetWindowLongPtrW, GetWindowThreadProcessId, InternalGetWindowText, IsIconic, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PostMessageW,
+    PostThreadMessageW, RegisterClassW,
     RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
     WM_APP, WM_QUIT, WM_TIMER, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
@@ -87,6 +88,8 @@ pub struct ButtonRect {
 struct Watch {
     app: Option<AppHandle>,
     order: Vec<u64>,
+    /// Kullanım sırası, en son öne gelen başta (düğmeye tıklanınca hangi pencere gelsin).
+    recent: Vec<u64>,
     flashing: Vec<u64>,
     items: Vec<Item>,
     /// Açık düğmenin kaynağı: anahtar → (ilk penceresinin exe yolu, AUMID).
@@ -261,6 +264,28 @@ pub fn source(key: &str) -> Option<(String, Option<String>)> {
     with(|w| w.sources.get(key).cloned()).flatten()
 }
 
+/// Pencerelerin kullanım sırası, en son öne gelen başta.
+pub fn recent() -> Vec<u64> {
+    with(|w| w.recent.clone()).unwrap_or_default()
+}
+
+/// Öndeki pencere. Küçültülmüş pencere önde sayılmaz: geçilecek başka pencere kalmayınca Windows küçültüleni
+/// hâlâ önde diye bildirebiliyor.
+pub fn front() -> Option<u64> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    (!hwnd.is_invalid() && !unsafe { IsIconic(hwnd) }.as_bool()).then_some(hwnd.0 as u64)
+}
+
+/// Öne gelen pencereyi kullanım sırasına yazar; iletişim kutusu ait olduğu pencere sayılır.
+fn note_used(hwnd: HWND) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let root = unsafe { GetAncestor(hwnd, GA_ROOTOWNER) };
+    let used = if root.is_invalid() { hwnd } else { root }.0 as u64;
+    with(|w| tasks::touch(&mut w.recent, used));
+}
+
 pub fn set_rects(rects: HashMap<String, ButtonRect>) {
     with(|w| w.rects = rects);
 }
@@ -370,7 +395,9 @@ fn run(ready: std::sync::mpsc::Sender<Option<u32>>) {
             SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, None, Some(on_window), 0, 0, flags),
         ]
     };
-    follow_foreground(unsafe { GetForegroundWindow() });
+    let front = unsafe { GetForegroundWindow() };
+    follow_foreground(front);
+    note_used(front);
     refresh();
     schedule_hide(window);
     let _ = ready.send(Some(unsafe { GetCurrentThreadId() }));
@@ -419,6 +446,7 @@ unsafe extern "system" fn on_window(_h: HWINEVENTHOOK, event: u32, hwnd: HWND, o
     }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_foreground(hwnd);
+        note_used(hwnd);
     }
     if let Some(window) = *WINDOW.lock().unwrap_or_else(|p| p.into_inner()) {
         schedule_hide(HWND(window as *mut _));
@@ -673,6 +701,14 @@ fn refresh() {
     let changed = with(|w| {
         w.exe_by_pid = exe_cache;
         tasks::keep_order(&mut w.order, &alive);
+        // Kapananlar düşer; Dock açılmadan önceki pencereler ekrandaki üst üste sırasıyla sona eklenir. Başka sanal
+        // masaüstündeki pencere `alive`da yoktur ama yerini korur.
+        w.recent.retain(|h| handles.contains(h));
+        for h in &alive {
+            if !w.recent.contains(h) {
+                w.recent.push(*h);
+            }
+        }
         w.flashing.retain(|h| alive.contains(h));
         let ordered: Vec<WinInfo> = w.order.iter().filter_map(|h| infos.iter().find(|i| i.hwnd == *h).cloned()).collect();
         let items = tasks::build(&pins, &ordered, Some(foreground), &w.flashing);
@@ -714,7 +750,7 @@ fn refresh() {
     }
 }
 
-fn pid_of(hwnd: u64) -> u32 {
+pub(super) fn pid_of(hwnd: u64) -> u32 {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut _), Some(&raw mut pid)) };
     pid
@@ -748,6 +784,28 @@ pub fn windows_of(path: &str) -> Vec<u64> {
 /// Süreçlerin bütün üst düzey pencereleri (gizliler dahil).
 pub fn all_windows_of(pids: &[u32]) -> Vec<u64> {
     top_windows().into_iter().filter(|&h| pids.contains(&pid_of(h))).collect()
+}
+
+/// Ekranda görünen bütün üst düzey pencereler (Zodyvel'inkiler, gizlenmiş ve çok küçük olanlar hariç).
+pub fn on_screen() -> std::collections::HashSet<u64> {
+    let own_pid = unsafe { GetCurrentProcessId() };
+    top_windows()
+        .into_iter()
+        .filter(|&raw| {
+            let hwnd = HWND(raw as *mut _);
+            let mut cloaked = 0u32;
+            let mut r = windows::Win32::Foundation::RECT::default();
+            unsafe {
+                let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32);
+                IsWindowVisible(hwnd).as_bool()
+                    && cloaked == 0
+                    && windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut r).is_ok()
+                    && r.right - r.left >= 60
+                    && r.bottom - r.top >= 40
+                    && pid_of(raw) != own_pid
+            }
+        })
+        .collect()
 }
 
 /// Exe yolu `path` olan bir sürecin üst düzey penceresi (gizli olsa da) varsa o süreç: tepsi simgesinin sahibi.

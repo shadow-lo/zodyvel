@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+use crate::lang::tr;
 
 /// Boşta bu kadar kalınca süreç kapanır; sonraki istekte yeniden açılır.
 const BOSTA: Duration = Duration::from_secs(5 * 60);
@@ -135,7 +136,7 @@ impl BeyinHub {
         if s.is_none() {
             *s = Some(server::Sunucu::baslat(app)?);
         }
-        let sunucu = s.as_ref().ok_or("Araç sunucusu hazır değil.")?;
+        let sunucu = s.as_ref().ok_or(tr("Araç sunucusu hazır değil."))?;
         sunucu.yeni_tur(istek, ses);
         Ok(Some(sunucu.baglanti(seviye)))
     }
@@ -191,7 +192,7 @@ pub struct Durumu {
 }
 
 fn hub(app: &AppHandle) -> Result<Arc<BeyinHub>, String> {
-    app.try_state::<Arc<BeyinHub>>().map(|h| h.inner().clone()).ok_or_else(|| "Zody asistanı hazır değil.".to_owned())
+    app.try_state::<Arc<BeyinHub>>().map(|h| h.inner().clone()).ok_or_else(|| tr("Zody asistanı hazır değil.").to_owned())
 }
 
 /// Ayarlar sayfasının durumu: kurulu mu (`ai --version`), süreç açık mı. Kapalıyken süreç başlatılmaz.
@@ -206,7 +207,7 @@ pub async fn brain_status(app: AppHandle) -> Result<Durumu, String> {
                 let d = b.durum();
                 Durumu { enabled, installed: d.kurulu, version: d.surum, running: b.acik(), name: b.ad() }
             }
-            Err(_) => Durumu { enabled, installed: true, version: None, running: true, name: "Claude aboneliği" },
+            Err(_) => Durumu { enabled, installed: true, version: None, running: true, name: tr("Claude aboneliği") },
         }
     })
     .await
@@ -218,7 +219,7 @@ pub async fn brain_status(app: AppHandle) -> Result<Durumu, String> {
 pub async fn brain_check_login(app: AppHandle) -> Result<String, String> {
     let hub = hub(&app)?;
     if !hub.acik_mi() {
-        return Err("Zody asistanı kapalı.".into());
+        return Err(tr("Zody asistanı kapalı.").into());
     }
     tauri::async_runtime::spawn_blocking(move || match kilit(&hub.beyin).giris_dene() {
         Giris::Var => "yes".to_owned(),
@@ -235,13 +236,13 @@ pub async fn brain_ask(app: AppHandle, text: String, model: String, via: Option<
     let ses = via.as_deref() == Some("voice");
     let hub = hub(&app)?;
     if !hub.acik_mi() {
-        return Err("Zody asistanı kapalı (Ayarlar → Zody asistanı).".into());
+        return Err(tr("Zody asistanı kapalı (Ayarlar → Zody asistanı).").into());
     }
     let metin = text.trim().to_owned();
     if metin.is_empty() || metin.chars().count() > EN_UZUN_ISTEK {
-        return Err("İstek boş ya da çok uzun.".into());
+        return Err(tr("İstek boş ya da çok uzun.").into());
     }
-    let model = Model::oku(&model).ok_or("Bilinmeyen model.")?;
+    let model = Model::oku(&model).ok_or(tr("Bilinmeyen model."))?;
     bekci_kur(&hub);
     let h = hub.clone();
     let app2 = app.clone();
@@ -249,7 +250,7 @@ pub async fn brain_ask(app: AppHandle, text: String, model: String, via: Option<
         let mut beyin = kilit(&h.beyin);
         // Kapatma isteği bu arada geldiyse hiç başlama.
         if !h.acik_mi() {
-            return Err("Zody asistanı kapalı.".to_owned());
+            return Err(tr("Zody asistanı kapalı.").to_owned());
         }
         h.iptal.store(false, Ordering::SeqCst);
         let araclar = h.araclari_hazirla(&app2, &metin, ses)?;

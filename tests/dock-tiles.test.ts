@@ -21,8 +21,8 @@ describe("dock widget'ları", () => {
 
   it('ayar yoksa varsayılan; bozuk ya da o widgetta olmayan seçenek etkisiz', () => {
     expect(lookOf({}, 'music')).toEqual({ form: 'ad', need: false, act: false });
-    // Suya tıklamak eskiden beri bardak ekler.
-    expect(lookOf({}, 'water').act).toBe(true);
+    // Suya tıklamak da artık panel açar.
+    expect(lookOf({}, 'water').act).toBe(false);
     expect(lookOf({ music: { form: 'grafik', need: true, act: true } }, 'music')).toEqual({ form: 'ad', need: true, act: true });
     expect(lookOf({ weather: { form: '', need: true, act: true } }, 'weather')).toEqual({ form: 'simdi', need: false, act: false });
   });

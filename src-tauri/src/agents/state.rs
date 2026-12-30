@@ -32,6 +32,8 @@ use zodyvel_hook::risk::{self, Risk};
 use zodyvel_hook::{ASK_TOOL, CODEX_ASK_TOOL, Decision, Mode, PLAN_TOOL, Provider};
 
 use super::describe::{self, Kind, Raw};
+use crate::lang::{key, tr, trf};
+use super::focus::Place;
 
 const MAX_SESSIONS: usize = 24;
 /// Tur sürüyor görünen ama saatlerdir hiç olay gelmeyen oturum (terminal kapanmış, SessionEnd gelmemiş).
@@ -139,7 +141,7 @@ fn valid_answers(asked: &[Question], answers: &Map<String, Value>) -> Result<Map
     let mut out = Map::new();
     for q in asked {
         let answer = answers.get(&q.question).and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty());
-        let Some(answer) = answer else { return Err("Her soruya bir cevap seç.".into()) };
+        let Some(answer) = answer else { return Err(tr("Her soruya bir cevap seç.").into()) };
         out.insert(q.question.clone(), Value::String(answer.chars().take(500).collect()));
     }
     Ok(out)
@@ -341,9 +343,9 @@ pub struct Session {
     pub steps: Vec<Step>,
     /// Oturumun çalıştığı pencerenin uygulaması (ör. "WindowsTerminal.exe"); doluysa "Terminale git" var.
     pub app: Option<String>,
-    /// Köprünün bulduğu pencere tutamacı.
+    /// Köprünün bulduğu pencere ve sekme.
     #[serde(skip)]
-    pub window: Option<u64>,
+    pub window: Option<Place>,
     /// Geçerli durumun başladığı an (bekleme hatırlatması: "12 dk'dır yanıt bekliyor").
     pub status_since: u64,
     /// Son turun başladığı an (kullanıcının isteği); hiç tur yoksa `None`.
@@ -384,6 +386,9 @@ pub struct Session {
     pub background: Vec<Background>,
     /// Ajan yanıtladı ama arka plan işi sürüyor: oturum çalışıyor görünür, iş bitince araç kendiliğinden devam eder.
     pub holding: bool,
+    /// Adım yazısı dile göre değişir; arayüz bu ikisine bakar: kullanıcı turu durdurdu / limit sonrası kendiliğinden sürdü.
+    pub stopped: bool,
+    pub resumed: bool,
     /// Bu istekte otomatik modun engelledikleri, eskiden yeniye.
     pub denied: Vec<Denied>,
     #[serde(skip)]
@@ -428,6 +433,8 @@ impl Session {
             limit: None,
             background: Vec::new(),
             holding: false,
+            stopped: false,
+            resumed: false,
             denied: Vec::new(),
             task_seq: 0,
             remote: false,
@@ -677,6 +684,8 @@ impl State {
             agent.can_task = direct || self.waiters.iter().any(|w| w.session_id == agent.id && !w.limit);
             agent.task_no = launched.and_then(|l| l.no);
             agent.attach = launched.is_some_and(|l| l.live);
+            agent.stopped = agent.step == tr("Durduruldu");
+            agent.resumed = agent.step == tr("Kaldığı yerden devam ediyor");
         }
         // Aynı klasördeki oturumlar ayırt edilsin: başlama sırasına göre "Demo", "Demo 2", "Demo 3".
         agents.sort_by_key(|s| s.started_at);
@@ -755,12 +764,12 @@ impl State {
         let idle = if remote { Status::Done } else { Status::WaitingInput };
         if !self.sessions.iter().any(|s| s.id == id) {
             let project = name.clone().unwrap_or_else(|| describe::project(cwd));
-            self.sessions.push(Session::new(id.clone(), provider.as_str(), project, idle, "Oturum başladı", now, false));
+            self.sessions.push(Session::new(id.clone(), provider.as_str(), project, idle, tr("Oturum başladı"), now, false));
         }
         // Köprü aracın penceresini bulduysa "Terminale git" için saklanır.
-        let window = payload.get("window").and_then(|w| Some((w.get("hwnd")?.as_u64()?, text(w, "app").unwrap_or("").to_owned())));
-        if let (Some((hwnd, app)), Some(session)) = (window, self.sessions.iter_mut().find(|s| s.id == id)) {
-            session.window = Some(hwnd);
+        let window = payload.get("window").and_then(|w| Some((Place::parse(w)?, text(w, "app").unwrap_or("").to_owned())));
+        if let (Some((place, app)), Some(session)) = (window, self.sessions.iter_mut().find(|s| s.id == id)) {
+            session.window = Some(place);
             session.app = Some(app);
         }
         let agent_id = payload.get("agent_id").and_then(Value::as_str).unwrap_or("");
@@ -799,12 +808,12 @@ impl State {
                 if event == "Stop" {
                     self.cancel_for(&id);
                 }
-                let label = if event == "Stop" { "Notun iletildi" } else { "Araya girildi" };
+                let label = if event == "Stop" { tr("Notun iletildi") } else { tr("Araya girildi") };
                 self.push_step(&id, Kind::Prompt, &describe::short(&note, 40), label, "", Raw::None, now);
                 let (tx, rx) = sync_channel(1);
                 let _ = tx.try_send(Some(Decision::Note(note)));
                 pending = Some(Pending { id: self.next_id("note", now), receiver: rx, timeout_secs: 1 });
-                update = Some((Status::Running, "Notunu okuyor".into()));
+                update = Some((Status::Running, tr("Notunu okuyor").into()));
             }
             "SessionStart" => {}
             "UserPromptSubmit" => {
@@ -821,14 +830,14 @@ impl State {
                     if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
                         session.holding = false;
                     }
-                    update = Some((Status::Running, "Arka plan işinin sonucuna bakıyor".into()));
+                    update = Some((Status::Running, tr("Arka plan işinin sonucuna bakıyor").into()));
                 } else {
-                    self.push_step(&id, Kind::Prompt, "", "Yeni istek", "", Raw::None, now);
+                    self.push_step(&id, Kind::Prompt, "", tr("Yeni istek"), "", Raw::None, now);
                     self.start_turn(&id, now);
                     if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
                         session.denied.clear();
                     }
-                    update = Some((Status::Running, "İsteğin üzerinde çalışıyor".into()));
+                    update = Some((Status::Running, tr("İsteğin üzerinde çalışıyor").into()));
                 }
             }
             "PreToolUse" => {
@@ -855,14 +864,14 @@ impl State {
                         (None, None)
                     };
                     let request_id = self.next_id("ask", now);
-                    let action = format!("{} soru soruyor", asked.len().max(1));
+                    let action = trf!("{0} soru soruyor", asked.len().max(1));
                     let detail = asked.first().map(|q| describe::short(&q.question, 160)).unwrap_or_default();
                     self.push_request(&id, provider, RequestKind::Question, action, detail, asked, live, now, request_id.clone(), sender);
                     if let Some(approval) = self.approvals.last_mut() {
                         approval.tool_name = tool_name.to_owned();
                     }
                     pending = receiver.map(|receiver| Pending { id: request_id, receiver, timeout_secs: zodyvel_hook::DECISION_TIMEOUT_SECS });
-                    update = Some((Status::WaitingApproval, "Sorularını bekliyor".into()));
+                    update = Some((Status::WaitingApproval, tr("Sorularını bekliyor").into()));
                 } else {
                     update = Some((Status::Running, describe::step(tool_name, &input)));
                 }
@@ -890,12 +899,12 @@ impl State {
                 self.add_denied(&id, tool_name, use_id, &input, payload, now);
                 // Biten oturumun açık arka plan ajanı engellendiyse oturum "çalışıyor"a dönmez.
                 if self.session(&id).is_some_and(|s| s.status == Status::Running) {
-                    update = Some((Status::Running, "Otomatik mod bir işlemi engelledi".into()));
+                    update = Some((Status::Running, tr("Otomatik mod bir işlemi engelledi").into()));
                 }
             }
             // Soru adadan cevaplanmadıysa araç kendi penceresinde sorar; burada beklenecek karar yok.
             "PermissionRequest" if tool_name == ASK_TOOL => {
-                update = Some((Status::WaitingInput, "Soruyu araçta cevaplaman bekleniyor".into()));
+                update = Some((Status::WaitingInput, tr("Soruyu araçta cevaplaman bekleniyor").into()));
             }
             "PermissionRequest" if tool_name == PLAN_TOOL => {
                 let plan = text(payload, "plan").or_else(|| input.get("plan").and_then(Value::as_str)).unwrap_or("").to_owned();
@@ -903,11 +912,11 @@ impl State {
                 // Araç planı sunarken PreToolUse da gönderdiyse aynı adım kullanılır.
                 let presented = self.sessions.iter_mut().find(|s| s.id == id).and_then(|s| s.steps.last_mut()).filter(|st| st.tool == PLAN_TOOL && st.state == StepState::Now);
                 match presented {
-                    Some(step) => (step.target, step.label) = (title.clone(), "Plan sundu".into()),
-                    None => self.push_step(&id, Kind::Plan, &title, "Plan sundu", PLAN_TOOL, Raw::None, now),
+                    Some(step) => (step.target, step.label) = (title.clone(), tr("Plan sundu").into()),
+                    None => self.push_step(&id, Kind::Plan, &title, tr("Plan sundu"), PLAN_TOOL, Raw::None, now),
                 }
                 if self.plan_off {
-                    update = Some((Status::WaitingInput, "Planını araçta onaylaman bekleniyor".into()));
+                    update = Some((Status::WaitingInput, tr("Planını araçta onaylaman bekleniyor").into()));
                 } else {
                     let request_id = self.next_id("plan", now);
                     let live = mode == Mode::Interactive;
@@ -917,7 +926,7 @@ impl State {
                     } else {
                         (None, None)
                     };
-                    self.push_request(&id, provider, RequestKind::Plan, "Planını sundu".into(), title, Vec::new(), live, now, request_id.clone(), sender);
+                    self.push_request(&id, provider, RequestKind::Plan, tr("Planını sundu").into(), title, Vec::new(), live, now, request_id.clone(), sender);
                     let always_index = (provider == Provider::Claude).then(|| zodyvel_hook::always_choice(payload)).flatten();
                     let always = always_index.and_then(|i| payload.get("permission_suggestions")?.get(i)).and_then(describe::always_label);
                     if let Some(approval) = self.approvals.last_mut() {
@@ -927,7 +936,7 @@ impl State {
                         approval.view.plan = Some(plan);
                     }
                     pending = receiver.map(|receiver| Pending { id: request_id, receiver, timeout_secs: zodyvel_hook::PLAN_TIMEOUT_SECS });
-                    update = Some((Status::WaitingApproval, "Planını onaylaman bekleniyor".into()));
+                    update = Some((Status::WaitingApproval, tr("Planını onaylaman bekleniyor").into()));
                 }
             }
             "PermissionRequest" => {
@@ -950,7 +959,7 @@ impl State {
                 } else {
                     (None, None)
                 };
-                self.push_step(&id, Kind::Approval, &describe::short(&detail, 40), "Onay istedi", "", Raw::None, now);
+                self.push_step(&id, Kind::Approval, &describe::short(&detail, 40), tr("Onay istedi"), "", Raw::None, now);
                 let (tool, key) = (tool_name.to_owned(), input.to_string());
                 self.push_request(&id, provider, RequestKind::Permission, action, detail, Vec::new(), live, now, request_id.clone(), sender);
                 // Kalıcı izin yalnız AI aracında (Codex bu alanı henüz desteklemiyor).
@@ -975,22 +984,22 @@ impl State {
                     approval.view.risks = risks;
                 }
                 pending = receiver.map(|receiver| Pending { id: request_id, receiver, timeout_secs: zodyvel_hook::DECISION_TIMEOUT_SECS });
-                update = Some((Status::WaitingApproval, "Onayını bekliyor".into()));
+                update = Some((Status::WaitingApproval, tr("Onayını bekliyor").into()));
             }
             "Notification" => match text(payload, "notification_type") {
                 Some("permission_prompt") => {
                     if !self.approvals.iter().any(|a| a.view.session_id == id) {
                         let detail = text(payload, "message").map(|m| describe::short(m, 160)).unwrap_or_default();
                         let request_id = self.next_id("note", now);
-                        self.push_request(&id, provider, RequestKind::Permission, "İzin istiyor".into(), detail, Vec::new(), false, now, request_id, None);
+                        self.push_request(&id, provider, RequestKind::Permission, tr("İzin istiyor").into(), detail, Vec::new(), false, now, request_id, None);
                     }
-                    update = Some((Status::WaitingApproval, "Onayını bekliyor".into()));
+                    update = Some((Status::WaitingApproval, tr("Onayını bekliyor").into()));
                 }
                 // AI aracı, tur bittikten ~1 dk sonra istem boşta kaldığında da bunu gönderir: bu bir soru
                 // değil. Biten/bekleyen oturumun durumu değişmez; yalnız Stop gelmeden biten tur (Esc) kapanır.
                 Some("idle_prompt") if self.session(&id).is_some_and(|s| s.status == Status::Running && !s.holding) => {
                     self.finish_step(&id, "", None, StepState::Failed, Vec::new());
-                    update = Some((idle, "Durduruldu".into()));
+                    update = Some((idle, tr("Durduruldu").into()));
                 }
                 _ => {}
             },
@@ -1006,11 +1015,11 @@ impl State {
                     session.background = background;
                 }
                 let summary = reply.map(|m| describe::short(m, 60)).unwrap_or_default();
-                let label = if ending > 0 { "Yanıtladı" } else { "Tur tamamlandı" };
+                let label = if ending > 0 { tr("Yanıtladı") } else { tr("Tur tamamlandı") };
                 self.push_step(&id, Kind::Done, &summary, label, "", Raw::None, now);
                 self.finish_step(&id, "", None, StepState::Done, Vec::new());
                 if ending > 0 {
-                    update = Some((Status::Running, format!("Arka planda {ending} iş sürüyor")));
+                    update = Some((Status::Running, trf!("Arka planda {0} iş sürüyor", ending)));
                 } else {
                     self.end_turn(&id, now);
                     let step = if summary.is_empty() { label.to_owned() } else { format!("{label} · {summary}") };
@@ -1038,13 +1047,13 @@ impl State {
                 // Tur bittikten sonra aracın kendi arka plan ajanları (ör. özet) da bu olayları gönderir;
                 // biten oturum "çalışıyor"a dönmesin, yoksa "Sonra" notu hiç gelmeyecek bir tur sonunu bekler.
                 if working {
-                    update = Some((Status::Running, if start { "Alt ajan çalışıyor" } else { "Alt ajan bitti" }.into()));
+                    update = Some((Status::Running, if start { tr("Alt ajan çalışıyor") } else { tr("Alt ajan bitti") }.into()));
                 }
             }
             "Interrupt" => {
                 self.cancel_for(&id);
                 self.finish_step(&id, "", None, StepState::Failed, Vec::new());
-                update = Some((idle, "Durduruldu".into()));
+                update = Some((idle, tr("Durduruldu").into()));
             }
             _ => {}
         }
@@ -1069,7 +1078,7 @@ impl State {
                     }
                     session.status = status;
                 }
-                session.step = if subagent && !step.starts_with("Alt ajan") { format!("Alt ajan · {step}") } else { step };
+                session.step = if subagent && ![tr("Alt ajan çalışıyor"), tr("Alt ajan bitti"), tr("Alt ajan çalıştırıyor")].contains(&step.as_str()) { trf!("Alt ajan · {0}", step) } else { step };
             }
         }
         pending
@@ -1151,7 +1160,7 @@ impl State {
         let key = denied_key(tool, input);
         let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else { return };
         if let Some(step) = session.steps.iter_mut().rev().find(|s| !use_id.is_empty() && s.use_id == use_id) {
-            step.label = "Otomatik mod engelledi".into();
+            step.label = tr("Otomatik mod engelledi").into();
         }
         session.denied.retain(|d| d.key != key);
         session.denied.push(Denied {
@@ -1161,7 +1170,7 @@ impl State {
             more,
             full: more.then(|| whole.clone()),
             clipped,
-            reason: text(&info, "reason").unwrap_or("Neden belirtilmedi").to_owned(),
+            reason: crate::lang::text(text(&info, "reason").unwrap_or("Neden belirtilmedi")),
             retry: !clipped && fits && info.get("retry").and_then(Value::as_bool) == Some(true),
             at: now,
             sub: payload.get("agent_id").and_then(Value::as_str).is_some_and(|a| !a.is_empty()),
@@ -1187,13 +1196,13 @@ impl State {
     /// "Yeniden denesin": gönderilecek yazı ve not olarak mı (çalışan oturum) görev olarak mı (boştaki) gideceği.
     /// Yazı izin vermez; işlem yine otomatik modun denetiminden geçer.
     pub fn retry_text(&self, session_id: &str, denied_id: u64) -> Result<(String, bool), String> {
-        let session = self.session(session_id).ok_or("Bu oturum artık yok.")?;
-        let denied = session.denied.iter().find(|d| d.id == denied_id).ok_or("Bu işlem artık listede yok.")?;
+        let session = self.session(session_id).ok_or(tr("Bu oturum artık yok."))?;
+        let denied = session.denied.iter().find(|d| d.id == denied_id).ok_or(tr("Bu işlem artık listede yok."))?;
         if denied.sent {
-            return Err("Zaten istendi.".into());
+            return Err(tr("Zaten istendi.").into());
         }
         if !denied.retry {
-            return Err("Bu işlem adadan yeniden denenemiyor.".into());
+            return Err(tr("Bu işlem adadan yeniden denenemiyor.").into());
         }
         let taskable = self.waiters.iter().any(|w| w.session_id == session_id && !w.limit) || self.launched_live(session_id);
         let as_note = session.busy() || (session.holding && !taskable);
@@ -1280,7 +1289,7 @@ impl State {
     }
 
     /// Oturumun çalıştığı pencere ("Terminale git").
-    pub fn window(&self, session_id: &str) -> Option<u64> {
+    pub fn window(&self, session_id: &str) -> Option<Place> {
         self.session(session_id)?.window
     }
 
@@ -1295,27 +1304,27 @@ impl State {
     pub fn add_note(&mut self, session_id: &str, text: &str, now_mode: bool, at: u64) -> Result<(), String> {
         let text: String = text.trim().chars().take(zodyvel_hook::MAX_NOTE).collect();
         if text.is_empty() {
-            return Err("Notu yaz.".into());
+            return Err(tr("Notu yaz.").into());
         }
         self.counter += 1;
         let id = self.counter;
-        let session = self.sessions.iter_mut().find(|s| s.id == session_id).ok_or("Bu oturum artık yok.")?;
+        let session = self.sessions.iter_mut().find(|s| s.id == session_id).ok_or(tr("Bu oturum artık yok."))?;
         if !session.can_note {
-            return Err("Bu oturuma not gönderilemiyor (yalnız Claude Code, adadan onay modunda).".into());
+            return Err(tr("Bu oturuma not gönderilemiyor (yalnız Claude Code, adadan onay modunda).").into());
         }
         if session.notes.len() >= MAX_NOTES {
-            return Err("Sırada çok not var; önce biri iletilsin.".into());
+            return Err(tr("Sırada çok not var; önce biri iletilsin.").into());
         }
         session.notes.push(Note { id, text, now: now_mode, at });
         Ok(())
     }
 
     pub fn remove_note(&mut self, session_id: &str, note_id: u64) -> Result<(), String> {
-        let session = self.sessions.iter_mut().find(|s| s.id == session_id).ok_or("Bu oturum artık yok.")?;
+        let session = self.sessions.iter_mut().find(|s| s.id == session_id).ok_or(tr("Bu oturum artık yok."))?;
         let before = session.notes.len();
         session.notes.retain(|n| n.id != note_id);
         if session.notes.len() == before {
-            return Err("Bu not zaten iletildi.".into());
+            return Err(tr("Bu not zaten iletildi.").into());
         }
         if let Some(denied) = session.denied.iter_mut().find(|d| d.note == Some(note_id)) {
             denied.sent = false;
@@ -1378,7 +1387,7 @@ impl State {
             }
             session.status = Status::WaitingInput;
             session.status_since = now;
-            session.step = "Limit yenilendi · devam edilsin mi?".into();
+            session.step = tr("Limit yenilendi · devam edilsin mi?").into();
         }
         true
     }
@@ -1389,18 +1398,18 @@ impl State {
             .waiters
             .iter()
             .position(|w| w.session_id == session_id && w.limit)
-            .ok_or("Bu oturum limit sonrası devam beklemiyor.")?;
+            .ok_or(tr("Bu oturum limit sonrası devam beklemiyor."))?;
         let waiter = self.waiters.remove(index);
         self.clear_limit(session_id);
         if waiter.sender.try_send(Some(Decision::Note("devam".into()))).is_err() {
-            return Err("Devam iletilemedi; oturum kapanmış olabilir.".into());
+            return Err(tr("Devam iletilemedi; oturum kapanmış olabilir.").into());
         }
-        self.push_step(session_id, Kind::Prompt, "", "Limit yenilendi · devam", "", Raw::None, now);
+        self.push_step(session_id, Kind::Prompt, "", tr("Limit yenilendi · devam"), "", Raw::None, now);
         self.start_turn(session_id, now);
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
             session.status = Status::Running;
             session.status_since = now;
-            session.step = "Kaldığı yerden devam ediyor".into();
+            session.step = tr("Kaldığı yerden devam ediyor").into();
             session.last_seen = now;
         }
         Ok(())
@@ -1425,11 +1434,11 @@ impl State {
     fn task_text(&self, session_id: &str, text: &str) -> Result<String, String> {
         let text: String = text.trim().chars().take(zodyvel_hook::MAX_NOTE).collect();
         if text.is_empty() {
-            return Err("Görevi yaz.".into());
+            return Err(tr("Görevi yaz.").into());
         }
-        let session = self.session(session_id).ok_or("Bu oturum artık yok.")?;
+        let session = self.session(session_id).ok_or(tr("Bu oturum artık yok."))?;
         if session.busy() {
-            return Err("Oturum şu an çalışıyor; not olarak gönder.".into());
+            return Err(tr("Oturum şu an çalışıyor; not olarak gönder.").into());
         }
         Ok(text)
     }
@@ -1456,7 +1465,7 @@ impl State {
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id && s.status == Status::Running) {
             session.status = Status::Done;
             session.status_since = now;
-            session.step = "Durduruldu".into();
+            session.step = tr("Durduruldu").into();
             session.holding = false;
             session.background.clear();
             session.last_seen = now;
@@ -1476,7 +1485,7 @@ impl State {
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
             session.status = Status::Running;
             session.status_since = now;
-            session.step = "Görevini okuyor".into();
+            session.step = tr("Görevini okuyor").into();
             session.holding = false;
             session.last_seen = now;
         }
@@ -1490,22 +1499,22 @@ impl State {
             .waiters
             .iter()
             .position(|w| w.session_id == session_id && !w.limit)
-            .ok_or("Bu oturum adadan görev almıyor (Ayarlar → Bağlantılar → Claude → Güncelle).")?;
+            .ok_or(tr("Bu oturum adadan görev almıyor (Ayarlar → Bağlantılar → Claude → Güncelle)."))?;
         let waiter = self.waiters.remove(index);
         if waiter.sender.try_send(Some(Decision::Note(text.clone()))).is_err() {
-            return Err("Görev iletilemedi; oturum kapanmış olabilir.".into());
+            return Err(tr("Görev iletilemedi; oturum kapanmış olabilir.").into());
         }
         self.begin_task(session_id, &text, now);
         Ok(())
     }
 
     fn begin_task(&mut self, session_id: &str, text: &str, now: u64) {
-        self.push_step(session_id, Kind::Prompt, &describe::short(text, 40), "Adadan yeni istek", "", Raw::None, now);
+        self.push_step(session_id, Kind::Prompt, &describe::short(text, 40), tr("Adadan yeni istek"), "", Raw::None, now);
         self.start_turn(session_id, now);
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
             session.status = Status::Running;
             session.status_since = now;
-            session.step = "Görevini okuyor".into();
+            session.step = tr("Görevini okuyor").into();
             session.last_seen = now;
         }
     }
@@ -1587,48 +1596,48 @@ impl State {
     /// Adadan verilen karar. Yalnız canlı ve hâlâ bekleyen isteklere bir kez uygulanır.
     /// Onaya Onayla/Reddet, soruya yalnız sorulan her sorunun cevabı geçer.
     pub fn decide(&mut self, approval_id: &str, decision: Decision) -> Result<(), String> {
-        let index = self.approvals.iter().position(|a| a.view.id == approval_id).ok_or("Bu istek artık geçerli değil.")?;
+        let index = self.approvals.iter().position(|a| a.view.id == approval_id).ok_or(tr("Bu istek artık geçerli değil."))?;
         let approval = &mut self.approvals[index];
         if !approval.view.actionable {
-            return Err("Bu isteğe ilgili araçta karar verilmeli.".into());
+            return Err(tr("Bu isteğe ilgili araçta karar verilmeli.").into());
         }
         if approval.view.clipped && matches!(decision, Decision::Allow | Decision::AllowAlways(_)) {
-            return Err("Bu isteğin tamamı adada gösterilemiyor; izni ilgili araçta ver.".into());
+            return Err(tr("Bu isteğin tamamı adada gösterilemiyor; izni ilgili araçta ver.").into());
         }
         let decision = match (approval.view.kind, decision) {
             (RequestKind::Question, Decision::Answer(answers)) => Decision::Answer(valid_answers(&approval.view.questions, &answers)?),
-            (RequestKind::Question, _) => return Err("Bu soru seçeneklerle cevaplanmalı.".into()),
-            (_, Decision::Answer(_)) => return Err("Bu istek bir soru değil.".into()),
-            (_, Decision::Note(_)) => return Err("Not bu yoldan iletilmez.".into()),
-            (RequestKind::Permission, Decision::Revise(_)) => return Err("Bu isteğe not yazılamaz.".into()),
+            (RequestKind::Question, _) => return Err(tr("Bu soru seçeneklerle cevaplanmalı.").into()),
+            (_, Decision::Answer(_)) => return Err(tr("Bu istek bir soru değil.").into()),
+            (_, Decision::Note(_)) => return Err(tr("Not bu yoldan iletilmez.").into()),
+            (RequestKind::Permission, Decision::Revise(_)) => return Err(tr("Bu isteğe not yazılamaz.").into()),
             (RequestKind::Plan, Decision::Revise(note)) => {
                 let note: String = note.trim().chars().take(2000).collect();
                 if note.is_empty() {
-                    return Err("Neyin değişmesini istediğini yaz.".into());
+                    return Err(tr("Neyin değişmesini istediğini yaz.").into());
                 }
                 Decision::Revise(note)
             }
             // Sıra adadan değil, isteğin kendi kaydından gelir.
-            (_, Decision::AllowAlways(_)) => Decision::AllowAlways(approval.always_index.ok_or("Bu istek için kalıcı izin seçeneği yok.")?),
+            (_, Decision::AllowAlways(_)) => Decision::AllowAlways(approval.always_index.ok_or(tr("Bu istek için kalıcı izin seçeneği yok."))?),
             (_, other) => other,
         };
         let plan = approval.view.kind == RequestKind::Plan;
         let label = match &decision {
-            Decision::Allow if plan => "Plan onaylandı",
-            Decision::AllowAlways(_) if plan => "Plan onaylandı · düzenlemeler sorulmayacak",
-            Decision::Deny if plan => "Plan reddedildi",
-            Decision::Revise(_) => "Değişiklik istendi",
-            Decision::Allow => "Onaylandı",
-            Decision::AllowAlways(_) => "Her zaman izin verildi",
-            Decision::Deny => "Reddedildi",
-            Decision::Answer(_) => "Cevaplandı",
-            Decision::Note(_) => "Not iletildi",
+            Decision::Allow if plan => key("Plan onaylandı"),
+            Decision::AllowAlways(_) if plan => key("Plan onaylandı · düzenlemeler sorulmayacak"),
+            Decision::Deny if plan => key("Plan reddedildi"),
+            Decision::Revise(_) => key("Değişiklik istendi"),
+            Decision::Allow => key("Onaylandı"),
+            Decision::AllowAlways(_) => key("Her zaman izin verildi"),
+            Decision::Deny => key("Reddedildi"),
+            Decision::Answer(_) => key("Cevaplandı"),
+            Decision::Note(_) => key("Not iletildi"),
         };
         if !approval.view.demo {
-            let sender = approval.sender.take().ok_or("Bu istek artık geçerli değil.")?;
+            let sender = approval.sender.take().ok_or(tr("Bu istek artık geçerli değil."))?;
             if sender.try_send(Some(decision)).is_err() {
                 self.approvals.remove(index);
-                return Err("Araç bu isteği artık beklemiyor.".into());
+                return Err(tr("Araç bu isteği artık beklemiyor.").into());
             }
         }
         let approval = self.approvals.remove(index);
@@ -1638,12 +1647,12 @@ impl State {
 
     /// "Araçta cevapla": istek aracın kendi penceresine bırakılır (köprü hiçbir şey yazmaz).
     pub fn pass(&mut self, approval_id: &str) -> Result<(), String> {
-        let index = self.approvals.iter().position(|a| a.view.id == approval_id).ok_or("Bu istek artık geçerli değil.")?;
+        let index = self.approvals.iter().position(|a| a.view.id == approval_id).ok_or(tr("Bu istek artık geçerli değil."))?;
         let approval = self.approvals.remove(index);
         if let Some(sender) = approval.sender {
             let _ = sender.try_send(None);
         }
-        self.settle(&approval.view, "Araçta cevaplanacak", Status::WaitingInput);
+        self.settle(&approval.view, key("Araçta cevaplanacak"), Status::WaitingInput);
         Ok(())
     }
 
@@ -1662,19 +1671,19 @@ impl State {
         self.sessions.clear();
     }
 
-    /// Kapanan isteğin adımını ve oturum durumunu günceller.
-    fn settle(&mut self, view: &ApprovalView, label: &str, status: Status) {
+    /// Kapanan isteğin adımını ve oturum durumunu günceller. `label` çevrilmemiş anahtardır (`lang::key`): karşılaştırma onunla.
+    fn settle(&mut self, view: &ApprovalView, label: &'static str, status: Status) {
         let Some(session) = self.sessions.iter_mut().find(|s| s.id == view.session_id) else { return };
         session.status = status;
         let approved = matches!(label, "Onaylandı" | "Her zaman izin verildi" | "Plan onaylandı" | "Plan onaylandı · düzenlemeler sorulmayacak");
         session.step = match (view.kind, label) {
-            (RequestKind::Plan, _) if approved => "Plan onaylandı · uyguluyor".into(),
-            (RequestKind::Plan, "Plan reddedildi" | "Değişiklik istendi") => "Planı yeniden düşünüyor".into(),
-            (RequestKind::Plan, _) => "Planını araçta onaylaman bekleniyor".into(),
-            (RequestKind::Permission, "Onaylandı" | "Her zaman izin verildi") => format!("{label} · devam ediyor"),
-            (RequestKind::Question, "Cevaplandı") => "Sorular cevaplandı · devam ediyor".into(),
-            (RequestKind::Question, _) => "Soruyu araçta cevaplaman bekleniyor".into(),
-            _ => label.to_owned(),
+            (RequestKind::Plan, _) if approved => tr("Plan onaylandı · uyguluyor").into(),
+            (RequestKind::Plan, "Plan reddedildi" | "Değişiklik istendi") => tr("Planı yeniden düşünüyor").into(),
+            (RequestKind::Plan, _) => tr("Planını araçta onaylaman bekleniyor").into(),
+            (RequestKind::Permission, "Onaylandı" | "Her zaman izin verildi") => trf!("{0} · devam ediyor", tr(label)),
+            (RequestKind::Question, "Cevaplandı") => tr("Sorular cevaplandı · devam ediyor").into(),
+            (RequestKind::Question, _) => tr("Soruyu araçta cevaplaman bekleniyor").into(),
+            _ => tr(label).to_owned(),
         };
         let kind = match view.kind {
             RequestKind::Question => Kind::Question,
@@ -1682,7 +1691,7 @@ impl State {
             RequestKind::Plan => Kind::Plan,
         };
         if let Some(step) = session.steps.iter_mut().rev().find(|s| s.kind == kind) {
-            step.label = label.to_owned();
+            step.label = tr(label).to_owned();
             if kind != Kind::Question {
                 step.state = if approved { StepState::Done } else { StepState::Failed };
             }
@@ -1702,7 +1711,7 @@ impl State {
             // Köprü saniyede bir denetlenir: son birkaç saniyedeki kopma "süre doldu" sayılır.
             approval.view.closed_early = approval.view.expires_at.is_some_and(|end| now + 3_000 < end);
             approval.view.expires_at = None;
-            approval.view.action = format!("{} · araçta bekliyor", approval.view.action);
+            approval.view.action = trf!("{0} · araçta bekliyor", approval.view.action);
             let session_id = approval.view.session_id.clone();
             if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
                 session.missed = true;
@@ -1714,7 +1723,7 @@ impl State {
     pub fn demo_request(&mut self, now: u64, kind: RequestKind) {
         let session_id = "demo:zodyvel".to_owned();
         if !self.sessions.iter().any(|s| s.id == session_id) {
-            self.sessions.push(Session::new(session_id.clone(), "claude", "örnek-proje".into(), Status::Running, "Örnek oturum", now, true));
+            self.sessions.push(Session::new(session_id.clone(), "claude", "örnek-proje".into(), Status::Running, tr("Örnek oturum"), now, true));
         }
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) {
             if session.status != Status::WaitingApproval {
@@ -1722,9 +1731,9 @@ impl State {
             }
             session.status = Status::WaitingApproval;
             session.step = match kind {
-                RequestKind::Question => "Sorularını bekliyor",
-                RequestKind::Permission => "Onayını bekliyor",
-                RequestKind::Plan => "Planını onaylaman bekleniyor",
+                RequestKind::Question => tr("Sorularını bekliyor"),
+                RequestKind::Permission => tr("Onayını bekliyor"),
+                RequestKind::Plan => tr("Planını onaylaman bekleniyor"),
             }
             .into();
             session.last_seen = now;
@@ -1735,22 +1744,22 @@ impl State {
                 let option = |label: &str, description: &str| QuestionOption { label: label.into(), description: description.into() };
                 let asked = vec![
                     Question {
-                        question: "Hangi tema kullanılsın?".into(),
-                        header: "Tema".into(),
-                        options: vec![option("Koyu", "Gece için"), option("Açık", "Gündüz için")],
+                        question: tr("Hangi tema kullanılsın?").into(),
+                        header: tr("Tema").into(),
+                        options: vec![option(tr("Koyu"), tr("Gece için")), option(tr("Açık@@tema"), tr("Gündüz için"))],
                         multi_select: false,
                     },
                     Question {
-                        question: "Hangi bölümler açık olsun?".into(),
-                        header: "Bölümler".into(),
-                        options: vec![option("Müzik", ""), option("Bugün", ""), option("Bilgisayar", "")],
+                        question: tr("Hangi bölümler açık olsun?").into(),
+                        header: tr("Bölümler").into(),
+                        options: vec![option(tr("Müzik"), ""), option(tr("Bugün"), ""), option("Bilgisayar", "")],
                         multi_select: true,
                     },
                 ];
-                ("2 soru soruyor".to_owned(), "Hangi tema kullanılsın?".to_owned(), asked, None)
+                (tr("2 soru soruyor").to_owned(), tr("Hangi tema kullanılsın?").to_owned(), asked, None)
             }
-            RequestKind::Permission => ("Komut çalıştırmak istiyor".to_owned(), "pnpm test".to_owned(), Vec::new(), None),
-            RequestKind::Plan => ("Planını sundu".to_owned(), describe::plan_title(DEMO_PLAN), Vec::new(), Some(DEMO_PLAN.to_owned())),
+            RequestKind::Permission => (tr("Komut çalıştırmak istiyor").to_owned(), "pnpm test".to_owned(), Vec::new(), None),
+            RequestKind::Plan => (tr("Planını sundu").to_owned(), describe::plan_title(DEMO_PLAN), Vec::new(), Some(DEMO_PLAN.to_owned())),
         };
         let step_kind = match kind {
             RequestKind::Question => Kind::Question,
@@ -1760,8 +1769,8 @@ impl State {
         self.push_step(&session_id, step_kind, &detail, "", "", Raw::None, now);
         let timeout = zodyvel_hook::decision_timeout(if kind == RequestKind::Plan { PLAN_TOOL } else { "" });
         let always = match kind {
-            RequestKind::Permission => Some("Bash(pnpm test:*) · bu projede, yalnız sende".to_owned()),
-            RequestKind::Plan => Some("dosya düzenlemelerini sormadan kabul et · bu oturum boyunca".to_owned()),
+            RequestKind::Permission => Some(tr("Bash(pnpm test:*) · bu projede, yalnız sende").to_owned()),
+            RequestKind::Plan => Some(tr("dosya düzenlemelerini sormadan kabul et · bu oturum boyunca").to_owned()),
             RequestKind::Question => None,
         };
         self.approvals.push(Approval {
@@ -2489,9 +2498,16 @@ mod tests {
         // Penceresiz olay öncekini silmez.
         s.ingest(Provider::Claude, Mode::Observe, &event("PreToolUse", json!({ "tool_name": "Read", "tool_input": {} })), 2);
         let id = s.snapshot().agents[0].id.clone();
-        assert_eq!(s.window(&id), Some(4242));
+        assert_eq!(s.window(&id), Some(Place { hwnd: 4242, shell: None }));
         assert_eq!(s.snapshot().agents[0].app.as_deref(), Some("WindowsTerminal.exe"));
         assert_eq!(s.window("claude:yok"), None);
+        // Yeni köprü sekmenin kabuğunu da verir; oturum başka yere geçince eski sekme kalmaz.
+        let mut at = |window: Value| {
+            s.ingest(Provider::Claude, Mode::Observe, &event("UserPromptSubmit", json!({ "prompt": "x", "window": window })), 3);
+            s.window(&id)
+        };
+        assert_eq!(at(json!({ "hwnd": 7, "app": "WindowsTerminal.exe", "shell": 12, "born": 99 })), Some(Place { hwnd: 7, shell: Some((12, 99)) }));
+        assert_eq!(at(json!({ "hwnd": 8, "app": "Code.exe" })), Some(Place { hwnd: 8, shell: None }));
     }
 
     #[test]

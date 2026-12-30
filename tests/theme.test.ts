@@ -17,8 +17,8 @@ describe('tema', () => {
   it('tema kaydı: Zody kök ve varsayılan, Saat ve Kokpit Zody\'den türer', () => {
     expect(THEME_DEFS[0]!.id).toBe('zody');
     expect(THEME_DEFS[0]!.extends).toBeUndefined();
-    for (const d of THEME_DEFS.slice(1)) expect(d.extends).toBe(d.id === 'pixel' ? 'tabs' : 'zody');
-    expect(THEME_DEFS.map(d => d.id)).toEqual(['zody', 'clock', 'cockpit', 'tabs', 'pixel']);
+    for (const d of THEME_DEFS.slice(1)) expect(d.extends).toBe(d.id === 'pixel' || d.id === 'sade' ? 'tabs' : 'zody');
+    expect(THEME_DEFS.map(d => d.id)).toEqual(['zody', 'clock', 'cockpit', 'tabs', 'sade', 'pixel']);
     expect(themeOf('grid').id).toBe('zody');
   });
 
@@ -57,5 +57,18 @@ describe('tema', () => {
   it("kimlikler Rust'taki listeyle aynı", () => {
     expect(THEMES.map(t => t.id)).toEqual(['gece', 'okyanus', 'gunbatimi', 'orman', 'gul', 'grafit']);
     expect(SURFACES.map(s => s.id)).toEqual(['siyah', 'grafit', 'lacivert']);
+  });
+});
+
+describe('Sade', () => {
+  it('Sekmeler\'den türer: düz grup, cam, tur ve kullanıcının rengi aynı; farkı yalnız küçük boy', () => {
+    const { id: _a, name: _b, note: _c, compact, ...sade } = themeOf('sade');
+    const { id: _d, name: _e, note: _f, compact: big, ...tabs } = themeOf('tabs');
+    expect(sade).toEqual(tabs);
+    expect([compact, big]).toEqual([true, false]);
+    expect(themeVars('orman', 'lacivert', 'sade')).toEqual(themeVars('orman', 'lacivert', 'tabs'));
+  });
+  it('küçük boy yalnız onda', () => {
+    expect(THEME_DEFS.filter(d => themeOf(d.id).compact).map(d => d.id)).toEqual(['sade']);
   });
 });

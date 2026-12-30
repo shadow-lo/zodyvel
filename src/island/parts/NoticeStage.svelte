@@ -161,7 +161,8 @@
     {#if s.notices.hold !== null && s.motion !== 'off'}
       {#key card.key}<i class="life" bind:this={bar} aria-hidden="true"></i>{/key}
     {/if}
-    <span class="corner" bind:this={corner}>
+    <!-- Köşede mikrofon/kamera noktası varsa düğmeler onun soluna kayar. -->
+    <span class="corner" bind:this={corner} style:right={s.privacyAt ? '20px' : null}>
       {#if counted}{#key counted}<button use:nudge disabled={stage.mode === 'write'} aria-expanded={listed} onclick={() => (listed ? (s.notices.skip(), (stage.mode = 'card')) : (stage.mode = 'list'))}>{listed ? 'Sıradakileri geç' : counted}</button>{/key}{/if}
       {#if canShrink}<button onclick={s.notices.shrink} title="Cevaplamadan çentiğe indir">Küçült</button>{/if}
     </span>

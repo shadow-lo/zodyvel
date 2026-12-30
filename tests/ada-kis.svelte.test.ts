@@ -1,5 +1,5 @@
 // @vitest-environment ada
-// Kış daveti gerçek ada kabuğuyla: kime ve ne zaman çıkar, Evet ve Hayır ne yapar, Noel ağacıyla çakışmaz.
+// Kış daveti gerçek ada kabuğuyla: kime ve ne zaman çıkar, Evet ve Hayır ne yapar.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const bus = vi.hoisted(() => ({
@@ -298,18 +298,5 @@ describe('önce gelenler', () => {
     s.winter.no();
     await wait(2000);
     expect(s.stage.card?.key).toBe('not:1');
-  });
-
-  it('25 Aralık: önce davet, ağaç ondan en az bir dakika sonra', async () => {
-    setup('2026-12-25T12:00:00');
-    await shown();
-    await wait(30_000);
-    expect(s.tree.on).toBe(false);
-    s.winter.no();
-    await wait(55_000);
-    expect(s.tree.on).toBe(false);
-    await wait(MIN);
-    expect(s.tree.on || disk.island.treeDay === '2026-12-25').toBe(true);
-    expect(s.winter.on).toBe(false);
   });
 });

@@ -25,6 +25,7 @@ use super::level::{Effort, Level, Model};
 use super::nobet_ek::{self as ek, Extra, ExtraMem};
 use super::sched::Clock;
 use super::{JobHub, NewJob};
+use crate::lang::tr;
 use crate::settings::WatchChecks;
 use crate::sources::github::access::{self, Access};
 use crate::sources::github::zody::{self as gh, Feed, PICKED_MAX, PickedFork, valid_repo};
@@ -151,11 +152,12 @@ fn view(app: &AppHandle) -> NobetView {
 /// Widget: nöbetin bildiği. Yalnız widget görünürken çağrılır; GitHub'a istek atmaz.
 #[tauri::command]
 pub fn widgets_nobet(app: AppHandle, window: tauri::WebviewWindow) -> NobetView {
-    if crate::dock::is_dock(window.label()) { view(&app).nameless() } else { view(&app) }
+    let dock = crate::dock::is_dock(window.label()) || window.label() == crate::dock::FLYOUT;
+    if dock { view(&app).nameless() } else { view(&app) }
 }
 
 impl NobetView {
-    /// Dock hep ekranda durduğu için yalnız sayıları alır; depo adları gitmez.
+    /// Dock hep ekranda durduğu için (paneli de) yalnız sayıları alır; depo adları gitmez.
     fn nameless(self) -> Self {
         Self { ci_red: Vec::new(), ..self }
     }
@@ -260,7 +262,10 @@ pub fn tick(app: &AppHandle, clock: &Clock) -> Option<u64> {
     }
     // W6: açık widget penceresi varsa taze özeti alır (pencere yoksa hiçbir şey okunmaz).
     crate::widgets::fanout(app, "nobet://widget", || view(app));
-    let docks = crate::dock::tile_labels(app);
+    let mut docks = crate::dock::tile_labels(app);
+    if crate::dock::panel_open("github") {
+        docks.push(crate::dock::FLYOUT.into());
+    }
     if !docks.is_empty() {
         let counts = view(app).nameless();
         for label in docks {
@@ -302,7 +307,7 @@ fn snapshot(v: &Value) -> BTreeMap<String, Option<BTreeMap<String, String>>> {
 
 fn look(today: i64, checks: WatchChecks) -> Result<Found, String> {
     if matches!(access::current(), Access::None) {
-        return Err("GitHub bağlı değil.".into());
+        return Err(tr("GitHub bağlı değil.").into());
     }
     let v = gh::fetch("/user/repos?affiliation=owner&sort=pushed&per_page=50")?;
     let (mut mem, first) = match store::read::<Memory>(KIND, &path()) {
@@ -374,16 +379,16 @@ const REVIEW_ASK: &str = "Zody'nin nöbeti bu forkları yeni buldu ya da yeni de
 fn review(app: &AppHandle, picks: Vec<PickedFork>) -> Result<u64, String> {
     super::gate(app)?;
     if !gh::enabled(app) {
-        return Err("Zody'nin GitHub erişimi kapalı.".into());
+        return Err(tr("Zody'nin GitHub erişimi kapalı.").into());
     }
-    crate::tasks::claude_exe().ok_or("Claude Code bulunamadı (claude komutu yok).")?;
+    crate::tasks::claude_exe().ok_or(tr("Claude Code bulunamadı (claude komutu yok)."))?;
     let feed = Feed::Picked { forks: picks };
     if !feed.valid() {
-        return Err("İncelenecek yeni fork yok.".into());
+        return Err(tr("İncelenecek yeni fork yok.").into());
     }
-    let hub = app.try_state::<Arc<JobHub>>().ok_or("İşler hazır değil.")?.inner().clone();
+    let hub = app.try_state::<Arc<JobHub>>().ok_or(tr("İşler hazır değil."))?.inner().clone();
     let new = NewJob {
-        title: "Yeni forkları incele".into(),
+        title: tr("Yeni forkları incele").into(),
         level: Level::Yaz,
         model: Model::Sonnet,
         effort: Effort::Medium,
@@ -405,7 +410,7 @@ fn review(app: &AppHandle, picks: Vec<PickedFork>) -> Result<u64, String> {
 pub fn zody_watch_review(app: AppHandle) -> Result<u64, String> {
     let picks = std::mem::take(&mut state().pending);
     if picks.is_empty() {
-        return Err("İncelenecek yeni fork kalmadı.".into());
+        return Err(tr("İncelenecek yeni fork kalmadı.").into());
     }
     review(&app, picks.clone()).inspect_err(|_| state().pending = picks)
 }
@@ -420,7 +425,7 @@ pub fn zody_watch_auto_review(app: AppHandle, on: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn zody_watch_enable(app: AppHandle, on: bool) -> Result<(), String> {
     if on && !crate::settings::current(&app).brain.github_jobs {
-        return Err("Önce Zody'nin GitHub'ı okumasına izin ver.".into());
+        return Err(tr("Önce Zody'nin GitHub'ı okumasına izin ver.").into());
     }
     crate::settings::modify(&app, |s| s.brain.auto_watch = on).map(|_| ())
 }

@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, WebviewWindow};
 
 use super::{LABEL, Msg, is_open, lock, send};
+use crate::lang::{tr, trf};
 use crate::dock::icons;
-use crate::{debuglog, launcher, settings, widgets, win};
+use crate::{debuglog, launcher, settings, widgets, win, winsettings};
 
 /// En çok sabit: Bant hepsini, Alttan ada ilk 12'sini gösterir.
 pub const MAX_PINS: usize = 14;
@@ -24,7 +25,7 @@ const MAX_ID: usize = 600;
 pub(super) const MAX_NAME: usize = 200;
 /// Dizinde en çok bu kadar uygulama.
 const MAX_APPS: usize = 2000;
-pub(super) const FOLDER: &str = r"shell:AppsFolder\";
+pub(crate) const FOLDER: &str = r"shell:AppsFolder\";
 const EXPLORER: &str = "Microsoft.Windows.Explorer";
 
 /// Sabitlenen uygulama: Windows'un uygulama kimliği ve son bilinen adı (dizin okunmadan çizilebilsin).
@@ -36,10 +37,10 @@ pub struct Pin {
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct App {
-    id: String,
-    name: String,
+    pub id: String,
+    pub name: String,
     /// Aynı adlı uygulamaları ayıran kısa bilgi (ör. sürüm klasörü); tek ise boş.
-    note: String,
+    pub note: String,
     /// "Yönetici olarak aç" sunulur.
     admin: bool,
     /// "Dosya konumunu aç" sunulur: açtığı dosya bu bilgisayarda duruyor (Mağaza uygulamalarında ve adreslerde yok).
@@ -108,7 +109,7 @@ fn build(raw: Vec<Raw>) -> Vec<App> {
             let note = if others.is_empty() {
                 String::new()
             } else if web_app(id) {
-                "Web uygulaması".into()
+                tr("Web uygulaması").into()
             } else {
                 own_folder(id, &others)
             };
@@ -118,7 +119,7 @@ fn build(raw: Vec<Raw>) -> Vec<App> {
 }
 
 /// Hiç sabit seçilmemişken gelen ilk liste: kullanıcının ada kısayolları, sonra her Windows'ta bulunan birkaçı.
-fn suggest(apps: &[App], shortcuts: &[String]) -> Vec<Pin> {
+pub(crate) fn suggest(apps: &[App], shortcuts: &[String]) -> Vec<Pin> {
     const KNOWN: [&str; 10] = [
         "Chrome",
         "MSEdge",
@@ -215,6 +216,11 @@ fn scan() -> Vec<Raw> {
     out
 }
 
+/// Bütün uygulamalar, şimdi okunur (adadaki arama çubuğu da bunu kullanır).
+pub(crate) fn read() -> Vec<App> {
+    build(scan())
+}
+
 /// Dizin; yoksa okunur. Okuma sürerken menü kapandıysa sonuç saklanmaz.
 pub(super) fn index() -> Vec<App> {
     let mut slot = lock(&INDEX);
@@ -222,7 +228,7 @@ pub(super) fn index() -> Vec<App> {
         return apps.clone();
     }
     let at = std::time::Instant::now();
-    let apps = build(scan());
+    let apps = read();
     debuglog::line(format!("başlat menüsü: {} uygulama, {} ms", apps.len(), at.elapsed().as_millis()));
     if is_open() {
         *slot = Some(apps.clone());
@@ -233,19 +239,20 @@ pub(super) fn index() -> Vec<App> {
 /// Menü kapandı: dizin bellekten bırakılır.
 pub fn release_apps() {
     lock(&INDEX).take();
+    winsettings::release();
 }
 
 pub(super) fn enabled(app: &AppHandle) -> Result<settings::Settings, String> {
     let current = settings::current(app);
-    if current.start.enabled { Ok(current) } else { Err("Başlat menüsü kapalı.".into()) }
+    if current.start.enabled { Ok(current) } else { Err(tr("Başlat menüsü kapalı.").into()) }
 }
 
 fn pins_of(current: &settings::Settings) -> &[Pin] {
     current.start.pins.as_deref().unwrap_or_default()
 }
 
-pub(super) async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(job).await.map_err(|_| "İş tamamlanamadı.".into())
+pub(crate) async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(job).await.map_err(|_| tr("İş tamamlanamadı.").into())
 }
 
 /// Kimlik sabitlerde ya da dizinde var mı.
@@ -254,7 +261,7 @@ async fn known(current: &settings::Settings, id: &str) -> Result<(), String> {
         return Ok(());
     }
     let id = id.to_owned();
-    if blocking(move || index().iter().any(|a| a.id == id)).await? { Ok(()) } else { Err("Uygulama bulunamadı.".into()) }
+    if blocking(move || index().iter().any(|a| a.id == id)).await? { Ok(()) } else { Err(tr("Uygulama bulunamadı.").into()) }
 }
 
 /// Bütün uygulamalar (sıralama ve eşleştirme arayüzde).
@@ -291,7 +298,7 @@ pub async fn start_pins_seed(app: AppHandle) -> Result<(), String> {
 pub async fn start_pins_set(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
     let current = enabled(&app)?;
     if ids.len() > MAX_PINS {
-        return Err(format!("En çok {MAX_PINS} uygulama sabitlenebilir."));
+        return Err(trf!("En çok {0} uygulama sabitlenebilir.", MAX_PINS));
     }
     blocking(move || {
         let old = pins_of(&current);
@@ -325,7 +332,7 @@ pub async fn start_open(app: AppHandle, id: String, admin: bool) -> Result<(), S
         return Ok(());
     }
     if !blocking(move || win::shell_open(&target)).await? {
-        return Err("Uygulama açılamadı.".into());
+        return Err(tr("Uygulama açılamadı.").into());
     }
     send(Msg::Close { restore: false });
     Ok(())
@@ -336,8 +343,24 @@ pub async fn start_open(app: AppHandle, id: String, admin: bool) -> Result<(), S
 pub async fn start_reveal(app: AppHandle, id: String) -> Result<(), String> {
     known(&enabled(&app)?, &id).await?;
     if !blocking(move || target_of(&id).is_some_and(|path| icons::reveal(&path.to_string_lossy()))).await? {
-        return Err("Dosya konumu bulunamadı.".into());
+        return Err(tr("Dosya konumu bulunamadı.").into());
     }
+    send(Msg::Close { restore: false });
+    Ok(())
+}
+
+/// Windows ayarları ve Denetim Masası (arama yazılınca bir kez istenir).
+#[tauri::command]
+pub async fn start_settings(app: AppHandle) -> Result<Vec<winsettings::Hit>, String> {
+    enabled(&app)?;
+    blocking(winsettings::list).await
+}
+
+/// Seçilen Windows ayarını açar ve menüyü kapatır.
+#[tauri::command]
+pub async fn start_setting_open(app: AppHandle, id: String) -> Result<(), String> {
+    enabled(&app)?;
+    blocking(move || winsettings::open(&id)).await??;
     send(Msg::Close { restore: false });
     Ok(())
 }
@@ -374,7 +397,7 @@ pub fn start_island(app: AppHandle, target: String) -> Result<(), String> {
 #[tauri::command]
 pub fn start_ask(app: AppHandle, text: String, fresh: bool) -> Result<(), String> {
     if enabled(&app)?.modules.no_ai {
-        return Err("AI kapalı (Ayarlar › Modüller).".into());
+        return Err(tr("AI kapalı (Ayarlar › Modüller).").into());
     }
     crate::ask::say(&app, &text, fresh, LABEL)
 }

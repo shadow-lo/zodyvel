@@ -11,9 +11,9 @@
 //!   kapalıyken o açılır.
 //! - Ölçüm: ayrıntılı kayıt açıkken her açılışın süresi ve odağı `debug.log`'a yazılır (yazılan metin ve tuş yok).
 
-mod apps;
+pub(crate) mod apps;
 mod cards;
-mod files;
+pub(crate) mod files;
 mod place;
 mod projects;
 mod tiles;
@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::lang::tr;
 use crate::display::{self, Mode};
 use crate::dock::power::{self, Power};
 use crate::win::{self, Hwnd, Rect};
@@ -177,6 +178,8 @@ pub struct View {
     glass: bool,
     /// Yeni cam örneği var (`start_shot`); yoksa arayüz elindekini kullanır.
     shot: bool,
+    /// Dock kullanımda: güç menüsünde "Dock'u kapat" görünür.
+    dock_on: bool,
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
@@ -213,16 +216,24 @@ fn power_choice(id: &str) -> Option<Power> {
 }
 
 /// Kilitle, uyku, yeniden başlat, kapat: Dock'un güç panelinin yolu, zorla kapatma yok. Son ikisinin ikinci tıklaması
-/// arayüzde istenir.
+/// arayüzde istenir. "dock": Dock kapanır, Windows görev çubuğu gelir (tepsiyle aynı yol, ayar kaydedilir).
 #[tauri::command]
 pub fn start_power(app: AppHandle, window: WebviewWindow, choice: String) -> Result<(), String> {
     if window.label() != LABEL {
-        return Err("Bu pencere güç seçeneklerini kullanamaz.".into());
+        return Err(tr("Bu pencere güç seçeneklerini kullanamaz.").into());
     }
     apps::enabled(&app)?;
-    let choice = power_choice(&choice).ok_or("Geçersiz seçim.")?;
+    let power = power_choice(&choice);
+    if power.is_none() && choice != "dock" {
+        return Err(tr("Geçersiz seçim.").into());
+    }
+    // Önce menü: odak önceki pencereye döner, menü Dock'suz kalmaz.
     send(Msg::Close { restore: true });
-    std::thread::Builder::new().name("zodyvel-start-power".into()).spawn(move || power::run(choice)).map(|_| ()).map_err(|_| "İş başlatılamadı.".into())
+    let Some(choice) = power else {
+        crate::dock::restore_now(&app);
+        return Ok(());
+    };
+    std::thread::Builder::new().name("zodyvel-start-power".into()).spawn(move || power::run(choice)).map(|_| ()).map_err(|_| tr("İş başlatılamadı.").into())
 }
 
 /// Pencere ilk kurulurken arayüz açılış olayını kaçırabilir; son görünümü buradan okur.
@@ -237,9 +248,9 @@ pub fn start_shot() -> tauri::ipc::Response {
     tauri::ipc::Response::new(std::mem::take(&mut *lock(&SHOT)))
 }
 
-/// Cam bu ayarlarda seçili mi: adadaki kuralın aynısı (src/lib/theme.ts `glass`, yalnız Sekmeler temasında).
+/// Cam bu ayarlarda seçili mi: adadaki kuralın aynısı (src/lib/theme.ts `glass`: Sekmeler ve ondan türeyen Sade).
 fn glass_on(look: &settings::Appearance) -> bool {
-    look.layout == "tabs" && look.glass
+    matches!(look.layout.as_str(), "tabs" | "sade") && look.glass
 }
 
 /// Kartın arkasındaki ekranın küçük örneği. Pencere görünmeden önce çağrılır.
@@ -489,7 +500,7 @@ impl Menu {
         // Önce yer: ölçek o ekrana göre değişir, boy sonra kesinleşir.
         let _ = window.set_position(PhysicalPosition::new(rect.left, rect.top));
         let _ = window.set_size(PhysicalSize::new((rect.right - rect.left) as u32, (rect.bottom - rect.top) as u32));
-        Some(View { frame: spot.frame, glass, shot })
+        Some(View { frame: spot.frame, glass, shot, dock_on: crate::dock::is_on() })
     }
 
     /// Açıkken fare kartın dışına indi mi. Pencerenin saydam payına indiyse odak bizde kalır, önceki pencereye verilir.
@@ -553,7 +564,7 @@ impl Tally {
 
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("start.html".into()))
-        .title("Zodyvel · Başlat menüsü")
+        .title(tr("Zodyvel · Başlat menüsü"))
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -608,6 +619,7 @@ mod tests {
     fn glass_follows_the_island_setting() {
         let look = |layout: &str, glass| settings::Appearance { layout: layout.into(), glass, ..Default::default() };
         assert!(glass_on(&look("tabs", true)));
+        assert!(glass_on(&look("sade", true)));
         assert!(!glass_on(&look("tabs", false)));
         assert!(!glass_on(&look("cockpit", true)));
     }
@@ -638,7 +650,7 @@ mod tests {
     #[test]
     fn power_menu_knows_only_its_four_choices() {
         assert_eq!(["lock", "sleep", "restart", "shutdown"].map(power_choice), [Power::Lock, Power::Sleep, Power::Restart, Power::Shutdown].map(Some));
-        assert_eq!(["signout", "hibernate", "taskbar", "", "Shutdown"].map(power_choice), [None; 5]);
+        assert_eq!(["signout", "hibernate", "taskbar", "dock", "", "Shutdown"].map(power_choice), [None; 6]);
     }
 
     #[test]

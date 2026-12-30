@@ -2,6 +2,7 @@
 //!
 //! Kullanım (ayar dosyasına Zodyvel yazar): `zodyvel-hook.exe --zodyvel-hook-v1 --provider ai --mode interactive`
 //! Durum satırı kipi (`--zodyvel-statusline-v1`): AI aracı plan limitlerini yazar, önceki durum satırını çalıştırır (`status.rs`).
+//! Sekme kipi (`--zodyvel-tab-v1`): "Terminale git" oturumun sekmesini seçer (`tab.rs`).
 //! 0 ile çıkar; karar yoksa stdout'a hiçbir şey yazmaz (araç normal akışına döner). Tek istisna
 //! `--await-task`: adadan görev gelince 2 ile çıkıp AI aracını uyandırır.
 
@@ -10,6 +11,7 @@
 #![windows_subsystem = "windows"]
 
 mod status;
+mod tab;
 mod window;
 
 use std::fs::{File, OpenOptions};
@@ -47,6 +49,9 @@ fn run() -> Option<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == zodyvel_hook::limits::STATUSLINE_MARKER) {
         return status::run(&args);
+    }
+    if args.iter().any(|a| a == zodyvel_hook::TAB_MARKER) {
+        return tab::run(&args);
     }
     if !args.iter().any(|a| a == MARKER) {
         return None;

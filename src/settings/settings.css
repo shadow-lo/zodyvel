@@ -227,7 +227,18 @@ button:focus-visible {
   background: color-mix(in srgb, var(--red) 14%, transparent);
 }
 
+/* Uzun dillerde sığmayan seçenekler satırın altına iner. */
+html:not([lang='tr']) .row:has(> .seg) {
+  flex-wrap: wrap;
+}
+html:not([lang='tr']) .row:has(> .seg) > .tx {
+  flex: 1 1 200px;
+}
+html:not([lang='tr']) .seg {
+  flex-wrap: wrap;
+}
 .seg {
+  max-width: 100%;
   display: inline-flex;
   flex: none;
   background: var(--surface-2);
@@ -236,6 +247,7 @@ button:focus-visible {
   gap: 2px;
 }
 .seg button {
+  white-space: nowrap;
   height: 26px;
   padding: 0 12px;
   border-radius: 8px;

@@ -4,9 +4,10 @@ import { untrack } from 'svelte';
 import { call } from '../../lib/ipc';
 import type { Tab } from '../../lib/island-machine';
 import { isFixed } from '../../lib/tabs';
-import { insetFor, MORPH_MS, morphArea, NOTCH, radiusFor, SHRINK_MS, type Size } from '../levels';
+import { insetFor, MORPH_MS, morphArea, NOTCH, radiusFor, SHRINK_MS, WINDOW, type Size } from '../levels';
 import { load } from '../lazy.svelte';
 import { TAB_VIEWS } from '../tab-views';
+import { union } from '../../lib/calls';
 import type { IslandShell } from './shell.svelte';
 import { CLOSE_MS, IN_MS } from './stage-times';
 
@@ -100,6 +101,7 @@ export class Warmup {
       const size = s.size;
       const level = s.island.level;
       const duration = this.morph;
+      void s.calls.area;
       const dock = s.dock;
       untrack(() => {
         // Yer değişti: Rust alanı kendisi taşıdı, aynı alan yeni yeriyle yeniden bildirilir.
@@ -146,8 +148,13 @@ export class Warmup {
   // bırakmasın. Rust bu alanın dışındaki tıklamaları alttaki uygulamaya geçirir.
   #report(level: number, during: Size, s: Size, ms: number) {
     const width = window.innerWidth || 740;
-    const rect = (r: Size) =>
-      this.#s.dock ? { x: 0, y: insetFor(r, true).t, w: r.w, h: r.h } : { x: Math.max(0, (width - r.w) / 2), y: 0, w: r.w, h: r.h };
+    // Arama yan hapı ana hapın yanındadır: alan ikisini birden kapsar, sola taşmaz.
+    const side = this.#s.calls.area;
+    const shift = (width - WINDOW.w) / 2;
+    const rect = (r: Size) => {
+      const own = this.#s.dock ? { x: 0, y: insetFor(r, true).t, w: r.w, h: r.h } : { x: Math.max(0, (width - r.w) / 2), y: 0, w: r.w, h: r.h };
+      return side ? union([own, this.#s.dock ? side : { ...side, x: Math.max(0, side.x + shift) }]) : own;
+    };
     const same = during.w === s.w && during.h === s.h;
     const area = { level, ...rect(during), settle: same ? null : { ...rect(s), ms } };
     const key = JSON.stringify(area);
@@ -166,13 +173,13 @@ export class Warmup {
     // Selam/uyanış/tur bitene kadar bekler (uyanış tıklanana dek sürebilir): zamanlayıcıyla yoklamaz.
     if (s.greeter.greeting) await s.greeter.settled();
     if (this.stop) return;
-    const queue = s.ctx.tabs.flatMap(tab => (isFixed(tab) ? [{ level: 2 as const, tab }] : [{ level: 1 as const, tab }, { level: 2 as const, tab }]));
+    const queue: { level: 1 | 2; tab: Tab }[] = s.compact ? s.sade.bar.map(tab => ({ level: 1, tab })) : s.ctx.tabs.flatMap(tab => (isFixed(tab) ? [{ level: 2 as const, tab }] : [{ level: 1 as const, tab }, { level: 2 as const, tab }]));
     for (const item of queue) {
-      await Promise.all(TAB_VIEWS[item.tab].map(load));
+      await Promise.all((s.compact ? s.compactViews(item.tab) : TAB_VIEWS[item.tab]).map(load));
       do await idle(3000);
       // Kapanış animasyonu bitmeden ısıtma çizimi yapılmaz (takılma o kareye düşmesin).
       while ((s.island.level !== 0 || this.leaving) && !this.stop);
-      if (s.greeter.greeting === 'tree' || s.greeter.greeting === 'winter') await s.greeter.settled();
+      if (s.greeter.greeting === 'winter') await s.greeter.settled();
       if (this.stop) return;
       this.warm = item;
       await frames2();

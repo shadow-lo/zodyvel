@@ -8,14 +8,17 @@ import { providePixel } from '../lib/pixel-look';
 import { applyTheme } from '../lib/theme';
 import type { Settings } from '../lib/types';
 import { paintCorner } from './flyout/pixel-panel';
+import { panelLookOf, type PanelLook } from './panel-kind';
 import { dockLook, TILE_SNOW, type DockTheme } from './pixel-dock';
 
-type State = { prefs?: { theme?: DockTheme } };
+type State = { prefs?: { theme?: DockTheme; panel?: string } };
 
 export function panelLook() {
   let appearance = $state.raw<Settings['appearance'] | null>(null);
   // null: Dock'un seçimi henüz okunmadı; tema o gelince yazılır (panel bir an başka renkte görünmesin).
   let theme = $state<DockTheme | null>(null);
+  /** Karo panellerinin görünümü (Ayarlar › Dock › Widget panelleri). */
+  let panel = $state<PanelLook>(panelLookOf(undefined));
   const look = $derived(appearance && theme ? dockLook(theme, appearance.layout) : null);
   const pixel = $derived(look?.pixel ?? false);
   const tone = $derived(pixelToneById(appearance?.pixelTone));
@@ -35,7 +38,10 @@ export function panelLook() {
     const stops = [paintCorner(tone, 'end', url => (end = url)), paintCorner(tone, 'start', url => (start = url))];
     return () => stops.forEach(stop => stop());
   });
-  const read = (s: State | undefined) => void (theme = s?.prefs?.theme ?? 'same');
+  const read = (s: State | undefined) => {
+    theme = s?.prefs?.theme ?? 'same';
+    panel = panelLookOf(s?.prefs?.panel);
+  };
   onMount(() => {
     void call<State>('dock_get').then(read);
     return on<State>('dock://state', read);
@@ -44,6 +50,7 @@ export function panelLook() {
   return {
     settings: (s: Settings) => void (appearance = s.appearance),
     get pixel() { return pixel; },
+    get cards() { return panel === 'cards'; },
     /** Kökün sınıfları: renkler ve karolar pixel-dock.css'ten, panelin kendisi pixel-panel.css'ten. */
     get class() { return pixel ? `dk pixel pop${snowy ? ' snowy' : ''}${tone.colorTabs ? ' colors' : ''}` : ''; },
     get tone() { return pixel ? tone.id : undefined; },

@@ -89,7 +89,8 @@ export function recordApproval(
   return [...log, entry].slice(-MAX_DONE);
 }
 
-/** Bağlam'daki sık kullanılan istemler (K4). Seçilen Kokpit'in yazma kutusuna düşer. Kendi istemlerini
+/** Bağlam'daki sık kullanılan istemler (K4); çember menüde de var (Rust cember/live.rs `PROMPT_LIST`, aynı kalmalı).
+ *  Seçilen Kokpit'in yazma kutusuna düşer. Kendi istemlerini
  *  eklemek K5'te (ayar olarak saklanması gerekir). */
 export const PROMPTS: readonly { text: string; note: string }[] = [
   { text: 'Testleri çalıştır, kırılanı düzelt', note: 'Seçili ajana' },

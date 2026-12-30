@@ -21,6 +21,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::lang::{tr, trf};
 use crate::agents::{AgentHub, now_ms};
 use crate::media::MediaHub;
 use crate::shelf::ShelfHub;
@@ -180,7 +181,7 @@ async fn dispatch(app: &AppHandle, action: &'static Action, args: Map<String, Va
     let call = spec::plan(action, args.clone())?;
     // Engelli uygulama (kabuk, terminal…) iki modda da karta bile girmeden reddedilir.
     if action.name == "app.open" && let Some(ad) = args.get("name").and_then(Value::as_str) && ops::acma_yasak(ad) {
-        return Err(format!("\"{ad}\" Zody tarafından açılmaz (kabuk ve sistem araçları)."));
+        return Err(trf!("\"{0}\" Zody tarafından açılmaz (kabuk ve sistem araçları).", ad));
     }
     let kartsiz_app_open = action.name == "app.open" && settings::current(app).brain.app_open_no_confirm;
     if kart_gerekir_mi(action, zorunlu_kart, kartsiz_app_open) {
@@ -200,7 +201,7 @@ async fn dispatch(app: &AppHandle, action: &'static Action, args: Map<String, Va
 /// sıraya girer. Zody'nin araç çağrıları buradan değil `arac_calistir`'dan geçer (seviye kapısı orada).
 #[tauri::command]
 pub async fn actions_request(app: AppHandle, action: String, args: Option<Value>, source: Option<String>) -> Result<Outcome, String> {
-    let action = spec::find(&action).ok_or("Bilinmeyen eylem.")?;
+    let action = spec::find(&action).ok_or(tr("Bilinmeyen eylem."))?;
     let args = spec::validate(action, &args.unwrap_or(Value::Null))?;
     let source = source.unwrap_or_else(|| "zody".into());
     let zorunlu = ses_karti(&source, action);
@@ -229,18 +230,18 @@ pub async fn arac_calistir(app: &AppHandle, tur: &rules::Tur, action: &'static A
 pub async fn actions_decide(app: AppHandle, window: tauri::WebviewWindow, id: u64, allow: bool) -> Result<Outcome, String> {
     // Onay yalnız adadaki karttan verilir (derin analiz 3-#12): başka pencere onay kapısını atlayamaz.
     if window.label() != crate::island::LABEL {
-        return Err("Bu pencereden kullanılamaz.".into());
+        return Err(tr("Bu pencereden kullanılamaz.").into());
     }
     let pending = app.state::<Center>().lock().take(id, now_ms());
     publish(&app);
-    let pending = pending.ok_or("Bu istek artık geçerli değil.")?;
+    let pending = pending.ok_or(tr("Bu istek artık geçerli değil."))?;
     let seviye = access::erisim_seviyesi(&app);
     let kim_ne_zaman = now_ms();
     if !allow {
         kaydet(&app, seviye, &pending.istek, pending.action, &pending.summary, "reddedildi", kim_ne_zaman, "reddedildi");
         return Ok(Outcome::Denied);
     }
-    let action = spec::find(pending.action).ok_or("Bilinmeyen eylem.")?;
+    let action = spec::find(pending.action).ok_or(tr("Bilinmeyen eylem."))?;
     let sonuc = run(&app, spec::plan(action, pending.args)?).await;
     kaydet(&app, seviye, &pending.istek, pending.action, &pending.summary, "kullanıcı", kim_ne_zaman, &sonuc_metni(&sonuc));
     sonuc.map(|result| Outcome::Done { result })
@@ -264,7 +265,7 @@ fn json<T: Serialize>(value: T) -> Result<Value, String> {
 
 /// Engelleyici işi Tauri'nin bloklayan havuzunda çalıştırır (async iş parçacıkları tıkanmasın).
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| "İş yarıda kaldı.".to_owned())?
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| tr("İş yarıda kaldı.").to_owned())?
 }
 
 /// Denetlenmiş çağrıyı arkasındaki komutla çalıştırır; komutun kendi denetimleri (özellik kapalı vb.)
@@ -301,7 +302,7 @@ async fn run(app: &AppHandle, call: Call) -> Result<Value, String> {
         "shelf_remove" => json(shelf::shelf_remove(app.state::<Arc<ShelfHub>>(), int(&a, "id"))),
         "shelf_reveal" => json(shelf::shelf_reveal(app.state::<Arc<ShelfHub>>(), int(&a, "id").unwrap_or(0))?),
         "agents_snapshot" => json(agents::agents_snapshot(agents())),
-        "agents_focus" => json(agents::agents_focus(agents(), text(&a, "session"))?),
+        "agents_focus" => json(agents::agents_focus(agents(), text(&a, "session")).await?),
         "agents_open" => json(agents::agents_open(agents(), text(&a, "session"), text(&a, "target"))?),
         "agents_note" => json(agents::agents_note(app.clone(), agents(), text(&a, "session"), text(&a, "text"), flag(&a, "now").unwrap_or(false))?),
         "agents_note_remove" => json(agents::agents_note_remove(agents(), text(&a, "session"), int(&a, "id").unwrap_or(0))?),
@@ -321,6 +322,7 @@ async fn run(app: &AppHandle, call: Call) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "open_data_folder" => json(settings::open_data_folder(app.clone())?),
+        "lang_get" => json(crate::lang::lang_get()),
         "autostart_get" => json(autostart::autostart_get()),
         "autostart_set" => json(autostart::autostart_set(app.clone(), flag(&a, "enabled").unwrap_or(false))?),
         // Faz 13b
@@ -343,7 +345,7 @@ async fn run(app: &AppHandle, call: Call) -> Result<Value, String> {
         }
         "window_type" => json(ops::window_type(text(&a, "text"))?),
         "mail_draft" => json(ops::mail_draft(a.get("to").and_then(Value::as_str).map(str::to_owned), text(&a, "subject"), text(&a, "body"))?),
-        _ => Err("Bu eylem Zody'ye kapalı.".into()),
+        _ => Err(tr("Bu eylem Zody'ye kapalı.").into()),
     }
 }
 

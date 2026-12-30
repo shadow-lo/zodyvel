@@ -15,6 +15,7 @@
     "allow-dock-preview-hover",
     "allow-dock-preview-slots",
     "allow-dock-preview-state",
-    "allow-get-settings"
+    "allow-get-settings",
+    "allow-lang-get"
   ]
 }

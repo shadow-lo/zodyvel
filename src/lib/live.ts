@@ -102,6 +102,8 @@ export interface LiveInput {
   /** Sekmeler teması (design/sekmeler-v2.html A): çalışan AI müzikten önce gelir ve hapta ne yaptığını yazar; müzik
    *  yanında kapak olarak kalır. */
   aiFirst?: boolean;
+  /** Mikrofon ya da kamera noktası yanıyor: gösterecek başka bir şey yoksa boştaki Zody çizilir (nokta onun yanında). */
+  privacy?: boolean;
 }
 
 /** Zodymetre: çalışıyor ya da duraklatılmış ama bitmemiş. Dolmuş Zodymetre Bitiş bildirimidir. */
@@ -293,7 +295,7 @@ export function baseName(target: string): string {
 
 /** Çentiğin hâli (9 Kasım): geniş hapta olay, yoksa müzik, yoksa öndeki süren etkinlik; diğerleri
  * solda ayrı baloncuk (ör. AI çalışırken müzik çalıyorsa solda AI baloncuğu, sağda müzik). */
-export function notchView({ notice, prefs, agents, meters, mode, music, now, hold = null, pausedMeters = [], pausedAt = 0, aiFirst = false }: LiveInput): NotchView {
+export function notchView({ notice, prefs, agents, meters, mode, music, now, hold = null, pausedMeters = [], pausedAt = 0, aiFirst = false, privacy = false }: LiveInput): NotchView {
   const live = prefs.live
     ? [
         ...(prefs.timer ? meterItems(meters, now).filter(i => i.running || hold === i.key || pausedMeters.includes(i.meterId ?? -1)) : []),
@@ -317,7 +319,7 @@ export function notchView({ notice, prefs, agents, meters, mode, music, now, hol
   }
   if (song) return { notice: null, lead: song, bubbles: live.slice(0, MAX_BUBBLES), idle: false };
   const [first, ...rest] = live;
-  return { notice: null, lead: first ?? null, bubbles: rest.slice(0, MAX_BUBBLES), idle: !first && prefs.live };
+  return { notice: null, lead: first ?? null, bubbles: rest.slice(0, MAX_BUBBLES), idle: !first && (prefs.live || privacy) };
 }
 
 /** Minimal mod (4.12.2026, design/minimal-mod.html): çentik yalnız Zody; gözler AI durumunu söyler,
@@ -374,6 +376,8 @@ export const NOTCH_H = 27;
 export const NOTCH_MIN_W = 27;
 /** Boştaki Zody hapı: siyah alan gözlerle aynı boyda (9 Kasım 22:59). */
 export const IDLE_H = 15;
+/** Boştaki Zody ve yanında mikrofon/kamera noktası. */
+export const IDLE_PV_W = 37;
 /** Tek hapın en geniş hâli (AI çalışıyor, müzik; Faz 7.3). */
 export const PILL_MAX_W = 225;
 /** Ses göstergesi kapsülünün boyu: çentik küçülünce o eski 36 px'te kaldı (kısa süreli, içeriği sığsın). */

@@ -215,7 +215,7 @@
 </div>
 
 <div class="grid" role="grid" aria-label={title}>
-  {#each ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pa'] as d (d)}
+  {#each ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pa'] as d, i (i)}
     <span class="wd">{d}</span>
   {/each}
   {#each cells as d (d)}

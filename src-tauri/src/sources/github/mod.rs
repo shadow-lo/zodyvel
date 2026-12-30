@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
+use crate::lang::tr;
 use crate::debuglog;
 use crate::sources::{Source, SourceState, publish};
 use api::{Board, FailedRun, Notification, Summary};
@@ -110,7 +111,7 @@ impl Github {
     }
 
     fn token(&self) -> Result<String, String> {
-        self.lock().token.clone().ok_or_else(|| "GitHub bağlı değil.".to_string())
+        self.lock().token.clone().ok_or_else(|| tr("GitHub bağlı değil.").to_string())
     }
 
     /// Bellekteki satırlardan durumu yeniden kurar ve yayınlar (eylemden sonra, ağsız).
@@ -249,8 +250,8 @@ impl Github {
             let s = self.lock();
             s.state.as_ref().and_then(|st| st.items.iter().find(|i| i.id == item_id)).and_then(|i| i.url.clone())
         };
-        let url = url.and_then(|u| api::safe_url(&u)).ok_or("Bağlantı bulunamadı.")?;
-        if crate::win::shell_open(&url) { Ok(()) } else { Err("Tarayıcı açılamadı.".into()) }
+        let url = url.and_then(|u| api::safe_url(&u)).ok_or(tr("Bağlantı bulunamadı."))?;
+        if crate::win::shell_open(&url) { Ok(()) } else { Err(tr("Tarayıcı açılamadı.").into()) }
     }
 
     /// "Depolarım"daki depo: yalnız son yayınlanan listede olan depo açılır.
@@ -259,12 +260,12 @@ impl Github {
             let s = self.lock();
             s.state.as_ref().and_then(|st| st.repos.iter().find(|r| r.slug == slug)).map(|r| r.url.clone())
         };
-        let url = url.and_then(|u| api::safe_url(&u)).ok_or("Depo bulunamadı.")?;
-        if crate::win::shell_open(&url) { Ok(()) } else { Err("Tarayıcı açılamadı.".into()) }
+        let url = url.and_then(|u| api::safe_url(&u)).ok_or(tr("Depo bulunamadı."))?;
+        if crate::win::shell_open(&url) { Ok(()) } else { Err(tr("Tarayıcı açılamadı.").into()) }
     }
 
     fn mark_read(&self, item_id: &str) -> Result<(), String> {
-        let thread = item_id.strip_prefix("n:").filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())).ok_or("Bu satır bir bildirim değil.")?;
+        let thread = item_id.strip_prefix("n:").filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())).ok_or(tr("Bu satır bir bildirim değil."))?;
         let token = self.token()?;
         let r = http::Client::new()?.send("PATCH", &format!("/notifications/threads/{thread}"), &token, None, None)?;
         if !matches!(r.status, 200 | 205 | 304) {
@@ -280,16 +281,16 @@ impl Github {
     }
 
     fn rerun(&self, item_id: &str) -> Result<(), String> {
-        let run = self.lock().runs.get(item_id).cloned().ok_or("Bu iş artık kırık değil.")?;
-        let run_id = run.run_id.ok_or("Bu iş GitHub Actions'ta değil; yeniden çalıştırılamaz.")?;
+        let run = self.lock().runs.get(item_id).cloned().ok_or(tr("Bu iş artık kırık değil."))?;
+        let run_id = run.run_id.ok_or(tr("Bu iş GitHub Actions'ta değil; yeniden çalıştırılamaz."))?;
         if !valid_repo(&run.repo) {
-            return Err("Geçersiz depo.".into());
+            return Err(tr("Geçersiz depo.").into());
         }
         let token = self.token()?;
         let r = http::Client::new()?.send("POST", &format!("/repos/{}/actions/runs/{run_id}/rerun-failed-jobs", run.repo), &token, None, None)?;
         if !matches!(r.status, 201 | 200 | 204) {
             return Err(match r.status {
-                403 => "Yeniden çalıştırma izni yok (tokenda \"repo\" kapsamı gerekli).".into(),
+                403 => tr("Yeniden çalıştırma izni yok (tokenda \"repo\" kapsamı gerekli).").into(),
                 s => api::status_error(s),
             });
         }
@@ -302,9 +303,9 @@ impl Github {
     fn fix_with_claude(&self, item_id: &str) -> Result<(), String> {
         let (run, folder, app) = {
             let s = self.lock();
-            let run = s.runs.get(item_id).cloned().ok_or("Bu iş artık kırık değil.")?;
-            let folder = s.clones.get(&run.repo.to_lowercase()).cloned().ok_or("Bu depo bilgisayarda klonlu değil.")?;
-            (run, folder, s.app.clone().ok_or("GitHub bağlı değil.")?)
+            let run = s.runs.get(item_id).cloned().ok_or(tr("Bu iş artık kırık değil."))?;
+            let folder = s.clones.get(&run.repo.to_lowercase()).cloned().ok_or(tr("Bu depo bilgisayarda klonlu değil."))?;
+            (run, folder, s.app.clone().ok_or(tr("GitHub bağlı değil."))?)
         };
         let tasks = app.state::<Arc<crate::tasks::TaskHub>>();
         crate::tasks::start_task(app.clone(), tasks, folder, api::fix_prompt(&run), "default".into()).map(|_| ())
@@ -373,7 +374,7 @@ impl Source for Github {
             "mark_read" => self.mark_read(item_id),
             "rerun" => self.rerun(item_id),
             "fix_with_claude" => self.fix_with_claude(item_id),
-            _ => Err("Bu eylem GitHub'da yok.".into()),
+            _ => Err(tr("Bu eylem GitHub'da yok.").into()),
         }
     }
 

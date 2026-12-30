@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use super::server::Baglanti;
 use super::{Beyin, Durum, Giris, Model};
+use crate::lang::tr;
 
 /// Bir isteğin en uzun bekleme süresi.
 const ZAMAN_ASIMI: Duration = Duration::from_secs(180);
@@ -63,11 +64,11 @@ pub fn argumanlar(model: Model, araclar: Option<&Baglanti>, mcp_yolu: &str) -> V
     let mut a: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].map(String::from).into();
     a.extend(temel(model));
     match araclar {
-        None => a.extend(["--append-system-prompt", SISTEM].map(String::from)),
+        None => a.extend(["--append-system-prompt".to_owned(), crate::lang::prompt(SISTEM)]),
         Some(b) => {
             // Yalnız Zodyvel'in sunucusu; onun araçları ek izin sorusu olmadan çağrılır (denetim Zodyvel'de: seviye, kart, kayıt).
             a.extend(["--mcp-config", mcp_yolu, "--strict-mcp-config", "--allowedTools", "mcp__zodyvel"].map(String::from));
-            a.extend(["--append-system-prompt", if b.uzaktan { SISTEM_UZAKTAN } else { SISTEM_ARACLI }].map(String::from));
+            a.extend(["--append-system-prompt".to_owned(), crate::lang::prompt(if b.uzaktan { SISTEM_UZAKTAN } else { SISTEM_ARACLI })]);
         }
     }
     a
@@ -121,7 +122,7 @@ pub fn giris_durumu(cikti: &str) -> Giris {
             };
         }
     }
-    Giris::Belirsiz("Cevap okunamadı.".into())
+    Giris::Belirsiz(tr("Cevap okunamadı.").into())
 }
 
 fn exe() -> Option<PathBuf> {
@@ -130,7 +131,7 @@ fn exe() -> Option<PathBuf> {
 
 /// Konsol penceresi açmadan, Zodyvel'in kendi boş beyin klasöründe çalışan komut (W3: ortak `%TEMP%` değil).
 fn komut(exe: PathBuf) -> Result<Command, String> {
-    let dizin = crate::beyinyeri::hazirla().ok_or("Zody çalışma klasörü hazırlanamadı.")?;
+    let dizin = crate::beyinyeri::hazirla().ok_or(tr("Zody çalışma klasörü hazırlanamadı."))?;
     let mut c = Command::new(exe);
     c.current_dir(dizin).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
@@ -162,21 +163,21 @@ impl Claude {
     }
 
     fn baslat(&mut self, model: Model, araclar: Option<&Baglanti>) -> Result<(), String> {
-        let exe = exe().ok_or("Claude Code bulunamadı (claude komutu PATH'te yok).")?;
+        let exe = exe().ok_or(tr("Claude Code bulunamadı (claude komutu PATH'te yok)."))?;
         let mcp_yolu = match araclar {
-            Some(b) => crate::beyinyeri::mcp_yaz(&b.yapilandirma()).ok_or("Araç yapılandırması yazılamadı.")?.to_string_lossy().into_owned(),
+            Some(b) => crate::beyinyeri::mcp_yaz(&b.yapilandirma()).ok_or(tr("Araç yapılandırması yazılamadı."))?.to_string_lossy().into_owned(),
             None => String::new(),
         };
         let mut child = match komut(exe)?.args(argumanlar(model, araclar, &mcp_yolu)).spawn() {
             Ok(c) => c,
             Err(_) => {
                 crate::beyinyeri::mcp_sil();
-                return Err("Claude Code başlatılamadı.".into());
+                return Err(tr("Claude Code başlatılamadı.").into());
             }
         };
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
-            return Err("Claude Code başlatılamadı.".into());
+            return Err(tr("Claude Code başlatılamadı.").into());
         };
         let (tx, rx) = channel();
         std::thread::Builder::new()
@@ -188,15 +189,15 @@ impl Claude {
                     }
                 }
             })
-            .map_err(|_| "Okuyucu başlatılamadı.".to_owned())?;
+            .map_err(|_| tr("Okuyucu başlatılamadı.").to_owned())?;
         self.pid.store(child.id(), Ordering::SeqCst);
         self.surec = Some(Surec { child, stdin, satirlar: rx, model, araclar: araclar.cloned() });
         Ok(())
     }
 
     fn sor_ac(&mut self, istek: &str, iptal: &AtomicBool) -> Result<String, String> {
-        let s = self.surec.as_mut().ok_or("Süreç yok.")?;
-        s.stdin.write_all(kullanici_satiri(istek).as_bytes()).and_then(|_| s.stdin.flush()).map_err(|_| "İstek Claude Code'a iletilemedi.".to_owned())?;
+        let s = self.surec.as_mut().ok_or(tr("Süreç yok."))?;
+        s.stdin.write_all(kullanici_satiri(istek).as_bytes()).and_then(|_| s.stdin.flush()).map_err(|_| tr("İstek Claude Code'a iletilemedi.").to_owned())?;
         let basla = Instant::now();
         let sinir = if s.araclar.as_ref().is_some_and(|b| b.uzaktan) { UZAKTAN_ZAMAN_ASIMI } else { ZAMAN_ASIMI };
         let mut metin = String::new();
@@ -205,19 +206,19 @@ impl Claude {
                 return Err("Durduruldu.".into());
             }
             if basla.elapsed() > sinir {
-                return Err("Claude cevap vermedi (zaman aşımı).".into());
+                return Err(tr("Claude cevap vermedi (zaman aşımı).").into());
             }
             match s.satirlar.recv_timeout(Duration::from_millis(400)) {
                 Ok(satir) => match satir_oku(&satir) {
                     Olay::Metin(m) => metin.push_str(&m),
                     Olay::Sonuc { metin: son, hata } => {
                         let son = if son.is_empty() { metin } else { son };
-                        return if hata { Err(if son.is_empty() { "Claude hata verdi.".into() } else { son }) } else { Ok(son) };
+                        return if hata { Err(if son.is_empty() { tr("Claude hata verdi.").into() } else { son }) } else { Ok(son) };
                     }
                     Olay::Diger => {}
                 },
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err("Claude Code beklenmedik biçimde kapandı.".into()),
+                Err(RecvTimeoutError::Disconnected) => return Err(tr("Claude Code beklenmedik biçimde kapandı.").into()),
             }
         }
     }
@@ -225,7 +226,7 @@ impl Claude {
 
 impl Beyin for Claude {
     fn ad(&self) -> &'static str {
-        "Claude aboneliği"
+        tr("Claude aboneliği")
     }
 
     fn acik(&self) -> bool {
@@ -246,9 +247,9 @@ impl Beyin for Claude {
 
     fn giris_dene(&self) -> Giris {
         let Some(exe) = exe() else { return Giris::Yok };
-        let Ok(mut c) = komut(exe) else { return Giris::Belirsiz("Zody çalışma klasörü hazırlanamadı.".into()) };
+        let Ok(mut c) = komut(exe) else { return Giris::Belirsiz(tr("Zody çalışma klasörü hazırlanamadı.").into()) };
         c.args(["-p", "--output-format", "stream-json", "--verbose"]).args(temel(Model::Hizli));
-        let Ok(mut child) = c.spawn() else { return Giris::Belirsiz("Claude Code başlatılamadı.".into()) };
+        let Ok(mut child) = c.spawn() else { return Giris::Belirsiz(tr("Claude Code başlatılamadı.").into()) };
         if let Some(mut girdi) = child.stdin.take() {
             let _ = girdi.write_all(b"ok");
         }
@@ -268,7 +269,7 @@ impl Beyin for Claude {
         bitti.store(true, Ordering::SeqCst);
         match cikti {
             Ok(o) => giris_durumu(&String::from_utf8_lossy(&o.stdout)),
-            Err(_) => Giris::Belirsiz("Deneme isteği okunamadı.".into()),
+            Err(_) => Giris::Belirsiz(tr("Deneme isteği okunamadı.").into()),
         }
     }
 

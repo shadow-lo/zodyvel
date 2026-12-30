@@ -12,7 +12,7 @@ import { jobRequest, TEMPLATES, type JobChoice, type JobPlan } from './job-match
 import { defaultName, matchSave, quickReport, type RepoStat, type SavedJob } from './small-jobs';
 import type { Overview } from './localgit';
 import { watchText, type JobEffort, type JobModel, type MergeAsk, type WatchFound } from './jobs';
-import { computerTaskHint } from './remote';
+import { computerTaskHint } from './commands';
 import { context, data } from './store.svelte';
 import type { ControlsState } from './types';
 
@@ -138,6 +138,9 @@ async function showToolCards() {
 }
 
 /** Kullanıcının sözü (yazı ya da bas-konuş). */
+/** Hazır cümleyi yazı satırına koyar; gönderen kullanıcıdır. */
+export const putDraft = (text: string) => void (chat.draft = text);
+
 export async function say(text: string, via: 'text' | 'voice' = 'text') {
   const clean = text.trim().slice(0, 500);
   if (!clean || chat.busy) return;

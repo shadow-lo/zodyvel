@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-calls-action"
+description = "Enables the calls_action command without any pre-configured scope."
+commands.allow = ["calls_action"]
+
+[[permission]]
+identifier = "deny-calls-action"
+description = "Denies the calls_action command without any pre-configured scope."
+commands.deny = ["calls_action"]

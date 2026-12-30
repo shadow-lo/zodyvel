@@ -48,6 +48,27 @@ describe('hesap sayılmayanlar', () => {
   });
 });
 
+describe('hesap: diğer diller', () => {
+  it('İngilizcede nokta ondalık, virgül binlik', () => {
+    expect(calculate('1,234.5+1', 'en-GB')).toBe(1235.5);
+    expect(calculate('1,000*2', 'en-GB')).toBe(2000);
+    expect(calculate('3,5*2', 'en-GB')).toBe(7);
+    expect(calculate('1,2,3+1', 'en-GB')).toBe(null);
+    expect(formatResult(1234.5, 'en-GB')).toBe('1,234.5');
+    expect(copyText(1234.5, 'en-GB')).toBe('1234.5');
+    expect(formatResult(1.5e20, 'en-GB')).toBe('1.500000e+20');
+  });
+  it('boşluklu binlik ve tam genişlikte rakam', () => {
+    for (const tag of ['fr-FR', 'pl-PL', 'ru-RU']) {
+      expect(calculate('12 345,5+1', tag), tag).toBe(12346.5);
+      expect(copyText(12345.5, tag), tag).toBe('12345,5');
+      expect(calculate(`${formatResult(1234567.5, tag)}*2`, tag), tag).toBe(2469135);
+    }
+    expect(calculate('１２＋３', 'ja-JP')).toBe(15);
+    expect(calculate('1 234+1')).toBe(null);
+  });
+});
+
 describe('hesap: biçim', () => {
   it('Türkçe gösterim ve pano metni', () => {
     expect(formatResult(18)).toBe('18');

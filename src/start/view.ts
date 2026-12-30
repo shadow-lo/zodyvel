@@ -13,6 +13,8 @@ export interface StartView {
   foot: number;
   /** Kartın altında Dock'a ayrılan yer (Bant). */
   dock: number;
+  /** Dock kullanımda (güç menüsünde "Dock’u kapat" görünür). */
+  dockOn: boolean;
   glass: boolean;
   /** Yeni cam örneği var. */
   shot: boolean;

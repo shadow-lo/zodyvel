@@ -30,6 +30,7 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_
 use windows::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, w};
 
+use crate::lang::tr;
 use crate::win;
 
 const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
@@ -126,7 +127,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
         f()
     })
     .await
-    .map_err(|_| "İşlem tamamlanamadı.".to_string())
+    .map_err(|_| tr("İşlem tamamlanamadı.").to_string())
 }
 
 fn radios() -> Vec<Radio> {
@@ -185,7 +186,7 @@ fn split_name(kind: Option<&str>, full: Option<&str>) -> (String, Option<String>
             }
         }
         (None, Some(text)) | (Some(text), None) => (text.to_string(), None),
-        (None, None) => ("Ses aygıtı".to_string(), None),
+        (None, None) => (tr("Ses aygıtı").to_string(), None),
     }
 }
 
@@ -232,11 +233,11 @@ fn listed<'a>(outputs: &'a [Output], id: &str) -> Option<&'a Output> {
 }
 
 fn set_output(id: &str) -> Result<(), String> {
-    let list = outputs().map_err(|_| "Ses aygıtları okunamadı.".to_string())?;
+    let list = outputs().map_err(|_| tr("Ses aygıtları okunamadı.").to_string())?;
     if listed(&list, id).is_none() {
-        return Err("Bu ses aygıtı artık kullanılamıyor.".into());
+        return Err(tr("Bu ses aygıtı artık kullanılamıyor.").into());
     }
-    let failed = |_| "Ses çıkışı değiştirilemedi.".to_string();
+    let failed = |_| tr("Ses çıkışı değiştirilemedi.").to_string();
     let policy = PolicyConfig::create().map_err(failed)?;
     let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
     for role in [eConsole, eMultimedia, eCommunications] {
@@ -280,7 +281,7 @@ fn read() -> Controls {
 }
 
 fn set_radio(kind: RadioKind, on: bool) -> Result<(), String> {
-    let denied = || "Windows bu ayarı değiştirmeye izin vermedi.".to_string();
+    let denied = || tr("Windows bu ayarı değiştirmeye izin vermedi.").to_string();
     let access = Radio::RequestAccessAsync().and_then(|op| op.join()).map_err(|_| denied())?;
     if access != RadioAccessStatus::Allowed {
         return Err(denied());
@@ -288,7 +289,7 @@ fn set_radio(kind: RadioKind, on: bool) -> Result<(), String> {
     let radios = radios();
     let targets = of_kind(&radios, kind);
     if targets.is_empty() {
-        return Err("Bu bilgisayarda bulunamadı.".into());
+        return Err(tr("Bu bilgisayarda bulunamadı.").into());
     }
     let state = if on { RadioState::On } else { RadioState::Off };
     for radio in targets {
@@ -301,7 +302,7 @@ fn set_radio(kind: RadioKind, on: bool) -> Result<(), String> {
 }
 
 fn set_volume(level: Option<u8>, muted: Option<bool>) -> Result<(), String> {
-    let (_, endpoint) = endpoint().map_err(|_| "Ses aygıtı bulunamadı.".to_string())?;
+    let (_, endpoint) = endpoint().map_err(|_| tr("Ses aygıtı bulunamadı.").to_string())?;
     unsafe {
         if let Some(level) = level {
             endpoint.SetMasterVolumeLevelScalar(f32::from(level.min(100)) / 100.0, std::ptr::null()).map_err(|e| e.message())?;
@@ -318,7 +319,7 @@ fn set_dark(on: bool) -> Result<(), String> {
     for name in [APPS_LIGHT, SYSTEM_LIGHT] {
         let status = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, PERSONALIZE, name, REG_DWORD.0, Some((&raw const light).cast()), 4) };
         if status != ERROR_SUCCESS {
-            return Err("Tema ayarı yazılamadı.".into());
+            return Err(tr("Tema ayarı yazılamadı.").into());
         }
     }
     // Açık pencereler (Explorer, görev çubuğu, uygulamalar) yeni temaya geçsin; asılı pencere beklenmez.
@@ -351,7 +352,7 @@ pub async fn controls_radio(kind: String, on: bool) -> Result<Controls, String> 
     let kind = match kind.as_str() {
         "wifi" => RadioKind::WiFi,
         "bluetooth" => RadioKind::Bluetooth,
-        _ => return Err("Geçersiz radyo.".into()),
+        _ => return Err(tr("Geçersiz radyo.").into()),
     };
     blocking(move || set_radio(kind, on).map(|()| read())).await?
 }
@@ -381,7 +382,7 @@ pub async fn controls_dark(on: bool) -> Result<Controls, String> {
 
 #[tauri::command]
 pub async fn controls_outputs() -> Result<Vec<Output>, String> {
-    blocking(|| outputs().map_err(|_| "Ses aygıtları okunamadı.".to_string())).await?
+    blocking(|| outputs().map_err(|_| tr("Ses aygıtları okunamadı.").to_string())).await?
 }
 
 #[tauri::command]
@@ -395,8 +396,8 @@ pub async fn controls_output(id: String) -> Result<OutputSwitch, String> {
 
 #[tauri::command]
 pub fn controls_open(page: String) -> Result<(), String> {
-    let uri = settings_page(&page).ok_or("Geçersiz sayfa.")?;
-    if win::shell_open(uri) { Ok(()) } else { Err("Ayarlar açılamadı.".into()) }
+    let uri = settings_page(&page).ok_or(tr("Geçersiz sayfa."))?;
+    if win::shell_open(uri) { Ok(()) } else { Err(tr("Ayarlar açılamadı.").into()) }
 }
 
 // ---------------------------------------------------------------- ekran görüntüsü
@@ -450,13 +451,13 @@ fn grab_screen() -> Result<(Vec<u8>, i32, i32), String> {
         )
     };
     if w <= 0 || h <= 0 {
-        return Err("Ekran boyutu okunamadı.".into());
+        return Err(tr("Ekran boyutu okunamadı.").into());
     }
     let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
     unsafe {
         let screen = GetDC(None);
         if screen.is_invalid() {
-            return Err("Ekran alınamadı.".into());
+            return Err(tr("Ekran alınamadı.").into());
         }
         let mem = CreateCompatibleDC(Some(screen));
         let bmp = CreateCompatibleBitmap(screen, w, h);
@@ -480,7 +481,7 @@ fn grab_screen() -> Result<(Vec<u8>, i32, i32), String> {
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
         if copied.is_err() || rows == 0 {
-            return Err("Ekran görüntüsü alınamadı.".into());
+            return Err(tr("Ekran görüntüsü alınamadı.").into());
         }
     }
     let rgb = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
@@ -493,8 +494,8 @@ fn encode_png(rgb: &[u8], w: i32, h: i32) -> Result<Vec<u8>, String> {
     e.set_color(png::ColorType::Rgb);
     e.set_depth(png::BitDepth::Eight);
     e.set_compression(png::Compression::Fast);
-    let mut writer = e.write_header().map_err(|_| "PNG yazılamadı.".to_owned())?;
-    writer.write_image_data(rgb).map_err(|_| "PNG yazılamadı.".to_owned())?;
+    let mut writer = e.write_header().map_err(|_| tr("PNG yazılamadı.").to_owned())?;
+    writer.write_image_data(rgb).map_err(|_| tr("PNG yazılamadı.").to_owned())?;
     drop(writer);
     Ok(out)
 }
@@ -502,7 +503,7 @@ fn encode_png(rgb: &[u8], w: i32, h: i32) -> Result<Vec<u8>, String> {
 /// Adayı çekimden çıkarır, ekranı alır, eski hâline döndürür ve dosyayı yazar.
 fn take_shot(island: Option<win::Hwnd>) -> Result<std::path::PathBuf, String> {
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
-    let dir = screenshots_dir().ok_or("Ekran Görüntüleri klasörü bulunamadı.")?;
+    let dir = screenshots_dir().ok_or(tr("Ekran Görüntüleri klasörü bulunamadı."))?;
     let hidden = island.is_some_and(|h| unsafe { SetWindowDisplayAffinity(h.raw(), WDA_EXCLUDEFROMCAPTURE) }.is_ok());
     if hidden {
         // DWM yeni ayarı bir sonraki karede uygular.
@@ -521,14 +522,14 @@ fn take_shot(island: Option<win::Hwnd>) -> Result<std::path::PathBuf, String> {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {
                 use std::io::Write;
-                file.write_all(&bytes).map_err(|_| "Dosya yazılamadı.".to_owned())?;
+                file.write_all(&bytes).map_err(|_| tr("Dosya yazılamadı.").to_owned())?;
                 return Ok(path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return Err("Dosya yazılamadı.".into()),
+            Err(_) => return Err(tr("Dosya yazılamadı.").into()),
         }
     }
-    Err("Dosya yazılamadı.".into())
+    Err(tr("Dosya yazılamadı.").into())
 }
 
 /// Tam ekran görüntüsü alır; dönen değer yalnız dosya adıdır (yol arayüze gitmez).
@@ -544,13 +545,13 @@ pub async fn controls_screenshot(window: tauri::WebviewWindow) -> Result<String,
 /// Son çekilen görüntüyü açar (`file`) ya da Gezgin'de seçili gösterir (`folder`). Başka yol kabul edilmez.
 #[tauri::command]
 pub fn controls_screenshot_open(target: String) -> Result<(), String> {
-    let path = LAST_SHOT.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or("Görüntü bulunamadı.")?;
+    let path = LAST_SHOT.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or(tr("Görüntü bulunamadı."))?;
     if !path.is_file() {
-        return Err("Görüntü taşınmış ya da silinmiş.".into());
+        return Err(tr("Görüntü taşınmış ya da silinmiş.").into());
     }
     match target.as_str() {
         "file" => {
-            if win::shell_open(&path.to_string_lossy()) { Ok(()) } else { Err("Görüntü açılamadı.".into()) }
+            if win::shell_open(&path.to_string_lossy()) { Ok(()) } else { Err(tr("Görüntü açılamadı.").into()) }
         }
         "folder" => {
             use std::os::windows::process::CommandExt;
@@ -558,9 +559,9 @@ pub fn controls_screenshot_open(target: String) -> Result<(), String> {
                 .raw_arg(format!("/select,\"{}\"", path.display()))
                 .spawn()
                 .map(|_| ())
-                .map_err(|_| "Klasör açılamadı.".into())
+                .map_err(|_| tr("Klasör açılamadı.").into())
         }
-        _ => Err("Geçersiz istek.".into()),
+        _ => Err(tr("Geçersiz istek.").into()),
     }
 }
 

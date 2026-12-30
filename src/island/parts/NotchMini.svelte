@@ -75,7 +75,7 @@
     return clockText(Math.max(0, to - from));
   });
   const statusText = $derived(
-    !session ? '' : session.status === 'running' ? (session.holding ? 'Arka planda' : 'Çalışıyor') : session.status === 'waiting_input' ? 'Seni bekliyor' : session.status === 'error' ? 'Hata' : session.step === 'Durduruldu' ? 'Durduruldu' : 'Bitti',
+    !session ? '' : session.status === 'running' ? (session.holding ? 'Arka planda' : 'Çalışıyor') : session.status === 'waiting_input' ? 'Seni bekliyor' : session.status === 'error' ? 'Hata' : session.stopped ? 'Durduruldu' : 'Bitti',
   );
   /** Tek sakin satır: tur sürerken anlık adım, bitince son cevabın başı (Markdown işaretleri atılır). */
   const detail = $derived.by(() => {

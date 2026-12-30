@@ -1,4 +1,4 @@
-// Kendiliğinden çıkan sahneler (Noel ağacı, kış daveti) için: Windows rahatsız edilmek istiyor mu?
+// Kendiliğinden çıkan sahne (kış daveti) için: Windows rahatsız edilmek istiyor mu?
 import { call } from '../../lib/ipc';
 
 /** Tam ekran uygulama, sunum ya da sessiz saatler. */

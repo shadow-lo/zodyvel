@@ -123,7 +123,7 @@
     <div class="fld">
       <span class="lb"></span>
       <span class="row">
-        {#each DAYS as d, i (d)}
+        {#each DAYS as d, i (i)}
           {@const on = f.repeat === 'weekdays' ? i < 5 : (f.days & (1 << i)) !== 0}
           <button class="dd" class:on disabled={f.repeat === 'weekdays'} onclick={() => toggleDay(i)}>{d}</button>
         {/each}

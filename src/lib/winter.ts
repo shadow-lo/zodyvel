@@ -10,8 +10,6 @@ export const WINTER_WAIT_MS = 4000;
 export const WINTER_IDLE_MS = 60_000;
 /** Evet'ten sonraki kısa yazı. */
 export const WINTER_BYE_MS = 2600;
-/** Noel ağacı davetten en az bu kadar sonra çıkar. */
-export const WINTER_REST_MS = 60_000;
 
 /** '': bu soru daha değerlendirilmedi; 'due': sorulacak; 'done': soruldu ya da hiç sorulmayacak. */
 export type WinterAsk = '' | 'due' | 'done';

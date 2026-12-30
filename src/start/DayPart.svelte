@@ -20,7 +20,7 @@
   {#if feeds.weather && sd.weather}<em><SkyIcon at={sd.weather} size={18} /><span {...ledText(!!px?.on, deg(sd.weather.temp))}>{deg(sd.weather.temp)}</span></em>{/if}
 </div>
 <div class="week">
-  {#each ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'] as d (d)}<span>{d}</span>{/each}
+  {#each ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'] as d, i (i)}<span>{d}</span>{/each}
   {#each week(now) as d (d.day)}<b class:today={d.today}>{d.day}</b>{/each}
 </div>
 {#if line}

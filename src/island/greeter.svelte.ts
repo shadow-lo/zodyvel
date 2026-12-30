@@ -6,7 +6,6 @@ import { inTauri } from '../lib/ipc';
 import { HELLO_MS, HELLO_WIDE, OOBE_SIZE, PEEK, peekPlan, SETUP_LIST, startupGreeting, WAKE_ASK, WAKE_HI, WAKE_HI_MS, type Greeting } from '../lib/peek';
 import { data, saveSettings } from '../lib/store.svelte';
 import { themeOf } from '../lib/theme';
-import { TREE_SIZE } from '../lib/tree';
 import { WINTER_SIZE } from '../lib/winter';
 import { MINI, type Size } from './levels';
 
@@ -29,7 +28,6 @@ export class Greeter {
   #holdTimer: ReturnType<typeof setTimeout> | undefined;
   #helloTimer: ReturnType<typeof setTimeout> | undefined;
   #wakeTimer: ReturnType<typeof setTimeout> | undefined;
-  #treeTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** `open`: mini açılır (Island'da `pointer('hover')`). */
   constructor(open: () => void) {
@@ -60,25 +58,10 @@ export class Greeter {
     if (this.#ready && !welcomed && this.greeting !== 'tour' && this.greeting !== 'wake' && this.greeting !== 'oobe') {
       this.cancel();
       this.#endHello();
-      this.endTree();
       this.winter(false);
       if (this.#cockpit()) this.#tour();
       else this.greeting = 'oobe';
     }
-  }
-
-  /** Noel ağacı: `ms` sonra kendi kapanır. Ne zaman çıkacağına shell/tree.svelte.ts karar verir. */
-  tree(ms: number): void {
-    this.cancel();
-    this.greeting = 'tree';
-    clearTimeout(this.#treeTimer);
-    this.#treeTimer = setTimeout(() => this.endTree(), ms);
-  }
-
-  /** Süre doldu, ağaca tıklandı ya da önemli bir şey geldi. */
-  endTree(): void {
-    clearTimeout(this.#treeTimer);
-    if (this.greeting === 'tree') this.greeting = null;
   }
 
   /** Kış daveti açılır ya da biter. Kararı shell/winter.svelte.ts verir. */
@@ -103,7 +86,7 @@ export class Greeter {
   enter(hoverDelayMs: number, notice: boolean, urgent = notice): boolean {
     // Tur ve uyanış girişi üstlenir: uyanışta mini açılmaz, kullanıcı tıklayınca tur gelir. Uyanışı yalnız
     // gerçek bir bildirim (onay, bitti, OSD, uzaktan kontrol) bölebilir; boş Zody hapı ya da müzik bölmez.
-    if (this.greeting === 'tour' || ((this.greeting === 'wake' || this.greeting === 'oobe' || this.greeting === 'tree' || this.greeting === 'winter') && !urgent)) return true;
+    if (this.greeting === 'tour' || ((this.greeting === 'wake' || this.greeting === 'oobe' || this.greeting === 'winter') && !urgent)) return true;
     const island = data.settings.island;
     const click = island.reveal === 'click';
     if (this.greeting === 'hello') {
@@ -172,7 +155,6 @@ export class Greeter {
     if (this.greeting === 'tour') return this.tourKind === 'list' ? SETUP_LIST : MINI;
     // Uyanış çentiğin canlı hapının (boş gözler, müzik, çalışan ajan) önüne geçer; gerçek bildirim önde kalır.
     if (this.greeting === 'oobe') return level > 0 || urgent ? null : OOBE_SIZE;
-    if (this.greeting === 'tree') return level > 0 || urgent || dock ? null : TREE_SIZE;
     if (this.greeting === 'winter') return level > 0 || urgent ? null : WINTER_SIZE;
     if (this.greeting === 'wake') return level > 0 || urgent ? null : this.wakeAsk ? WAKE_ASK : WAKE_HI;
     if (level > 0 || notice || dock) return null;

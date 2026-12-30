@@ -10,7 +10,8 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, WebviewWindow};
 
-use super::{icons, jumplist, peek, tray, winwatch};
+use super::{endtask, icons, jumplist, peek, tray, winwatch};
+use crate::lang::{tr, trf};
 use crate::win;
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -151,7 +152,7 @@ pub async fn dock_menu(app: AppHandle, window: WebviewWindow, key: String, left:
 fn build(app: &AppHandle, label: &str, key: &str) -> Menu {
     let _com = icons::com();
     let item = winwatch::item_at(label, key).or_else(|| winwatch::item(key));
-    let name = item.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Uygulama".into());
+    let name = item.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Uygulama").into());
     let windows: Vec<Win> = item
         .map(|i| i.windows)
         .unwrap_or_default()
@@ -163,15 +164,15 @@ fn build(app: &AppHandle, label: &str, key: &str) -> Menu {
         .collect();
     let open = windows.len();
 
-    let mut main = vec![if open > 0 { Row::new("new", key, "plus", "Yeni pencere") } else { Row::new("new", key, "window", "Aç") }];
+    let mut main = vec![if open > 0 { Row::new("new", key, "plus", tr("Yeni pencere")) } else { Row::new("new", key, "window", tr("Aç")) }];
     if super::pin_id(key).is_some() {
-        main.push(Row::new("unpin", key, "unpin", "Dock'tan çıkar"));
+        main.push(Row::new("unpin", key, "unpin", tr("Dock'tan çıkar")));
     } else if super::loose_target(key).is_some() {
-        main.push(Row::new("pin", key, "pin", "Dock'a ekle"));
+        main.push(Row::new("pin", key, "pin", tr("Dock'a ekle")));
     }
     if super::program_path(app, key).is_some() {
-        main.push(Row::new("admin", key, "shield", "Yönetici olarak çalıştır"));
-        main.push(Row::new("reveal", key, "folder", "Dosya konumunu aç"));
+        main.push(Row::new("admin", key, "shield", tr("Yönetici olarak çalıştır")));
+        main.push(Row::new("reveal", key, "folder", tr("Dosya konumunu aç")));
     }
     let mut sections = vec![Section { title: None, rows: main }];
 
@@ -193,14 +194,14 @@ fn build(app: &AppHandle, label: &str, key: &str) -> Menu {
     // Görevler en üstte (ör. "Yeni gizli pencere"), sonra sabitlenenler ve uygulamanın kendi bölümleri.
     let (tasks, categories): (Vec<_>, Vec<_>) = custom.into_iter().partition(|s| s.title == jumplist::TASKS);
     for section in tasks {
-        sections.push(jump(&section.title, section.items.into_iter().flatten().collect()));
+        sections.push(jump(tr(jumplist::TASKS), section.items.into_iter().flatten().collect()));
     }
-    sections.push(jump("Sabitlenmiş", pinned));
+    sections.push(jump(tr("Sabitlenmiş"), pinned));
     for section in categories {
         sections.push(jump(&section.title, section.items.into_iter().flatten().collect()));
     }
     let mut paths = Vec::new();
-    for (title, list) in [("Son kullanılanlar", recent), ("Sık kullanılanlar", frequent.into_iter().take(3).collect())] {
+    for (title, list) in [(tr("Son kullanılanlar"), recent), (tr("Sık kullanılanlar"), frequent.into_iter().take(3).collect())] {
         let rows = list
             .into_iter()
             .map(|doc| {
@@ -211,13 +212,16 @@ fn build(app: &AppHandle, label: &str, key: &str) -> Menu {
         sections.push(Section { title: Some(title.into()), rows });
     }
     if open > 1 {
-        sections.push(Section { title: None, rows: vec![Row::new("close", key, "close", "Bütün pencereleri kapat").danger()] });
+        sections.push(Section { title: None, rows: vec![Row::new("close", key, "close", tr("Bütün pencereleri kapat")).danger()] });
+    }
+    if let Some(end) = endtask::row(super::current_prefs(app).end_task && open > 0, key) {
+        sections.push(Section { title: None, rows: vec![end] });
     }
     sections.retain(|s| !s.rows.is_empty());
 
     let note = match open {
-        0 => "Kapalı".to_owned(),
-        n => format!("{n} pencere açık"),
+        0 => tr("Kapalı").to_owned(),
+        n => trf!("{0} pencere açık", n),
     };
     Menu { view: View { key: key.to_owned(), name, note, icon: None, windows, sections }, docs: paths, jumps }
 }
@@ -232,10 +236,10 @@ pub fn dock_menu_get() -> Option<View> {
 pub fn dock_menu_pick(app: AppHandle, id: String) -> Result<(), String> {
     let target = {
         let menu = locked(&MENU);
-        let shown = menu.as_ref().filter(|m| m.view.has(&id)).ok_or("Menü öğesi bulunamadı.")?;
+        let shown = menu.as_ref().filter(|m| m.view.has(&id)).ok_or(tr("Menü öğesi bulunamadı."))?;
         shown.target(&id)
     };
-    let (action, value) = id.split_once('|').ok_or("Menü öğesi bulunamadı.")?;
+    let (action, value) = id.split_once('|').ok_or(tr("Menü öğesi bulunamadı."))?;
     // Tepsi simgesinde paneli `tray::menu_pick` kapatır: uygulama, Zodyvel hâlâ öndeyken öne getirilmeli.
     if !action.starts_with("tray-") {
         super::dock_flyout_hide(app.clone());
@@ -267,7 +271,7 @@ fn act(app: AppHandle, action: &str, value: String, target: Option<Target>) -> R
         "close" => super::dock_close(value),
         "win" => {
             if let Ok(hwnd) = value.parse() {
-                win::bring_to_front(hwnd);
+                win::bring_to_front_soon(hwnd);
             }
         }
         "admin" => {

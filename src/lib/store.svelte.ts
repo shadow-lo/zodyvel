@@ -23,6 +23,7 @@ import { diffPatch } from './patch';
 import { visibleTabs, type Tab } from './tabs';
 import { themeOf } from './theme';
 import { flatTabs } from './tabbar';
+import { compactTabs } from './sade';
 import { demoUsage, usageSpans, type UsageSpans, type UsageSummary } from './usage';
 import type { Attachment } from './write';
 import type { HeldResult } from './notice';
@@ -619,6 +620,9 @@ class Context implements IslandContext {
     const mail = data.settings.appearance.look === 'new' && f.sources && f.sourceMail;
     // T2 Sekmeler teması: Raf modülü açıksa sekmesi hep durur (simge sırası kaymasın); sıra Modüller sayfasından.
     const flat = themeOf(data.settings.appearance.layout).groups === 'flat';
+    // Sade: sabit sıra; ajanda ve yapılacaklar Bugün ekranının içinde.
+    if (themeOf(data.settings.appearance.layout).compact)
+      return compactTabs({ music: m.music, mail, today: m.today || m.agenda, zody: f.zodyChat, meters: m.today, modes: m.modes, shelf: f.shelf, github: data.settings.appearance.look === 'new' && f.sources && f.sourceGithub, pc: m.system });
     // Zody sohbeti modüle bağlı değil: özellik açıksa her zaman en sağda.
     // Sekmeler › Açılış ekranı "Karşılama Ekranı": karşılama AI sekmesinde durur; AI modülü kapalı olsa da sekme
     // kalır (karşılama kartları kendi modüllerine bakar, AI kartı o zaman hiç çizilmez).
@@ -631,7 +635,8 @@ class Context implements IslandContext {
     const clock = themeOf(data.settings.appearance.layout).home === 'clock';
     // Kokpit'te onay da Kokpit minisinde görünür (K3: ada yalnız onayı gösterir), AI sayfasına atlanmaz.
     // Karşılama Ekranı seçiliyse üzerine gelince hep o açılır (çalan şarkı zaten orada kart olarak durur).
-    const welcome = themeOf(data.settings.appearance.layout).groups === 'flat' && data.settings.appearance.tabsHome === 'welcome';
+    const theme = themeOf(data.settings.appearance.layout);
+    const welcome = theme.groups === 'flat' && !theme.compact && data.settings.appearance.tabsHome === 'welcome';
     return this.#cockpit ? 'cockpit' : this.approvals.length ? 'ai' : clock ? 'clock' : welcome ? 'ai' : preferMusic ? 'music' : this.#m.agents ? 'ai' : (this.tabs[0] ?? 'ai');
   });
   mood = $derived(
@@ -818,6 +823,7 @@ export async function limitChoice(session: AgentSession, resume: boolean): Promi
       if (resume) {
         target.status = 'running';
         target.step = 'Kaldığı yerden devam ediyor';
+        target.resumed = true;
       }
     }
     return null;

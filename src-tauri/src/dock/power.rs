@@ -3,6 +3,7 @@
 //! Yalnız belgeli yollar: `LockWorkStation` (user32, `rundll32` ile), `SetSuspendState`, Windows'un `shutdown.exe`'si.
 
 use tauri::{AppHandle, WebviewWindow};
+use crate::lang::tr;
 
 /// Paneldeki seçim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,11 +75,11 @@ fn menu_option(key: windows::core::PCWSTR) -> Option<u32> {
 #[tauri::command]
 pub fn dock_power(app: AppHandle, window: WebviewWindow, choice: String) -> Result<(), String> {
     if window.label() != super::FLYOUT {
-        return Err("Bu pencere güç seçeneklerini kullanamaz.".into());
+        return Err(tr("Bu pencere güç seçeneklerini kullanamaz.").into());
     }
     let power = Power::parse(&choice);
     if power.is_none() && choice != "taskbar" {
-        return Err("Geçersiz seçim.".into());
+        return Err(tr("Geçersiz seçim.").into());
     }
     super::dock_flyout_hide(app.clone());
     match power {

@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 
+use crate::lang::{key, tr};
 use crate::sources::model::{AccountLine, CAT_ITEMS, MAIL_CATS, MAIL_KEYS, MAX_ITEMS, MailAccount, MailCat, merge_mail};
 use crate::sources::{Source, SourceItem, publish};
 use crate::{debuglog, secrets};
@@ -51,8 +52,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
 /// Bu oturumda okundu yapılıp listede soluk kalan en çok satır.
 const KEEP_READ: usize = 3;
 
-const UNREACHABLE: &str = "Gmail'e ulaşılamıyor. Bağlantı gelince yeniden denenecek.";
-const OFFLINE: &str = "Gmail'e şu an bağlı değil.";
+const UNREACHABLE: &str = key("Gmail'e ulaşılamıyor. Bağlantı gelince yeniden denenecek.");
+const OFFLINE: &str = key("Gmail'e şu an bağlı değil.");
 
 enum Req {
     Preview(u32, Sender<Result<String, String>>),
@@ -95,10 +96,10 @@ impl Mail {
         let (reply, answer) = mpsc::channel();
         {
             let runs = lock(&self.runs);
-            let run = runs.iter().find(|r| r.slot == slot).ok_or(OFFLINE)?;
-            run.tx.send(Ev::Req(make(reply))).map_err(|_| OFFLINE)?;
+            let run = runs.iter().find(|r| r.slot == slot).ok_or(tr(OFFLINE))?;
+            run.tx.send(Ev::Req(make(reply))).map_err(|_| tr(OFFLINE))?;
         }
-        answer.recv_timeout(REQUEST_TIMEOUT).map_err(|_| "Gmail yanıt vermedi.".to_owned())?
+        answer.recv_timeout(REQUEST_TIMEOUT).map_err(|_| tr("Gmail yanıt vermedi.").to_owned())?
     }
 }
 
@@ -108,7 +109,7 @@ fn item_id(slot: usize, uid: u32) -> String {
 }
 
 fn parse_id(item_id: &str) -> Result<(usize, u32), String> {
-    let unknown = || "Bilinmeyen ileti.".to_owned();
+    let unknown = || tr("Bilinmeyen ileti.").to_owned();
     let (slot, uid) = item_id.split_once(':').ok_or_else(unknown)?;
     Ok((slot.parse().map_err(|_| unknown())?, uid.parse().map_err(|_| unknown())?))
 }
@@ -158,7 +159,7 @@ impl Source for Mail {
                     let mut board = lock(&self.board);
                     if let Some(a) = board.iter_mut().find(|a| a.line.slot as usize == slot) {
                         a.line.status = "error".into();
-                        a.line.error = Some(UNREACHABLE.into());
+                        a.line.error = Some(tr(UNREACHABLE).into());
                     }
                     publish(merge_mail(&board));
                 }
@@ -200,11 +201,11 @@ impl Source for Mail {
                             .find(|i| i.id == item_id)
                             .and_then(|i| i.url.clone())
                     })
-                    .ok_or("Bilinmeyen ileti.")?;
+                    .ok_or(tr("Bilinmeyen ileti."))?;
                 drop(board);
                 // Adresi biz kurduk (web_url); yine de yalnız Gmail'in kendi adresi açılır.
                 if !url.starts_with("https://mail.google.com/") || !crate::win::shell_open(&url) {
-                    return Err("Tarayıcı açılamadı.".into());
+                    return Err(tr("Tarayıcı açılamadı.").into());
                 }
                 Ok(())
             }
@@ -212,7 +213,7 @@ impl Source for Mail {
                 let (slot, uid) = parse_id(item_id)?;
                 self.request(slot, |reply| Req::MarkRead(uid, reply))
             }
-            _ => Err("Bu eylem mailde yok.".into()),
+            _ => Err(tr("Bu eylem mailde yok.").into()),
         }
     }
 
@@ -331,7 +332,7 @@ impl Worker {
                     }
                     let wait = BACKOFF[failures.min(BACKOFF.len() - 1)];
                     failures += 1;
-                    self.error(UNREACHABLE);
+                    self.error(tr(UNREACHABLE));
                     Some(wait)
                 }
             };
@@ -438,11 +439,11 @@ impl Worker {
                     Ok(())
                 }
                 Err(Fail::No(_)) => {
-                    let _ = reply.send(Err("İleti bulunamadı (silinmiş olabilir).".into()));
+                    let _ = reply.send(Err(tr("İleti bulunamadı (silinmiş olabilir).").into()));
                     Ok(())
                 }
                 Err(e) => {
-                    let _ = reply.send(Err("Önizleme alınamadı.".into()));
+                    let _ = reply.send(Err(tr("Önizleme alınamadı.").into()));
                     Err(e)
                 }
             },
@@ -458,11 +459,11 @@ impl Worker {
                     self.sync(client)
                 }
                 Err(Fail::No(_)) => {
-                    let _ = reply.send(Err("Okundu yapılamadı.".into()));
+                    let _ = reply.send(Err(tr("Okundu yapılamadı.").into()));
                     Ok(())
                 }
                 Err(e) => {
-                    let _ = reply.send(Err("Okundu yapılamadı.".into()));
+                    let _ = reply.send(Err(tr("Okundu yapılamadı.").into()));
                     Err(e)
                 }
             },
@@ -522,8 +523,8 @@ impl Worker {
     fn item(&self, m: imap::Message) -> SourceItem {
         SourceItem {
             id: item_id(self.slot, m.uid),
-            title: if m.from.is_empty() { "(gönderen yok)".into() } else { m.from },
-            summary: if m.subject.is_empty() { "(konu yok)".into() } else { m.subject },
+            title: if m.from.is_empty() { tr("(gönderen yok)").into() } else { m.from },
+            summary: if m.subject.is_empty() { tr("(konu yok)").into() } else { m.subject },
             time_ms: m.time_ms,
             unread: !m.seen,
             tag: None,
@@ -537,8 +538,8 @@ impl Worker {
 /// Bağlantı yokken gelen isteği yanıtlar.
 fn refuse(req: Req) {
     match req {
-        Req::Preview(_, reply) => drop(reply.send(Err(OFFLINE.into()))),
-        Req::MarkRead(_, reply) => drop(reply.send(Err(OFFLINE.into()))),
+        Req::Preview(_, reply) => drop(reply.send(Err(tr(OFFLINE).into()))),
+        Req::MarkRead(_, reply) => drop(reply.send(Err(tr(OFFLINE).into()))),
         Req::Refresh => {}
     }
 }

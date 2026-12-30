@@ -20,8 +20,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State};
 
+use crate::lang::tr;
 use crate::debuglog;
 pub use list::Shelf;
+pub(crate) use send::clipboard::set_text as copy_text;
 use list::{Drag, react};
 
 pub struct ShelfHub {
@@ -225,7 +227,7 @@ pub fn shelf_target(hub: State<'_, Arc<ShelfHub>>, session: Option<String>) {
 #[tauri::command]
 pub async fn shelf_send(app: AppHandle, session: String, ids: Vec<u64>) -> Result<send::Sent, String> {
     if !crate::settings::current(&app).features.shelf {
-        return Err("Dosya rafı kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
     }
     let hub = app.state::<Arc<ShelfHub>>().inner().clone();
     let paths = hub.lock().paths(&ids);
@@ -257,14 +259,14 @@ pub fn shelf_remove(hub: State<'_, Arc<ShelfHub>>, id: Option<u64>) -> Shelf {
 
 /// Raf öğesinin dosya yolu (telefona gönder gibi komutlar ham yol değil öğe kimliği alır; denetim D7).
 pub fn path_of(app: &AppHandle, id: u64) -> Result<String, String> {
-    let hub = app.try_state::<Arc<ShelfHub>>().ok_or("Dosya rafı hazır değil.")?;
+    let hub = app.try_state::<Arc<ShelfHub>>().ok_or(tr("Dosya rafı hazır değil."))?;
     if !hub.loaded.load(Ordering::Relaxed) {
-        return Err("Dosya rafı kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
     }
-    let path = hub.lock().paths(&[id]).pop().ok_or("Raf öğesi bulunamadı.")?;
+    let path = hub.lock().paths(&[id]).pop().ok_or(tr("Raf öğesi bulunamadı."))?;
     if !Path::new(&path).exists() {
         prune(&hub);
-        return Err("Dosya artık yerinde değil.".into());
+        return Err(tr("Dosya artık yerinde değil.").into());
     }
     Ok(path)
 }
@@ -273,12 +275,12 @@ pub fn path_of(app: &AppHandle, id: u64) -> Result<String, String> {
 #[tauri::command]
 pub fn shelf_reveal(hub: State<'_, Arc<ShelfHub>>, id: u64) -> Result<(), String> {
     if !hub.loaded.load(Ordering::Relaxed) {
-        return Err("Dosya rafı kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
     }
-    let path = hub.lock().paths(&[id]).pop().ok_or("Raf öğesi bulunamadı.")?;
+    let path = hub.lock().paths(&[id]).pop().ok_or(tr("Raf öğesi bulunamadı."))?;
     if !Path::new(&path).exists() {
         prune(&hub);
-        return Err("Dosya artık yerinde değil.".into());
+        return Err(tr("Dosya artık yerinde değil.").into());
     }
     // Boşluklu yol ("Yeni klasör") Command::arg ile tırnaklanınca Gezgin seçimi anlamaz; ham argüman şart.
     use std::os::windows::process::CommandExt;
@@ -299,7 +301,7 @@ fn prune(hub: &ShelfHub) {
 pub async fn shelf_drag_out(app: AppHandle, ids: Vec<u64>) -> Result<bool, String> {
     let hub = app.state::<Arc<ShelfHub>>().inner().clone();
     if !crate::settings::current(&app).features.shelf {
-        return Err("Dosya rafı kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
     }
     let paths: Vec<String> = hub.lock().paths(&ids).into_iter().filter(|p| Path::new(p).exists()).collect();
     if paths.len() < ids.len() {
@@ -325,7 +327,7 @@ pub async fn shelf_drag_out(app: AppHandle, ids: Vec<u64>) -> Result<bool, Strin
         .map_err(|e| e.to_string())?
         .map_err(|e| {
             debuglog::line(format!("shelf: sürükleme başlamadı {e}"));
-            "Dosya sürüklenemedi.".to_string()
+            tr("Dosya sürüklenemedi.").to_string()
         })
 }
 

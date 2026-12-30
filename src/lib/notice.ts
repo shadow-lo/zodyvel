@@ -15,7 +15,7 @@ import { saidLine } from './said';
 import { lateLine, pick, TONE } from './tone';
 import type { Tab } from './island-machine';
 import { focusStepText, minutesText } from './today';
-import type { AgentSession, AgentStatus, ApprovalRequest, Battery, EventDue, FocusStep, MeterDone, ModeDone, ModeIcon, ZodyMood } from './types';
+import type { AgentSession, AgentStatus, ApprovalRequest, Battery, EventDue, FocusStep, MeterDone, ModeDone, ModeIcon, MsgApp, ZodyMood } from './types';
 
 export interface Notice {
   /** Değişince geliş animasyonu yeniden oynar. */
@@ -36,7 +36,7 @@ export interface Notice {
   /** Tuşa basınca çıkan anlık not (ses kapalı, pencere yok): kartta düğmesi olmaz. */
   quick?: boolean;
   /** Windows bildirimi (win-notes.ts): hangi uygulamadan geldiği ve açılacak bildirimin kimliği. */
-  win?: { id: number; app: string; aumid: string };
+  win?: { id: number; app: string; aumid: string; /** Mesaj kartı (messages.ts). */ msg?: MsgApp };
   /** Bir AI oturumundan (İş bitiren kart): proje, kısa bilgi ("14 dk · 3 dosya") ve ne olduğu; kart bunları yazar. */
   ai?: { session: string; project: string; meta: string; said: string };
   /** Küçültülmüş (ya da Rahatsız etme'de bekleyen) onay isteği: hapta "proje bekliyor" ve kalan süre yazar. */
@@ -163,15 +163,12 @@ export interface NoticeInput {
  * Durumu bitti/hata'ya yeni geçen oturumlar. Önceki durumu bilinmeyen oturum (ilk yükleme, yeni
  * oturum) olay üretmez: Zodyvel açılınca eski bitmiş oturumlar için bildirim yağmaz.
  */
-/** Durdurulan turun adım yazısı (Rust State::stopped ve uzaktan oturumda kullanıcı kesince). */
-export const STOPPED = 'Durduruldu';
-
 export function agentEvents(previous: ReadonlyMap<string, AgentStatus>, agents: AgentSession[], now: number): AgentEvent[] {
   return agents
     .filter(a => {
       const before = previous.get(a.id);
       // Kullanıcının durdurduğu tur (mini AI › Durdur, "Durduruldu") bitti bildirimi ve sesi çıkarmaz.
-      if (a.step === STOPPED) return false;
+      if (a.stopped) return false;
       return before !== undefined && before !== a.status && (a.status === 'done' || a.status === 'error');
     })
     .map(a => ({

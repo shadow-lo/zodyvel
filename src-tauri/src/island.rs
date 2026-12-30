@@ -13,6 +13,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::core::Interface;
 
+use crate::lang::tr;
 use crate::display::{self, Mode};
 use crate::pointer;
 use crate::settings::IslandPrefs;
@@ -266,7 +267,7 @@ pub fn island_update(
         }
     }
     if level > 2 || !valid_rect(x, y, w, h) || settle.is_some_and(|f| !valid_rect(f.x, f.y, f.w, f.h) || f.ms > 5_000) {
-        return Err("Geçersiz ada geometrisi".into());
+        return Err(tr("Geçersiz ada geometrisi").into());
     }
     let hit = HitRect { x, y, w, h };
     let (hwnd, wake_memory, opening, place, turned) = shared.with(|s| {
@@ -479,6 +480,20 @@ pub fn summon(app: &AppHandle) {
     shared.wake();
 }
 
+/// Oturumun kartını adada açar (çember menü, terminali bulunamayan oturum). Kullanıcı açıkça istedi: ada gizliyse de çıkar.
+pub fn show_session(app: &AppHandle, session: String) {
+    #[derive(Clone, Serialize)]
+    struct Msg {
+        action: &'static str,
+        id: String,
+    }
+    if let Some(shared) = app.try_state::<Shared>() {
+        prewarm(app, &shared);
+    }
+    summon(app);
+    let _ = app.emit_to(LABEL, "island://shortcut", Msg { action: "session", id: session });
+}
+
 /// Bu ekranın Dock'undan açılmış ada ekranda mı (`dock/tuck.rs`: Dock bu sürede saklanmaz).
 pub fn open_at_dock(monitor: Rect) -> bool {
     SHARED.get().is_some_and(|shared| shared.with(|s| s.place == Place::Dock && s.level > 0 && s.monitor == Some(monitor)))
@@ -578,6 +593,10 @@ pub fn island_screens() -> Vec<Screen> {
     let mut monitors = win::monitors();
     monitors.sort_by_key(|m| (m.rect.left, m.rect.top));
     monitors.iter().map(|m| Screen { id: m.id.clone(), label: display::label(m), primary: m.primary }).collect()
+}
+
+pub fn user_hidden(app: &AppHandle) -> bool {
+    app.state::<Shared>().with(|s| s.user_hidden)
 }
 
 /// Tepsiden gizle/göster. Görünürlüğü imleç iş parçacığı uygular.

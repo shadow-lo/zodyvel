@@ -13,6 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::core::{self, Status};
+use crate::lang::{tr, trf};
 
 pub const STATUS_TIMEOUT: Duration = Duration::from_secs(20);
 pub const COMMIT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -93,7 +94,7 @@ pub fn run_env(git: &Path, repo: &Path, args: &[&str], input: Option<&[u8]>, tim
         // Konsol penceresi açılmasın.
         command.creation_flags(0x0800_0000);
     }
-    let mut child = command.spawn().map_err(|_| "Git başlatılamadı.".to_string())?;
+    let mut child = command.spawn().map_err(|_| tr("Git başlatılamadı.").to_string())?;
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
         let bytes = bytes.to_vec();
         std::thread::spawn(move || {
@@ -120,10 +121,10 @@ pub fn run_env(git: &Path, repo: &Path, args: &[&str], input: Option<&[u8]>, tim
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Git zamanında bitmedi; işlem durduruldu.".into());
+                return Err(tr("Git zamanında bitmedi; işlem durduruldu.").into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-            Err(_) => return Err("Git beklenirken hata oldu.".into()),
+            Err(_) => return Err(tr("Git beklenirken hata oldu.").into()),
         }
     };
     let stdout = reader.join().unwrap_or_default();
@@ -172,7 +173,7 @@ fn in_progress(git: &Path, repo: &Path) -> bool {
 pub fn commit(git: &Path, repo: &Path, message: &str, picked: &[String], allow_sensitive: &[String]) -> Result<String, String> {
     let message = core::clean_message(message)?;
     if in_progress(git, repo) {
-        return Err("Depoda yarım kalmış birleştirme ya da rebase var; önce GitHub Desktop'ta bitir.".into());
+        return Err(tr("Depoda yarım kalmış birleştirme ya da rebase var; önce GitHub Desktop'ta bitir.").into());
     }
     let st = status(git, repo)?;
     let (add, paths) = core::plan_commit(&st, picked, allow_sensitive)?;
@@ -190,7 +191,7 @@ pub fn commit(git: &Path, repo: &Path, message: &str, picked: &[String], allow_s
 /// taşınamayan dosyaya dokunulmaz ve iş orada durur. Dönüş: geri alınan dosya sayısı.
 pub fn discard(git: &Path, repo: &Path, picked: &[String]) -> Result<usize, String> {
     if in_progress(git, repo) {
-        return Err("Depoda yarım kalmış birleştirme ya da rebase var; önce GitHub Desktop'ta bitir.".into());
+        return Err(tr("Depoda yarım kalmış birleştirme ya da rebase var; önce GitHub Desktop'ta bitir.").into());
     }
     let st = status(git, repo)?;
     // Önce tüm seçimi denetle (geçersiz yol varsa hiçbir şey değişmez).
@@ -220,8 +221,8 @@ pub fn discard(git: &Path, repo: &Path, picked: &[String]) -> Result<usize, Stri
         checked(run(git, repo, args, Some(&core::pathspec(&restore)), COMMIT_TIMEOUT)?)?;
     }
     match failed {
-        Some(e) if done == 0 => Err(format!("Geri Dönüşüm Kutusu'na taşınamadı, hiçbir şey değişmedi. {e}")),
-        Some(e) => Err(format!("{done} dosya geri alındı; sonrakilere dokunulmadı. Taşınamayan: {e}")),
+        Some(e) if done == 0 => Err(trf!("Geri Dönüşüm Kutusu'na taşınamadı, hiçbir şey değişmedi. {0}", e)),
+        Some(e) => Err(trf!("{0} dosya geri alındı; sonrakilere dokunulmadı. Taşınamayan: {1}", done, e)),
         None => Ok(done),
     }
 }
@@ -229,7 +230,7 @@ pub fn discard(git: &Path, repo: &Path, picked: &[String]) -> Result<usize, Stri
 /// Dosyayı Geri Dönüşüm Kutusu'na taşır.
 #[cfg(windows)]
 fn to_trash(file: &Path) -> Result<(), String> {
-    if crate::win::recycle(file) { Ok(()) } else { Err("Geri Dönüşüm Kutusu'na taşınamadı (dosya açık olabilir).".into()) }
+    if crate::win::recycle(file) { Ok(()) } else { Err(tr("Geri Dönüşüm Kutusu'na taşınamadı (dosya açık olabilir).").into()) }
 }
 
 /// Windows dışı (yalnız testler): geçici bir "çöp" klasörüne taşır.
@@ -251,7 +252,7 @@ pub fn fetch(git: &Path, repo: &Path, token: Option<&str>) -> Result<(), String>
 /// commitlenmemiş değişikliğin üzerine yazmaz (öyleyse git durur, hiçbir şey değişmez).
 pub fn pull(git: &Path, repo: &Path, token: Option<&str>) -> Result<(), String> {
     if in_progress(git, repo) {
-        return Err("Depoda yarım kalmış birleştirme ya da rebase var; önce GitHub Desktop'ta bitir.".into());
+        return Err(tr("Depoda yarım kalmış birleştirme ya da rebase var; önce GitHub Desktop'ta bitir.").into());
     }
     let (remote, _) = push_target(git, repo)?;
     net(git, repo, &["fetch", "--quiet", "--no-recurse-submodules", "--", &remote], Some(&remote), token, FETCH_TIMEOUT)?;
@@ -263,13 +264,13 @@ fn push_target(git: &Path, repo: &Path) -> Result<(String, String), String> {
     let branch = run(git, repo, &["symbolic-ref", "--quiet", "--short", "HEAD"], None, STATUS_TIMEOUT)?;
     let branch = text(&branch);
     if branch.is_empty() {
-        return Err("Şu an bir dalda değilsin (ayrık HEAD); GitHub Desktop'ta bir dala geç.".into());
+        return Err(tr("Şu an bir dalda değilsin (ayrık HEAD); GitHub Desktop'ta bir dala geç.").into());
     }
     let get = |key: String| run(git, repo, &["config", "--get", &key], None, STATUS_TIMEOUT).map(|o| text(&o));
     let remote = get(format!("branch.{branch}.remote"))?;
     let merge = get(format!("branch.{branch}.merge"))?;
     if remote.is_empty() || remote == "." || !merge.starts_with("refs/heads/") {
-        return Err("Bu dal GitHub'da yok. GitHub Desktop'ta bir kez \"Publish branch\" de.".into());
+        return Err(tr("Bu dal GitHub'da yok. GitHub Desktop'ta bir kez \"Publish branch\" de.").into());
     }
     Ok((remote, merge))
 }

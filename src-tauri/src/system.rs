@@ -39,6 +39,7 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFOR
 use windows::core::Interface;
 use windows::core::{PCWSTR, w};
 
+use crate::lang::tr;
 use crate::win;
 
 /// 100'ün üstündeki değerleri kesme (turbo frekansta yardımcı program %100'ü aşabilir; biz sonra sınırlarız).
@@ -78,11 +79,13 @@ pub struct SystemLoad {
 
 /// `SystemHub::widgets` içinde Başlat menüsünün biti.
 const MENU: u8 = 16;
+/// Dock'un Sistem panelinin biti.
+const PANEL: u8 = 32;
 
 pub struct SystemHub {
     /// 0: kimse bakmıyor · 1: CPU/RAM/GPU · 2: + en çok bellek kullanan uygulamalar
     watch: AtomicU8,
-    /// Sistem widget'ı görünür mü: bit 1 masaüstü penceresi, bit 2 çekmece (W5), 4 ve 8 dock, 16 Başlat menüsü.
+    /// Sistem widget'ı görünür mü: bit 1 masaüstü penceresi, bit 2 çekmece (W5), 4 ve 8 dock, 16 Başlat menüsü, 32 Dock paneli.
     widgets: AtomicU8,
     worker: thread::Thread,
 }
@@ -110,6 +113,7 @@ pub fn widgets_system(window: WebviewWindow, hub: State<'_, Arc<SystemHub>>, on:
         // Dock karosu: ana dock ve diğer ekranlar ayrı (biri çekilince öbürünün ölçümü durmasın).
         crate::dock::LABEL => 4u8,
         crate::start::LABEL => MENU,
+        crate::dock::FLYOUT => PANEL,
         label if crate::dock::is_dock(label) => 8u8,
         _ => return,
     };
@@ -146,6 +150,7 @@ fn other_wanted(app: &AppHandle, mask: u8) -> bool {
     (mask & 2 != 0 && app.get_webview_window(crate::widgets::DRAWER).is_some_and(|w| w.is_visible().unwrap_or(false)))
         || (mask & 12 != 0 && !crate::dock::tile_labels(app).is_empty())
         || menu_wanted(mask, crate::start::is_open())
+        || (mask & PANEL != 0 && crate::dock::panel_open("system"))
 }
 
 fn desktop_wanted(app: &AppHandle, mask: u8) -> bool {
@@ -246,7 +251,7 @@ pub async fn input_back() {
 
 #[tauri::command]
 pub fn open_task_manager() -> Result<(), String> {
-    if win::shell_open("taskmgr.exe") { Ok(()) } else { Err("Görev Yöneticisi açılamadı".into()) }
+    if win::shell_open("taskmgr.exe") { Ok(()) } else { Err(tr("Görev Yöneticisi açılamadı").into()) }
 }
 
 fn run(app: AppHandle) {
@@ -608,7 +613,7 @@ fn display_name(process: &str) -> String {
         ("code", "Visual Studio Code"),
         ("spotify", "Spotify"),
         ("discord", "Discord"),
-        ("explorer", "Dosya Gezgini"),
+        ("explorer", tr("Dosya Gezgini")),
         ("msedgewebview2", "WebView2"),
         ("claude", "Claude"),
         ("codex", "Codex"),
@@ -616,7 +621,7 @@ fn display_name(process: &str) -> String {
         ("steam", "Steam"),
         ("unity", "Unity"),
         ("msmpeng", "Microsoft Defender"),
-        ("searchhost", "Windows Arama"),
+        ("searchhost", tr("Windows Arama")),
         ("ms-teams", "Microsoft Teams"),
         ("onedrive", "OneDrive"),
         ("whatsapp", "WhatsApp"),

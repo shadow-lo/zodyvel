@@ -59,9 +59,14 @@ pub fn item_icon_url(parsing_name: &str) -> Option<String> {
 /// `item_icon_url`, ama saklamadan: uzun listelerin simgeleri burada birikmesin (Başlat menüsü).
 pub fn item_icon_fresh(parsing_name: &str) -> Option<String> {
     use base64::Engine;
-    let (w, h, rgba) = item_rgba(parsing_name)?;
-    let png = crate::apps::png_rgba(w, h, &rgba);
+    let png = item_png(parsing_name)?;
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+}
+
+/// Kabuk öğesinin simgesi, PNG baytları; saklanmaz.
+pub fn item_png(parsing_name: &str) -> Option<Vec<u8>> {
+    let (w, h, rgba) = item_rgba(parsing_name)?;
+    Some(crate::apps::png_rgba(w, h, &rgba))
 }
 
 fn item_rgba(parsing_name: &str) -> Option<(u32, u32, Vec<u8>)> {

@@ -4,6 +4,7 @@
   // adaya da uygulanır. Veri alanları aynı: appearance.layout, appearance.theme, appearance.surface. Rengi kendinden olan
   // temada (Piksel) vurgu, ada rengi ve zemin satırları yerine o temanın renkleri çıkar (appearance.pixelTone).
   import { data } from '../../lib/store.svelte';
+  import { READY } from '../../lib/i18n';
   import { addApp, appHue, appIcon, appLetter, isWebApp, moveApp, pickApp, removeApp } from '../../lib/apps.svelte';
   import { MAX_APPS } from '../../lib/types';
   import { pixelToneById } from '../../lib/pixel';
@@ -48,6 +49,17 @@
 </header>
 
 <section class="group">
+  <h3>Dil</h3>
+  <label class="row">
+    <span class="tx"><b>Arayüz dili</b><small>Bütün pencereler hemen yenilenir. AI'ların yazdıkları ve proje adların olduğu gibi kalır</small></span>
+    <select aria-label="Arayüz dili" value={data.settings.language ?? 'tr'} onchange={e => update(n => (n.language = e.currentTarget.value))}>
+      <option value="auto">Windows ile aynı</option>
+      {#each READY as l (l.id)}<option value={l.id} lang={l.id}>{l.name}</option>{/each}
+    </select>
+  </label>
+</section>
+
+<section class="group">
   <h3>Tema</h3>
   <div class="layouts" role="radiogroup" aria-label="Tema" style:--a={accent.accent} style:--a2={accent.accent2} style:--isl={island}>
     {#each LAYOUTS as l (l.id)}
@@ -58,6 +70,8 @@
               <i class="eye"></i><i class="card"></i>
             {:else if l.id === 'clock'}
               <i class="big"></i><i class="c1"></i><i class="c2"></i>
+            {:else if l.id === 'sade'}
+              <i class="t0"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="t4"></i><i class="l1"></i><i class="l2"></i>
             {:else if l.id === 'tabs' || l.id === 'pixel'}
               <i class="t0"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="t4"></i><i class="t5"></i><i class="pa"></i><i class="pb"></i>
             {:else}
@@ -79,8 +93,8 @@
       <input class="switch" type="checkbox" role="switch" checked={data.settings.features.recall} onchange={e => update(n => (n.features.recall = e.currentTarget.checked))} />
     </label>
   {/if}
-  {#if def.groups === 'flat'}
-    <!-- Sekmeler düzenine (Sekmeler, Piksel) özel: ilk sekmenin açılış ekranı. Diğer temaların kendi ana ekranı var (Zody'de karşılama zaten
+  {#if def.groups === 'flat' && !def.compact}
+    <!-- Sekmeler düzenine (Sekmeler, Piksel) özel: ilk sekmenin açılış ekranı; Sade'de ana ekran yok. Diğer temaların kendi ana ekranı var (Zody'de karşılama zaten
          mini sahne, Saat'te saat, Kokpit'te Kokpit); orada bu seçenek yok. -->
     <div class="row">
       <span class="tx"><b>Açılış ekranı</b><small>İlk sekmede ne açılsın · AI Yöneticisi: oturumlar ve ayrıntı · Karşılama Ekranı: müzik, takvim, hava, su gibi seçtiğin parçalar</small></span>
@@ -172,6 +186,17 @@
 </section>
 
 <style>
+  select {
+    flex: none;
+    max-width: 200px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-12);
+  }
   .note {
     margin: 0;
     padding: 0 16px 10px;
@@ -345,6 +370,23 @@
   .pv.pixel .pa,
   .pv.pixel .pb {
     background: color-mix(in srgb, var(--pa) 10%, var(--psky));
+  }
+  /* Sade: aynı çubuk, küçük ada, kart yerine iki satır. */
+  .pv.sade .isl {
+    width: 58%;
+    height: 42px;
+  }
+  .pv.sade .l1,
+  .pv.sade .l2 {
+    left: 12%;
+    top: 20px;
+    width: 76%;
+    height: 5px;
+    border-radius: 2.5px;
+  }
+  .pv.sade .l2 {
+    top: 29px;
+    width: 52%;
   }
   .px-tone {
     display: inline-flex;

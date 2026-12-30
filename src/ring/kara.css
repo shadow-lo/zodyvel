@@ -1,0 +1,21 @@
+/* Kara: siyah zemin, üstten ışık alan dilimler, seçilende öğenin renginde parıltı. */
+.t-kara { --txt: #f0f0f5; --sub: #b4b8c8; --warn: #ffc857; --rim: rgb(255 255 255 / 0.075); --gap: #17171f; }
+.t-kara .disc { background: #050508; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.13), 0 14px 52px rgb(0 0 0 / 0.5); }
+.t-kara .plate path { fill: #050508; stroke: rgb(255 255 255 / 0.13); }
+.t-kara .plate { filter: drop-shadow(0 14px 26px rgb(0 0 0 / 0.5)); }
+.t-kara .wd { fill: url(#ring-kara); }
+.t-kara .wd.far { fill: url(#ring-kara-far); }
+.t-kara .wo { stroke: rgb(255 255 255 / 0.55); filter: drop-shadow(0 0 11px color-mix(in srgb, var(--c) 55%, transparent)); }
+.t-kara .s0 { stop-color: color-mix(in oklab, var(--c) 74%, #1a1038); }
+.t-kara .s1 { stop-color: var(--c); }
+.t-kara .s2 { stop-color: color-mix(in oklab, var(--c) 72%, #fff); }
+.t-kara .chev { fill: var(--c); stroke: var(--c); stroke-width: 2; stroke-linejoin: round; }
+.t-kara .wg.sel .chev { opacity: 0; }
+.t-kara .core { fill: #000; stroke: rgb(255 255 255 / 0.16); }
+.t-kara .sel .st { border-color: var(--ink); }
+.t-kara .sel .st.n { background: var(--ink); color: #fff; }
+
+.t-kara .frame { position: absolute; inset: 0; border-radius: 16px; padding: 3.5px; background: linear-gradient(165deg, #d2caff, #8f80f2 45%, #5a4db4); box-shadow: 0 4px 12px rgb(0 0 0 / 0.4); }
+.t-kara .frame > div { position: relative; height: 100%; border-radius: 12.5px; background: linear-gradient(150deg, #23243a 0, #07070d 42%); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.53); }
+.t-kara .eyes { position: absolute; left: 50%; top: 50%; width: 22px; height: 15px; margin: -7.5px 0 0 -11px; display: flex; justify-content: space-between; }
+.t-kara .eyes i { width: 7px; height: 15px; border-radius: 4px; background: linear-gradient(#ffe6a6, #ffc04a); box-shadow: 0 0 9px 1px rgb(255 190 80 / 0.55); }

@@ -21,8 +21,8 @@
   import { aiLines, areaPath, calendarTile, doneShare, githubTile, limitRows, tileTitle, warmthPath, type TileAct, type TileData } from './tile-view';
   import { formW, TILES, type TileId } from './tiles';
 
-  type Props = { id: TileId; form: string; small?: boolean; data: TileData; act?: boolean; onact?: (what: TileAct) => void; onart?: () => void };
-  let { id, form, small = false, data, act = false, onact, onart }: Props = $props();
+  type Props = { id: TileId; form: string; small?: boolean; data: TileData; act?: boolean; open?: boolean; onact?: (what: TileAct) => void; onart?: () => void };
+  let { id, form, small = false, data, act = false, open = false, onact, onart }: Props = $props();
 
   // Dock'un ve ayar panelindeki önizlemenin Piksel görünümü (pixel-dock.css).
   const px = usePixel();
@@ -75,7 +75,7 @@
   $effect(() => () => clearTimeout(undoTimer));
 
   const press = () => (id === 'water' && act ? drink() : onact?.('press'));
-  const what = $derived(act && TILES[id].act ? TILES[id].act : 'Adada aç');
+  const what = $derived(act && TILES[id].act ? TILES[id].act : 'Panel aç');
   const sys = (i: number) => system?.[i]?.value ?? '–';
 </script>
 
@@ -104,7 +104,7 @@
   </svg>
 {/snippet}
 
-<div class="tl t-{id}" class:mini class:small style:width="{formW(id, form, small)}px" title={tileTitle(id, data)}>
+<div class="tl t-{id}" class:mini class:small class:open style:width="{formW(id, form, small)}px" title={tileTitle(id, data)}>
   <!-- Dolgular: yazıların arkasında, yalnız transform ile değişir. -->
   {#if id === 'water'}
     <span class="fx level" style:transform="translateY({100 - level * 100}%)" aria-hidden="true"></span>
@@ -121,12 +121,12 @@
   {:else if git?.bars.length}
     <span class="strip" aria-hidden="true">{#each git.bars as tone, i (i)}<i style:background={TONES[tone]}></i>{/each}</span>
   {/if}
-  {#if onact}<button type="button" class="hit" onclick={press} aria-label="{TILES[id].name}: {tileTitle(id, data)}. {what}"></button>{/if}
+  {#if onact}<button type="button" class="hit" aria-expanded={act ? undefined : open} onclick={press} aria-label="{TILES[id].name}: {tileTitle(id, data)}. {what}"></button>{/if}
 
   {#if id === 'ai'}
     {#if form === 'limit'}
       {#if limits}
-        <span class="bars">{#each limits as r (r.label)}{@render bar(r.label, r.left, r.tone === 'bad' ? 'var(--red)' : r.tone === 'warn' ? 'var(--amber)' : null)}{/each}</span>
+        <span class="bars">{#each limits as r, i (i)}{@render bar(r.label, r.left, r.tone === 'bad' ? 'var(--red)' : r.tone === 'warn' ? 'var(--amber)' : null)}{/each}</span>
       {:else}{@render two('Hak bilinmiyor', 'Henüz veri yok')}{/if}
     {:else}
       <span class="face"><Zody mood={MOOD[data.zody.state]} size={small ? 24 : 38} /></span>
@@ -135,7 +135,7 @@
       {:else if ai}{@render two(ai.a, ai.b)}{/if}
     {/if}
   {:else if id === 'music'}
-    <svelte:element this={onart ? 'button' : 'span'} class="art" class:bare={!data.artUrl} role={onart ? undefined : 'presentation'} type={onart ? 'button' : undefined} onclick={onart} aria-label={onart ? 'Çalan uygulamaya geç' : undefined}>
+    <svelte:element this={onart ? 'button' : 'span'} class="art" class:bare={!data.artUrl} role={onart ? undefined : 'presentation'} type={onart ? 'button' : undefined} onclick={onart} aria-label={onart ? 'Panel aç' : undefined}>
       {#if data.artUrl}<img src={data.artUrl} alt="" draggable="false" />{:else}<Px name="note" size={small ? 14 : 21}><Glyph name="note" size={small ? 15 : 21} /></Px>{/if}
     </svelte:element>
     {#if form === 'ad'}
@@ -256,6 +256,13 @@
     transition: opacity 140ms ease;
   }
   .hit:hover::after {
+    opacity: 1;
+  }
+  /* Paneli açık olan karo. */
+  .tl.open {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  .open .hit::after {
     opacity: 1;
   }
   .hit:focus-visible {

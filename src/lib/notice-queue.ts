@@ -161,6 +161,6 @@ export function noticeOf(e: Entry, opts: { warm?: boolean; doneSummary?: boolean
           reminder: src.type === 'reminder' ? src.reminder : null,
         }) as Notice);
   // Aynı saatte başka plan da varsa (Rust tek olayda sayısını verir) yazıda söylenir; köşedeki sayı sıranındır.
-  const extra = [n.more > 0 ? `+${n.more} plan daha` : '', e.folded > 0 ? `+${e.folded} bildirim daha` : ''].filter(Boolean);
+  const extra = [n.more > 0 ? `+${n.more} plan daha` : '', e.folded > 0 ? n.win?.msg ? `+${e.folded} mesaj daha` : `+${e.folded} bildirim daha` : ''].filter(Boolean);
   return { ...n, more: 0, detail: [n.detail, ...extra].filter(Boolean).join(' · ') };
 }

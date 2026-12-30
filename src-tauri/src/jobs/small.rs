@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter};
 
 use super::defter::mask;
 use super::level::{Effort, Model};
+use crate::lang::{tr, trf};
 use crate::sources::github::zody::{Feed, valid_repo};
 use crate::store::{self, Kind, Read};
 
@@ -32,11 +33,14 @@ const KEYS: [&str; 3] = ["sıradaki adım", "siradaki adim", "sonraki adım"];
 /// Sonuçtan "Sıradaki adım: …" satırı (son geçen). Markdown süsü atılır, sırlar maskelenir, kısaltılır.
 pub fn next_step(result: &str) -> Option<String> {
     let lines: Vec<&str> = result.lines().collect();
+    // Seçili dildeki yazımı da tanınır (`lang::prompt` yapay zekâdan bunu ister).
+    let shown = tr("Sıradaki adım").to_lowercase();
     let strip = |l: &str| l.trim().trim_start_matches(['#', '>', '-', '*', ' ', '•']).replace("**", "").replace("__", "").trim().to_owned();
     for (i, raw) in lines.iter().enumerate().rev() {
         let line = strip(raw);
         // Karakterle karşılaştır: küçük harfe çevirme Türkçe harflerde uzunluğu değiştirebilir.
-        let Some(n) = KEYS.iter().map(|k| k.chars().count()).find(|&n| KEYS.contains(&line.chars().take(n).collect::<String>().to_lowercase().as_str())) else {
+        let head = |k: &&str| line.chars().take(k.chars().count()).collect::<String>().to_lowercase() == **k;
+        let Some(n) = KEYS.iter().copied().chain([shown.as_str()]).find(head).map(|k| k.chars().count()) else {
             continue;
         };
         let tail: String = line.chars().skip(n).collect();
@@ -94,11 +98,11 @@ pub fn request(s: &Saved) -> Result<(String, Option<Feed>), String> {
         "free" => None,
         "report" => Some(Feed::Repos),
         "forks" if s.repo == "*" => Some(Feed::AllForks),
-        _ if !valid_repo(&s.repo) => return Err("Kayıtlı işin deposu yok.".into()),
+        _ if !valid_repo(&s.repo) => return Err(tr("Kayıtlı işin deposu yok.").into()),
         "forks" => Some(Feed::Forks { repo: s.repo.clone() }),
         "issues" => Some(Feed::Issues { repo: s.repo.clone() }),
         "pulls" => Some(Feed::Pulls { repo: s.repo.clone() }),
-        _ => return Err("Bu iş kaydedilemez.".into()),
+        _ => return Err(tr("Bu iş kaydedilemez.").into()),
     };
     let brief = BRIEFS.iter().find(|(t, _)| *t == s.template).map(|(_, b)| *b);
     Ok((brief.map_or_else(|| s.ask.clone(), |b| format!("{}
@@ -116,21 +120,21 @@ pub fn check(mut s: Saved) -> Result<Saved, String> {
     s.ask = mask(&tidy(&s.ask, ASK_MAX));
     s.repo = s.repo.trim().to_owned();
     if s.name.chars().count() < 2 {
-        return Err("Kayda kısa bir ad ver.".into());
+        return Err(tr("Kayda kısa bir ad ver.").into());
     }
     if s.ask.chars().count() < 4 {
-        return Err("Kaydedilecek iş boş.".into());
+        return Err(tr("Kaydedilecek iş boş.").into());
     }
     if !TEMPLATES.contains(&s.template.as_str()) {
-        return Err("Bu iş kaydedilemez.".into());
+        return Err(tr("Bu iş kaydedilemez.").into());
     }
     if !(s.repo.is_empty() || s.repo == "*" && s.template == "forks" || valid_repo(&s.repo)) {
-        return Err("Geçersiz depo adı.".into());
+        return Err(tr("Geçersiz depo adı.").into());
     }
     if let Some(w) = s.when
         && (w.days == 0 || w.days > 0x7f || w.hour > 23 || w.minute > 59)
     {
-        return Err("Zaman anlaşılmadı.".into());
+        return Err(tr("Zaman anlaşılmadı.").into());
     }
     Ok(s)
 }
@@ -144,7 +148,7 @@ pub fn upsert(list: &mut Vec<Saved>, mut s: Saved, now: u64) -> Result<u64, Stri
         return Ok(old.id);
     }
     if list.len() >= SAVED_MAX {
-        return Err(format!("En çok {SAVED_MAX} iş kaydedebilirim; önce birini sil."));
+        return Err(trf!("En çok {0} iş kaydedebilirim; önce birini sil.", SAVED_MAX));
     }
     s.id = list.iter().map(|o| o.id).max().unwrap_or(0) + 1;
     s.created = now;
@@ -174,7 +178,7 @@ fn save(app: &AppHandle, list: &[Saved]) -> Result<(), String> {
     if let Some(dir) = path().parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    store::write(SAVED, &path(), list).map_err(|_| "Kayıt yazılamadı.".to_owned())?;
+    store::write(SAVED, &path(), list).map_err(|_| tr("Kayıt yazılamadı.").to_owned())?;
     let _ = app.emit("jobs-saved-changed", list);
     Ok(())
 }

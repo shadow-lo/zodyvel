@@ -32,7 +32,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 0 16px 0 10px;
+    padding: 0 calc(16px + var(--pv-room, 0px)) 0 10px;
     width: max-content;
     min-width: 200px;
     margin: 0 auto;

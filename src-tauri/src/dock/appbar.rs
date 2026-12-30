@@ -26,7 +26,7 @@ use crate::win::{Hwnd, Rect};
 /// büyütülmüş pencerede zaten alta çekildiği için orada da pencere küçülmez. Önizleme, menü ve paneller ayrı penceredir.
 pub const DOCK_LOW: f64 = 48.0;
 pub const DOCK_TALL: f64 = 76.0;
-/// Yüzen görünümlerde (Kapsül, Üç ada) dock ile ekranın alt kenarı arasındaki boşluk; pencere bu kadar uzar.
+/// Yüzen görünümlerde (Kapsül, Üç ada, Köşeler) dock ile ekranın alt kenarı arasındaki boşluk; pencere bu kadar uzar.
 pub const DOCK_GAP: f64 = 12.0;
 static LOGICAL: AtomicU32 = AtomicU32::new((DOCK_TALL + DOCK_GAP) as u32);
 static FLOATING: AtomicBool = AtomicBool::new(true);

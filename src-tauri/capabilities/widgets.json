@@ -10,6 +10,7 @@
     "core:app:default",
     "allow-agents-focus",
     "allow-get-settings",
+    "allow-lang-get",
     "allow-music-control",
     "allow-music-focus",
     "allow-music-snapshot",

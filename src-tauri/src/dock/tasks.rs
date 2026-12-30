@@ -135,16 +135,25 @@ pub enum Click {
     Minimize(u64),
 }
 
-/// Tek pencere: önde değilse öne, öndeyse küçült. Birden çok pencere: öndekinden sonrakine geç (döner).
-pub fn click(windows: &[u64], foreground: Option<u64>) -> Click {
+/// Tek pencere: önde değilse öne, öndeyse küçült. Birden çok pencere: biri öndeyse sonrakine geç (döner), hiçbiri
+/// önde değilse en son kullanılanı (`recent`, en yeni başta) öne getir.
+pub fn click(windows: &[u64], foreground: Option<u64>, recent: &[u64]) -> Click {
     match windows {
         [] => Click::Launch,
         [only] if foreground == Some(*only) => Click::Minimize(*only),
         [only] => Click::Focus(*only),
         many => match foreground.and_then(|f| many.iter().position(|w| *w == f)) {
             Some(i) => Click::Focus(many[(i + 1) % many.len()]),
-            None => Click::Focus(many[0]),
+            None => Click::Focus(recent.iter().copied().find(|r| many.contains(r)).unwrap_or(many[0])),
         },
+    }
+}
+
+/// Pencere öne geldi: kullanım sırasının başına geçer (en yeni başta).
+pub fn touch(recent: &mut Vec<u64>, hwnd: u64) {
+    if recent.first() != Some(&hwnd) {
+        recent.retain(|h| *h != hwnd);
+        recent.insert(0, hwnd);
     }
 }
 
@@ -285,12 +294,28 @@ mod tests {
 
     #[test]
     fn click_behaviour() {
-        assert_eq!(click(&[], None), Click::Launch);
-        assert_eq!(click(&[5], None), Click::Focus(5));
-        assert_eq!(click(&[5], Some(5)), Click::Minimize(5));
-        assert_eq!(click(&[5, 6, 7], Some(9)), Click::Focus(5));
-        assert_eq!(click(&[5, 6, 7], Some(6)), Click::Focus(7));
-        assert_eq!(click(&[5, 6, 7], Some(7)), Click::Focus(5), "başa döner");
+        assert_eq!(click(&[], None, &[]), Click::Launch);
+        assert_eq!(click(&[5], None, &[]), Click::Focus(5));
+        assert_eq!(click(&[5], Some(5), &[5]), Click::Minimize(5));
+        assert_eq!(click(&[5, 6, 7], Some(9), &[]), Click::Focus(5));
+        assert_eq!(click(&[5, 6, 7], Some(6), &[6, 5]), Click::Focus(7), "biri öndeyken sırayla gezer");
+        assert_eq!(click(&[5, 6, 7], Some(7), &[7, 6]), Click::Focus(5), "başa döner");
+    }
+
+    #[test]
+    fn click_returns_to_last_used_window() {
+        let mut recent = Vec::new();
+        // İkinci pencere kullanıldı, sonra başka uygulamaya (9) geçildi.
+        [5, 6, 9].into_iter().for_each(|h| touch(&mut recent, h));
+        assert_eq!(recent, [9, 6, 5]);
+        assert_eq!(click(&[5, 6], Some(9), &recent), Click::Focus(6));
+        // Hepsi küçültüldü, önde pencere yok.
+        assert_eq!(click(&[5, 6], None, &recent), Click::Focus(6));
+        // Birinci yeniden kullanılınca o gelir; aynı pencere iki kez yazılmaz.
+        touch(&mut recent, 5);
+        touch(&mut recent, 5);
+        assert_eq!(recent, [5, 9, 6]);
+        assert_eq!(click(&[5, 6], None, &recent), Click::Focus(5));
     }
 
     #[test]

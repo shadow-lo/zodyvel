@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use crate::lang::{tr, trf};
 
 /// Bir depoda listelenen en çok değişiklik (fazlası yalnız sayı olarak döner).
 pub const MAX_FILES: usize = 300;
@@ -166,10 +167,10 @@ pub fn clean_message(message: &str) -> Result<String, String> {
     let text: String = text.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect();
     let text = text.trim();
     if text.is_empty() {
-        return Err("Commit mesajını yaz.".into());
+        return Err(tr("Commit mesajını yaz.").into());
     }
     if text.chars().count() > MAX_MESSAGE {
-        return Err("Commit mesajı çok uzun.".into());
+        return Err(tr("Commit mesajı çok uzun.").into());
     }
     Ok(text.to_owned())
 }
@@ -179,19 +180,19 @@ pub fn clean_message(message: &str) -> Result<String, String> {
 /// Dönüş: (eklenecek izlenmeyen dosyalar, commit yolları).
 pub fn plan_commit(status: &Status, picked: &[String], allow_sensitive: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
     if status.conflicts() {
-        return Err("Depoda çözülmemiş çakışma var; önce GitHub Desktop'ta çöz.".into());
+        return Err(tr("Depoda çözülmemiş çakışma var; önce GitHub Desktop'ta çöz.").into());
     }
     if picked.is_empty() {
-        return Err("Commitlenecek dosya seçilmedi.".into());
+        return Err(tr("Commitlenecek dosya seçilmedi.").into());
     }
     let mut add = Vec::new();
     let mut paths = BTreeSet::new();
     for p in picked {
         let Some(f) = status.files.iter().find(|f| &f.path == p) else {
-            return Err("Seçilen dosyalardan biri artık değişmiş görünmüyor; Yenile'ye bas.".into());
+            return Err(tr("Seçilen dosyalardan biri artık değişmiş görünmüyor; Yenile'ye bas.").into());
         };
         if f.sensitive && !allow_sensitive.contains(p) {
-            return Err(format!("Hassas dosya onaysız seçildi: {}", f.path));
+            return Err(trf!("Hassas dosya onaysız seçildi: {0}", f.path));
         }
         if f.kind == "untracked" {
             add.push(f.path.clone());
@@ -215,16 +216,16 @@ pub struct Discard {
 /// Seçilen dosyaların değişikliklerini geri alma planı. Çakışmalı dosya ve listede olmayan yol reddedilir.
 pub fn plan_discard(status: &Status, picked: &[String]) -> Result<Discard, String> {
     if status.conflicts() {
-        return Err("Depoda çözülmemiş çakışma var; önce GitHub Desktop'ta çöz.".into());
+        return Err(tr("Depoda çözülmemiş çakışma var; önce GitHub Desktop'ta çöz.").into());
     }
     if picked.is_empty() {
-        return Err("Geri alınacak dosya seçilmedi.".into());
+        return Err(tr("Geri alınacak dosya seçilmedi.").into());
     }
     let mut plan = Discard::default();
     let mut restore = BTreeSet::new();
     for p in picked {
         let Some(f) = status.files.iter().find(|f| &f.path == p) else {
-            return Err("Seçilen dosyalardan biri artık değişmiş görünmüyor; Yenile'ye bas.".into());
+            return Err(tr("Seçilen dosyalardan biri artık değişmiş görünmüyor; Yenile'ye bas.").into());
         };
         if f.kind != "deleted" {
             plan.trash.push(f.path.clone());
@@ -295,29 +296,29 @@ pub fn explain(stderr: &str) -> String {
     let s = stderr.to_lowercase();
     let has = |w: &[&str]| w.iter().any(|x| s.contains(x));
     if has(&["please tell me who you are", "unable to auto-detect email", "empty ident"]) {
-        "Git'te adın ve e-postan ayarlı değil. GitHub Desktop › File › Options › Git'ten bir kez ayarla.".into()
+        tr("Git'te adın ve e-postan ayarlı değil. GitHub Desktop › File › Options › Git'ten bir kez ayarla.").into()
     } else if auth_failed(stderr) {
-        "GitHub girişi bulunamadı. Ayarlar > Kaynaklar > GitHub'da GitHub'ı bağla (token \"repo\" izniyle) ya da Git for Windows'u kurup bir kez giriş yap.".into()
+        tr("GitHub girişi bulunamadı. Ayarlar > Kaynaklar > GitHub'da GitHub'ı bağla (token \"repo\" izniyle) ya da Git for Windows'u kurup bir kez giriş yap.").into()
     } else if has(&["not possible to fast-forward", "diverging branches"]) {
-        "Hem sende hem GitHub'da yeni commit var (dallar ayrışmış); birleştirmeyi GitHub Desktop'ta yap.".into()
+        tr("Hem sende hem GitHub'da yeni commit var (dallar ayrışmış); birleştirmeyi GitHub Desktop'ta yap.").into()
     } else if has(&["would be overwritten by merge", "would be overwritten by checkout"]) {
-        "Gelen değişiklikler senin commitlenmemiş dosyalarına dokunuyor; önce onları commitle ya da geri al.".into()
+        tr("Gelen değişiklikler senin commitlenmemiş dosyalarına dokunuyor; önce onları commitle ya da geri al.").into()
     } else if has(&["non-fast-forward", "fetch first", "[rejected]", "rejected"]) {
-        "GitHub'da senin bilgisayarında olmayan commitler var. Önce Pull yap.".into()
+        tr("GitHub'da senin bilgisayarında olmayan commitler var. Önce Pull yap.").into()
     } else if has(&["could not resolve host", "unable to access", "connection timed out", "failed to connect"]) {
-        "GitHub'a ulaşılamadı; internet bağlantını kontrol et.".into()
+        tr("GitHub'a ulaşılamadı; internet bağlantını kontrol et.").into()
     } else if has(&["index.lock", "another git process"]) {
-        "Başka bir Git işlemi sürüyor (GitHub Desktop olabilir). Biraz sonra yeniden dene.".into()
+        tr("Başka bir Git işlemi sürüyor (GitHub Desktop olabilir). Biraz sonra yeniden dene.").into()
     } else if has(&["nothing to commit", "no changes added to commit", "nothing added to commit"]) {
-        "Commitlenecek değişiklik kalmadı; Yenile'ye bas.".into()
+        tr("Commitlenecek değişiklik kalmadı; Yenile'ye bas.").into()
     } else if has(&["hook"]) {
-        "Deponun commit kancası (hook) işlemi durdurdu.".into()
+        tr("Deponun commit kancası (hook) işlemi durdurdu.").into()
     } else if has(&["gpg failed", "signing failed"]) {
-        "Commit imzalanamadı (GPG).".into()
+        tr("Commit imzalanamadı (GPG).").into()
     } else if has(&["large files", "exceeds github's file size limit", "gh001"]) {
-        "GitHub çok büyük dosyayı reddetti (100 MB sınırı).".into()
+        tr("GitHub çok büyük dosyayı reddetti (100 MB sınırı).").into()
     } else {
-        let line = strip_credentials(stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Git hata verdi."));
+        let line = strip_credentials(stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(tr("Git hata verdi.")));
         let line = line.trim_start_matches("fatal: ").trim_start_matches("error: ");
         line.chars().take(200).collect()
     }

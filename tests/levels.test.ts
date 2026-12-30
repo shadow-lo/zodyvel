@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { barFor, HIDDEN, FLAT_GAP, FLAT_H, hasSubRow, insetFor, LARGEST, MINI, morphArea, NOTCH, OVERSHOOT, radiusFor, sizeFor, WINDOW } from '../src/island/levels';
-import { TABS } from '../src/lib/tabs';
+import { barFor, HIDDEN, FLAT_GAP, FLAT_H, hasSubRow, insetFor, COMPACT, LARGEST, MINI, morphArea, NOTCH, OVERSHOOT, radiusFor, sizeFor, WINDOW } from '../src/island/levels';
+import { COMPACT_TABS, TABS } from '../src/lib/tabs';
 
 describe('ada geometrisi', () => {
   it('kırpma payı adayı pencerenin üst ortasına koyar', () => {
@@ -85,5 +85,15 @@ describe('ada geometrisi', () => {
     expect(sizeFor(1, 'ai', null, 'zody', 9999).h).toBe(WINDOW.h);
     expect(sizeFor(1, 'pc', null, 'zody', 60)).toEqual(sizeFor(1, 'pc'));
     expect(sizeFor(2, 'ai', null, 'zody', 60)).toEqual(sizeFor(2, 'ai'));
+  });
+});
+
+describe('Sade', () => {
+  it('sekme değişince boy sabit, pencereyi aşmaz; büyüyen AI ekranı Sekmeler\'deki boyda', () => {
+    for (const t of [...TABS, ...COMPACT_TABS]) expect(sizeFor(1, t.id, null, 'sade', 60, { w: 700, h: 400 }), t.id).toEqual({ w: 420, h: 196 });
+    expect(COMPACT.w).toBeLessThanOrEqual(WINDOW.w);
+    expect(COMPACT.h).toBeLessThanOrEqual(WINDOW.h);
+    expect(sizeFor(2, 'ai', null, 'sade')).toEqual(sizeFor(2, 'ai', null, 'tabs'));
+    expect(barFor(1, 'music', 'sade')).toBe(barFor(2, 'music', 'tabs'));
   });
 });

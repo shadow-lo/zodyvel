@@ -11,6 +11,7 @@ use windows::Win32::Security::Credentials::{
     CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
 };
 use windows::core::{HSTRING, PWSTR};
+use crate::lang::{tr, trf};
 
 const SERVICE: &str = "Zodyvel";
 
@@ -19,7 +20,7 @@ pub const PHONE_VAULT: &str = "phone-vault";
 
 fn target(key: &str) -> Result<HSTRING, String> {
     if key != PHONE_VAULT && !crate::sources::model::known_key(key) {
-        return Err("İzinsiz anahtar.".into());
+        return Err(tr("İzinsiz anahtar.").into());
     }
     Ok(HSTRING::from(format!("{SERVICE}:{key}")))
 }
@@ -28,7 +29,7 @@ fn target(key: &str) -> Result<HSTRING, String> {
 pub fn write(key: &str, value: &str) -> Result<(), String> {
     // Kimlik Bilgisi Yöneticisi blob sınırı (CRED_MAX_CREDENTIAL_BLOB_SIZE): aşınca Windows anlaşılmaz hata verir (3-#13).
     if value.len() > MAX_BLOB {
-        return Err(format!("Kayıt Windows'un sınırını aşıyor ({} / {MAX_BLOB} bayt).", value.len()));
+        return Err(trf!("Kayıt Windows'un sınırını aşıyor ({0} / {1} bayt).", value.len(), MAX_BLOB));
     }
     let target = target(key)?;
     let user = HSTRING::from(SERVICE);
@@ -45,7 +46,7 @@ pub fn write(key: &str, value: &str) -> Result<(), String> {
     };
     let result = unsafe { CredWriteW(&credential, 0) };
     blob.fill(0);
-    result.map_err(|e| format!("Bilgi Windows'a kaydedilemedi ({:#x}).", e.code().0))
+    result.map_err(|e| trf!("Bilgi Windows'a kaydedilemedi ({0}).", format_args!("{:#x}", e.code().0)))
 }
 
 /// Windows'un tek kayıt için izin verdiği en büyük gizli değer (5 × 512 bayt).
@@ -63,7 +64,7 @@ pub fn read_checked(key: &str) -> Result<Option<String>, String> {
     match unsafe { CredReadW(&target, CRED_TYPE_GENERIC, None, &mut credential) } {
         Ok(()) => {}
         Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => return Ok(None),
-        Err(e) => return Err(format!("Bilgi Windows'tan okunamadı ({:#x}).", e.code().0)),
+        Err(e) => return Err(trf!("Bilgi Windows'tan okunamadı ({0}).", format_args!("{:#x}", e.code().0))),
     }
     let value = unsafe {
         let c = &*credential;
@@ -77,7 +78,7 @@ pub fn read_checked(key: &str) -> Result<Option<String>, String> {
     match value {
         Some(v) if v.is_empty() => Ok(None),
         Some(v) => Ok(Some(v)),
-        None => Err("Kayıt okunamadı (bozuk).".into()),
+        None => Err(tr("Kayıt okunamadı (bozuk).").into()),
     }
 }
 
@@ -103,6 +104,6 @@ pub fn delete(key: &str) -> Result<(), String> {
     match unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) } {
         Ok(()) => Ok(()),
         Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
-        Err(e) => Err(format!("Bilgi Windows'tan silinemedi ({:#x}).", e.code().0)),
+        Err(e) => Err(trf!("Bilgi Windows'tan silinemedi ({0}).", format_args!("{:#x}", e.code().0))),
     }
 }

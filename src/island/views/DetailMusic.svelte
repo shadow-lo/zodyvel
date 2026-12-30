@@ -609,11 +609,15 @@
     height: 16px;
   }
   .tx {
+    flex: 0 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
   }
   .tx b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--fs-12-5);
     font-weight: 600;
   }

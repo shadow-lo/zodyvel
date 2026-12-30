@@ -1,0 +1,88 @@
+/* Çember menünün bütün temalarda aynı kalan kısmı. Hareketler yalnız transform ve opacity. */
+.ring {
+  --spring: cubic-bezier(0.2, 0.95, 0.25, 1.08);
+  --ink: #0c0b14;
+  position: absolute;
+  width: 0;
+  height: 0;
+  color: var(--txt);
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.ring * { box-sizing: border-box; pointer-events: none; }
+.ring .box { position: absolute; left: -300px; top: -300px; width: 600px; height: 600px; overflow: visible; }
+.ring .defs { position: absolute; }
+.near-ring, .far-ring { opacity: 0; transition: opacity 0.14s; }
+.ring.open :is(.near-ring, .far-ring) { opacity: 1; }
+
+/* Zemin ve gölgesi: hareket etmez, yalnız belirir. */
+.disc { position: absolute; left: -195px; top: -195px; width: 390px; height: 390px; border-radius: 50%; }
+
+.ring.open .near-ring .wa { animation: ring-in 0.42s var(--spring) both; animation-delay: calc(var(--i) * 16ms); }
+.ring.open .far-ring .wa { animation: ring-out 0.34s var(--spring) both; animation-delay: calc(var(--i) * 26ms); }
+@keyframes ring-in { from { opacity: 0; transform: rotate(-26deg) scale(0.45); } }
+@keyframes ring-out { from { opacity: 0; transform: scale(0.84); } }
+
+.wg { transform-origin: 300px 300px; transition: transform 0.22s var(--spring); }
+.wg.sel { transform: scale(1.035); }
+.wd { stroke: var(--rim); stroke-width: 1; }
+.wo { opacity: 0; transition: opacity 0.15s; }
+.wg.sel .wo { opacity: 1; }
+
+.it { position: absolute; width: 0; height: 0; transform: translate(var(--x), var(--y)); }
+.ring .b {
+  position: absolute; left: -46px; top: -31px; width: 92px; height: 62px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  opacity: 0; transform: scale(0.6);
+  transition: transform 0.22s var(--spring), opacity 0.16s;
+}
+.ring.open .in .b { opacity: 1; transform: none; transition-delay: calc(var(--i) * 16ms + 60ms); }
+/* İkinci halka sonradan eklendiği için geçiş değil animasyon. */
+.ring.open .out .b { opacity: 1; transform: none; animation: ring-cell 0.22s var(--spring) backwards; animation-delay: calc(var(--i) * 26ms + 40ms); }
+@keyframes ring-cell { from { opacity: 0; transform: scale(0.6); } }
+.ring.ready .in .b { transition-delay: 0s; }
+.ring.open .it.sel .b { transform: translate(calc(var(--ux) * 6px), calc(var(--uy) * 6px)) scale(1.08); color: var(--ink); transition-delay: 0s; }
+.ring.sub-open .in:not(.sel) .b { opacity: 0.86; }
+
+.ring .g { position: relative; display: grid; place-items: center; width: 32px; height: 32px; color: var(--c); }
+.ring .sel .g { color: var(--ink); }
+.ring svg.i { width: 29px; height: 29px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.ring svg.i .f { fill: currentColor; fill-opacity: 0.24; stroke: none; }
+.ring svg.i.p { width: 28px; height: 28px; fill: currentColor; stroke: none; }
+.ring .app {
+  width: 33px; height: 33px; border-radius: 10px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(160deg, color-mix(in oklab, var(--tile) 78%, #fff), var(--tile) 55%, color-mix(in oklab, var(--tile) 80%, #000));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 3px 8px rgb(0 0 0 / 0.35);
+}
+.ring .pic { width: 32px; height: 32px; object-fit: contain; }
+.ring .app svg.i { width: 21px; height: 21px; stroke-width: 2; }
+.ring .lb { font-size: 12.5px; font-weight: 550; line-height: 1.1; white-space: nowrap; max-width: 92px; overflow: hidden; text-overflow: ellipsis; padding-bottom: 4px; margin-bottom: -3px; }
+/* İkinci halkanın dilimi dar: uzun ad taşmaz, iki satıra iner. */
+.ring .out .lb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: break-word; text-align: center; max-width: 76px; font-size: 12px; line-height: 1.28; padding-bottom: 1px; margin-bottom: -3px; }
+
+.st { --s: #ffc857; position: absolute; right: -7px; top: -5px; width: 11px; height: 11px; border-radius: 50%; background: var(--s); border: 2px solid var(--gap); }
+.st.work { --s: #ff9a5c; }
+.st.done { --s: #62e39b; }
+.st.rest { --s: #8d93a8; }
+.st.error { --s: #ff6b6b; }
+.st.n { width: 18px; height: 18px; right: -12px; top: -7px; font-size: 11px; font-weight: 700; line-height: 14px; text-align: center; color: #2a1a00; }
+
+/* Düzenleyicinin işaretleri. */
+.wg.ghost .wd { fill: rgb(139 124 255 / 0.16); stroke: #8b7cff; stroke-width: 2; stroke-dasharray: 7 6; }
+.wg.ghost :is(.chev, .tick) { display: none; }
+.ring.open .it.ghost .b { opacity: 0.4; }
+.ring.open .it.dim:not(.sel) .b { opacity: 0.45; }
+
+.hub { position: absolute; text-align: center; }
+.nm { position: absolute; left: -62px; width: 124px; top: 2px; font-weight: 650; font-size: 15px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nt { position: absolute; left: -52px; width: 104px; top: 22px; font-size: 12px; line-height: 1.2; max-height: 29px; overflow: hidden; color: var(--sub); }
+.nt.msg { color: var(--warn); }
+.zody { position: absolute; left: -27px; top: -52px; width: 54px; height: 44px; }
+.zody .eyes { transition: transform 0.16s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.ptr { fill: none; stroke: var(--pc, #8b7cff); stroke-width: 4; stroke-linecap: round; opacity: 0; transform-origin: 300px 300px; transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.15s; }
+.ring.has .ptr { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ring, .ring * { transition: none !important; animation: none !important; }
+}

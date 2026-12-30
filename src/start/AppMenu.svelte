@@ -45,7 +45,7 @@
 <svelte:window onpointerdown={e => el && !el.contains(e.target as Node) && onclose()} onwheel={onclose} />
 
 <div class="menu" bind:this={el} role="menu" tabindex="-1" aria-label={name} {onkeydown}>
-  {#each items as item (item.name)}<button role="menuitem" onclick={run(item.run)}>{item.name}</button>{/each}
+  {#each items as item, i (i)}<button role="menuitem" onclick={run(item.run)}>{item.name}</button>{/each}
 </div>
 
 <style>

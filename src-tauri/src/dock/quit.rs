@@ -17,6 +17,7 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, Terminat
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_ENDSESSION, WM_QUERYENDSESSION};
 
 use super::{menu, peek, tray, winwatch};
+use crate::lang::tr;
 
 /// Nazik isteğe tanınan süre; sonra kullanıcıya sorulur.
 const NAZIK: Duration = Duration::from_secs(5);
@@ -50,22 +51,35 @@ pub fn can_quit(path: &str) -> bool {
     std::env::current_exe().is_ok_and(|own| allowed(path, &own, &crate::win::windows_dir()))
 }
 
+/// Zodyvel'in kendisi mi: menüdeki satır onu tepsideki "Çıkış" gibi kapatır.
+pub fn is_own(path: &str) -> bool {
+    std::env::current_exe().is_ok_and(|own| own.to_string_lossy().to_lowercase() == path.to_lowercase())
+}
+
 /// Uygulamayı kapatır. Dönüş: kapandı mı. `force` yalnız nazik istek başarısız olup soru gösterildikten sonra.
 #[tauri::command]
 pub async fn dock_tray_quit(app: AppHandle, id: String, force: bool) -> Result<bool, String> {
     if !super::current_prefs(&app).enabled {
-        return Err("Dock kapalı.".into());
+        return Err(tr("Dock kapalı.").into());
     }
     let row = format!("tray-quit|{id}");
     if !menu::shows(&row) {
-        return Err("Menü öğesi bulunamadı.".into());
+        return Err(tr("Menü öğesi bulunamadı.").into());
     }
     let was_asked = asked().take().is_some_and(|a| a == id);
     if force && !was_asked {
-        return Err("Önce nazikçe kapatılmalı.".into());
+        return Err(tr("Önce nazikçe kapatılmalı.").into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let path = tray::path_of(&id).filter(|p| can_quit(p)).ok_or("Simge bulunamadı.")?;
+        let path = tray::path_of(&id).ok_or(tr("Simge bulunamadı."))?;
+        if is_own(&path) {
+            // Görev çubuğu ve pencereler olağan çıkış yolunda geri verilir (main.rs).
+            app.exit(0);
+            return Ok(true);
+        }
+        if !can_quit(&path) {
+            return Err(tr("Simge bulunamadı.").into());
+        }
         let closed = if force { terminate(&path) } else { ask_to_close(&path) };
         if !closed && menu::shows(&row) {
             *asked() = Some(id);

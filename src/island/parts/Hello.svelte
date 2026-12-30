@@ -52,6 +52,9 @@
     font-size: var(--fs-12);
     color: var(--text-2);
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   @media (prefers-reduced-motion: no-preference) {
     .hello:not(.still) .word {

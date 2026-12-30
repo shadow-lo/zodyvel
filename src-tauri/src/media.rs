@@ -28,6 +28,7 @@ use windows::Graphics::Imaging::{
 };
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 
+use crate::lang::tr;
 use crate::{debuglog, widgets};
 
 const MAX_ART_BYTES: u32 = 1024 * 1024;
@@ -436,7 +437,7 @@ fn read(session: &Session) -> windows::core::Result<NowPlaying> {
     let title = props.Title()?.to_string();
     let artist = props.Artist().map(|a| a.to_string()).unwrap_or_default();
     Ok(NowPlaying {
-        title: if title.is_empty() { "Bilinmeyen parça".into() } else { title },
+        title: if title.is_empty() { tr("Bilinmeyen parça").into() } else { title },
         artist,
         app: app_name(&session.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default()),
         playing: info.PlaybackStatus()? == PlaybackStatus::Playing,
@@ -575,8 +576,8 @@ pub fn app_name(aumid: &str) -> String {
         ("308046b0af4a39cb", "Firefox"),
         ("brave", "Brave"),
         ("vivaldi", "Vivaldi"),
-        ("zunemusic", "Medya Oynatıcı"),
-        ("zunevideo", "Filmler ve TV"),
+        ("zunemusic", tr("Medya Oynatıcı")),
+        ("zunevideo", tr("Filmler ve TV")),
         ("vlc", "VLC"),
         ("applemusic", "Apple Music"),
         ("deezer", "Deezer"),
@@ -588,7 +589,7 @@ pub fn app_name(aumid: &str) -> String {
     }
     let base = aumid.rsplit(['\\', '!']).next().unwrap_or(aumid);
     let base = base.strip_suffix(".exe").or_else(|| base.strip_suffix(".EXE")).unwrap_or(base);
-    if base.is_empty() { "Medya".into() } else { base.to_owned() }
+    if base.is_empty() { tr("Medya").into() } else { base.to_owned() }
 }
 
 /// Şu an bir şey çalıyor mu (widget çentiği).
@@ -604,9 +605,9 @@ pub fn music_snapshot(hub: State<'_, Arc<MediaHub>>) -> MusicUpdate {
 /// Oynat/duraklat, sonraki, önceki. WinRT çağrısı arka planda yapılır; arayüz beklemez.
 #[tauri::command]
 pub fn music_control(hub: State<'_, Arc<MediaHub>>, action: String) -> Result<(), String> {
-    let session = hub.lock().session.clone().ok_or("Çalan bir oturum yok.")?;
+    let session = hub.lock().session.clone().ok_or(tr("Çalan bir oturum yok."))?;
     if !matches!(action.as_str(), "toggle" | "next" | "prev") {
-        return Err("Geçersiz komut.".into());
+        return Err(tr("Geçersiz komut.").into());
     }
     thread::spawn(move || {
         let result = match action.as_str() {
@@ -641,7 +642,7 @@ pub fn set_playing(app: &AppHandle, play: bool) {
 pub fn music_focus(hub: State<'_, Arc<MediaHub>>) -> Result<(), String> {
     let (session, title) = {
         let inner = hub.lock();
-        (inner.session.clone().ok_or("Çalan bir oturum yok.")?, inner.now.as_ref().map(|n| n.title.clone()).unwrap_or_default())
+        (inner.session.clone().ok_or(tr("Çalan bir oturum yok."))?, inner.now.as_ref().map(|n| n.title.clone()).unwrap_or_default())
     };
     thread::spawn(move || {
         let aumid = session.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default();
@@ -652,7 +653,7 @@ pub fn music_focus(hub: State<'_, Arc<MediaHub>>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn music_seek(hub: State<'_, Arc<MediaHub>>, position_ms: u64) -> Result<(), String> {
-    let session = hub.lock().session.clone().ok_or("Çalan bir oturum yok.")?;
+    let session = hub.lock().session.clone().ok_or(tr("Çalan bir oturum yok."))?;
     thread::spawn(move || {
         let result = (|| {
             let timeline = session.GetTimelineProperties()?;

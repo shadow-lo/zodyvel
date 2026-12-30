@@ -15,7 +15,8 @@ describe('pencere izinleri', () => {
 
   it('güncelleme ve çerçeve pencereleri yalnız kendi komutlarını alır', () => {
     const perms = (label: string) => JSON.parse(files[label] ?? '{}').permissions as string[];
-    expect(perms('update').filter(p => p.startsWith('allow-')).every(p => p.startsWith('allow-update-'))).toBe(true);
+    // Dil bilgisi (salt okunur, tek kelime) yazısı olan her pencerenindir.
+    expect(perms('update').filter(p => p.startsWith('allow-') && p !== 'allow-lang-get').every(p => p.startsWith('allow-update-'))).toBe(true);
     expect(perms('remote-frame').filter(p => p.startsWith('allow-'))).toEqual(['allow-remote-state']);
     expect(perms('island')).not.toContain('allow-report-debug');
     expect(perms('settings')).not.toContain('allow-remote-start');

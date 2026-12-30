@@ -111,18 +111,19 @@ describe('Piksel haritaları', () => {
 
 describe('Piksel yalnız adada', () => {
   it('Sekmeler düzeni aynen, camsız', () => {
-    const { id, name, note, tone, glass, ...rest } = themeOf('pixel');
+    const { id, name, note, tone, glass, compact, ...rest } = themeOf('pixel');
     const tabs = themeOf('tabs');
     expect({ id, glass, tone }).toEqual({ id: 'pixel', glass: false, tone: PIXEL_TONES });
     expect(name && note).toBeTruthy();
+    expect(compact).toBe(false);
     expect(rest).toEqual({ home: tabs.home, groups: 'flat', tour: tabs.tour, dots: tabs.dots, tokens: tabs.tokens, fresh: true });
     expect(tabs.tone).toBeNull();
   });
 
-  it('stiller yalnız ada paketinde, her kural Piksel teması ve ada altında; süren hareket yok', () => {
+  it('stiller yalnız ada paketinde, her kural Piksel teması ve ada (ya da arama yan hapı) altında; süren hareket yok', () => {
     const css = read('src/styles/pixel.css').replace(/\/\*[\s\S]*?\*\//g, '');
     const selectors = [...css.replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})+\s*\}/g, '').matchAll(/([^{}]+)\{/g)].flatMap(m => m[1]!.trim().split(/,\n/));
-    for (const s of selectors) expect(s.trim()).toMatch(/^\[data-theme='pixel'\] \.island\b/);
+    for (const s of selectors) expect(s.trim()).toMatch(/^\[data-theme='pixel'\] (\.island\b|\.call-side\b|:is\(\.island\b[^)]*\.call-side\b)/);
     expect(css).not.toContain('infinite');
     // :is() içinde sözde öğe geçersizdir: kural sessizce hiç uygulanmaz.
     expect(css).not.toMatch(/:is\((?:[^()]|\([^()]*\))*::/);
@@ -132,7 +133,7 @@ describe('Piksel yalnız adada', () => {
 
   it('turuncu yok: çalışıyor, müzik ve AI aracı temanın renginde; diğer temalarda ve pencerelerde eski renk', () => {
     const css = read('src/styles/pixel.css');
-    const base = /^\[data-theme='pixel'\] \.island \{([^}]+)\}/m.exec(css)![1]!;
+    const base = /^\[data-theme='pixel'\] :is\(\.island, \.call-side\) \{([^}]+)\}/m.exec(css)![1]!;
     // --st-working kökte hesaplanır: yalnız --working değişirse hapın alt çizgisi turuncu kalır.
     for (const name of ['--working', '--st-working', '--coral', '--st-music', '--cover-fallback', '--tool-claude']) expect(base, name).toMatch(new RegExp(`${name}: [^;]*var\\(--accent`));
     for (const name of ['--amber', '--green', '--red', '--st-approval', '--st-done', '--st-error']) expect(css, name).not.toContain(`${name}:`);
@@ -170,4 +171,15 @@ describe('Piksel yalnız adada', () => {
     expect(CARD.h).toBeGreaterThanOrEqual(260);
     expect(CARD_LIGHTS[0].y).toBe(CARD.h + 10);
   });
+});
+
+it('üstü çizili simge: köşegen dolu, iki yanı boş', () => {
+  for (const name of ['mic', 'head'] as const) {
+    const at = new Set([...iconPath(name, true).d.matchAll(/M(\S+) (\S+?)h/g)].map(m => `${m[1]},${m[2]}`));
+    for (let i = 0; i < 11; i++) {
+      expect(at.has(`${i},${i}`)).toBe(true);
+      expect(at.has(`${i - 1},${i}`) || at.has(`${i + 1},${i}`)).toBe(false);
+    }
+    expect(iconPath(name, true).d).not.toBe(iconPath(name).d);
+  }
 });

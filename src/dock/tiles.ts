@@ -13,7 +13,7 @@ interface TileInfo {
   forms: Readonly<Record<string, { name: string; w: Width }>>;
   /** "Yalnız gerekince" seçeneğinin adı; yoksa seçenek çıkmaz. */
   need?: string;
-  /** Tıklayınca ada açmak yerine yapılabilen iş; yoksa seçenek çıkmaz. */
+  /** Tıklayınca panel açmak yerine yapılabilen iş; yoksa seçenek çıkmaz. */
   act?: string;
 }
 
@@ -77,14 +77,14 @@ export interface TileLook {
   form: string;
   /** Yalnız gerekince görünsün (tile-view.ts `needed`). */
   need: boolean;
-  /** Tıklayınca ada yerine kendi işini yapsın. */
+  /** Tıklayınca panel yerine kendi işini yapsın. */
   act: boolean;
 }
 export type Looks = Partial<Record<TileId, TileLook>>;
 
 export const firstForm = (id: TileId): string => Object.keys(TILES[id].forms)[0]!;
-/** Hiç ayarlanmamış widget: ilk biçim, hep görünür, adayı açar. Suda eskiden beri tıklamak bardak ekler. */
-export const defaultLook = (id: TileId): TileLook => ({ form: firstForm(id), need: false, act: id === 'water' });
+/** Hiç ayarlanmamış widget: ilk biçim, hep görünür, tıklayınca kendi panelini açar. */
+export const defaultLook = (id: TileId): TileLook => ({ form: firstForm(id), need: false, act: false });
 
 /** Kayıttaki ayar + varsayılan; bilinmeyen biçim ilkine döner, o widget'ta olmayan seçenek kapalı sayılır. */
 export function lookOf(looks: Looks, id: TileId): TileLook {

@@ -10,6 +10,7 @@ use serde::Serialize;
 use zodyvel_hook::diff::{self, Op};
 
 use super::describe::Raw;
+use crate::lang::tr;
 
 const MAX_FILE: u64 = 2 * 1024 * 1024;
 const MAX_LINES: usize = 80;
@@ -56,13 +57,13 @@ fn marked(n: Option<usize>, text: &str, mark: Mark) -> Line {
 
 /// Metin dosyasını okur; yoksa, büyükse veya ikiliyse gerekçeyle hata döner.
 fn read_text(path: &str) -> Result<String, String> {
-    let meta = fs::metadata(path).map_err(|_| "Dosya artık yok ya da okunamadı.".to_owned())?;
+    let meta = fs::metadata(path).map_err(|_| tr("Dosya artık yok ya da okunamadı.").to_owned())?;
     if meta.len() > MAX_FILE {
-        return Err("Dosya çok büyük; içerik gösterilmiyor.".into());
+        return Err(tr("Dosya çok büyük; içerik gösterilmiyor.").into());
     }
-    let bytes = fs::read(path).map_err(|_| "Dosya okunamadı.".to_owned())?;
+    let bytes = fs::read(path).map_err(|_| tr("Dosya okunamadı.").to_owned())?;
     if bytes.contains(&0) {
-        return Err("İkili dosya; içerik gösterilmiyor.".into());
+        return Err(tr("İkili dosya; içerik gösterilmiyor.").into());
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -93,7 +94,7 @@ pub fn build(raw: &Raw) -> StepContent {
                     let all: Vec<&str> = out.lines().collect();
                     lines.extend(all[all.len().saturating_sub(MAX_LINES)..].iter().map(|l| plain(None, l)));
                 }
-                None => lines.push(plain(None, "(çıktı bekleniyor)")),
+                None => lines.push(plain(None, tr("(çıktı bekleniyor)"))),
             }
             StepContent { kind: "output", path: None, lines, note: None }
         }
@@ -147,7 +148,7 @@ fn edit(path: &str, old: &str, new: &str) -> StepContent {
         _ => {
             out.lines.extend(block(&old_lines, &new_lines, 0).into_iter().map(|l| Line { n: None, ..l }));
             if file.is_none() {
-                out.note = Some("Dosya okunamadı; yalnız değişen metin gösteriliyor.".into());
+                out.note = Some(tr("Dosya okunamadı; yalnız değişen metin gösteriliyor.").into());
             }
         }
     }
@@ -176,7 +177,7 @@ pub fn build_request(raw: &Raw) -> StepContent {
     let old = match read_text(path) {
         Ok(text) => text,
         Err(_) if fs::metadata(path).is_err() => {
-            out.note = Some("Yeni dosya.".into());
+            out.note = Some(tr("Yeni dosya.").into());
             String::new()
         }
         Err(note) => {
@@ -206,7 +207,7 @@ pub fn build_request(raw: &Raw) -> StepContent {
     }
     if out.lines.len() > MAX_LINES {
         out.lines.truncate(MAX_LINES);
-        out.note.get_or_insert_with(|| "Fark uzun; ilk satırlar gösteriliyor.".into());
+        out.note.get_or_insert_with(|| tr("Fark uzun; ilk satırlar gösteriliyor.").into());
     }
     out
 }

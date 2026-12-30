@@ -205,6 +205,10 @@
     pointer-events: auto;
   }
   .btn {
+    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: var(--fs-12);
     padding: 4px 12px;
     border-radius: 10px;
@@ -216,6 +220,8 @@
     background: var(--surface-3);
   }
   .btn.ok {
+    flex: none;
+    max-width: 60%;
     background: linear-gradient(180deg, color-mix(in srgb, var(--k) 55%, #fff), var(--k));
     color: var(--on-green);
     font-weight: 650;

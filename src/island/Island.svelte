@@ -12,7 +12,6 @@
   import Warm from './parts/Warm.svelte';
   import Wake from './parts/Wake.svelte';
   import Hello from './parts/Hello.svelte';
-  import Tree from './parts/Tree.svelte';
   import Winter from './parts/Winter.svelte';
   import { IslandShell } from './shell/shell.svelte';
   import type { Shot } from './shell/glass.svelte';
@@ -20,9 +19,12 @@
   import IslandNotch from './shell/IslandNotch.svelte';
   import NoticeStage from './parts/NoticeStage.svelte';
   import IslandGlance from './shell/IslandGlance.svelte';
+  import IslandPrivacy from './shell/IslandPrivacy.svelte';
+  import CallPill from './parts/CallPill.svelte';
   import { takeDir } from './bar';
   import PixelGround from './parts/PixelGround.svelte';
   import PixelSnow from './parts/PixelSnow.svelte';
+  import SadeGlow from './views/sade/SadeGlow.svelte';
   import { providePixel } from '../lib/pixel-look';
   import { paintCard } from './pixel-card';
 
@@ -102,6 +104,7 @@
       <ColorField state={s.field.state} strength={s.field.strength} detail={s.island.level === 2} reduce={s.reduce} />
     </div>
   {/if}
+  {#if s.glow}<SadeGlow glow={s.glow} dim={s.glowDim} dock={s.dock} reduce={s.reduce} />{/if}
   {#if s.tour}
     <div class="content enter" style:width="{s.size.w}px" style:height="{s.size.h}px">
       {#if greeter.tourKind === 'list'}
@@ -112,7 +115,7 @@
     </div>
   {:else if warm.shown.level > 0}
     {@const shown = warm.shown}
-    {@const sz = shown.search ? s.searchSize : sizeFor(shown.level as 1 | 2, shown.tab, null, s.layout, s.miniExtra, s.homeSize)}
+    {@const sz = shown.search ? s.searchSize : shown.write ? s.writeSize : sizeFor(shown.level as 1 | 2, shown.tab, null, s.layout, s.miniExtra, s.homeSize)}
     {#key `${shown.level}-${shown.tab}-${shown.write ?? ''}-${shown.search ?? ''}`}
       <!-- Z5: üst çubuktan sekme geçişinde ekran geçiş yönünden kayarak gelir (yalnız translate/opacity). -->
       {@const dir = takeDir()}
@@ -129,10 +132,6 @@
   {:else if s.wakeOn}
     <div class="content" style:width="{s.size.w}px" style:height="{s.size.h}px" out:fade={{ duration: s.reduce ? 0 : 70 }}>
       <Wake ask={greeter.wakeAsk} reduce={s.reduce} onopen={() => greeter.beginTour()} />
-    </div>
-  {:else if s.tree.on}
-    <div class="content" style:width="{s.size.w}px" style:height="{s.size.h}px" out:fade={{ duration: s.reduce ? 0 : 200 }}>
-      <Tree still={s.motion !== 'full'} reduce={s.reduce} onclose={() => greeter.endTree()} />
     </div>
   {:else if s.winter.on}
     <div class="content" style:width="{s.size.w}px" style:height="{s.size.h}px" out:fade={{ duration: s.reduce ? 0 : 200 }}>
@@ -159,6 +158,7 @@
     </div>
   {/if}
   <IslandGlance {s} />
+  <IslandPrivacy {s} />
   {#if s.island.level === 0 && warm.warm}
     {@const w = warm.warm}
     {@const ws = sizeFor(w.level, w.tab, null, s.layout, s.miniExtra, s.homeSize)}
@@ -167,6 +167,7 @@
     </div>
   {/if}
 </div>
+<CallPill {s} />
 
 <style>
   /* Ada her zaman pencere boyutundadır (levels.ts WINDOW); görünen şekil clip-path ile kırpılır.

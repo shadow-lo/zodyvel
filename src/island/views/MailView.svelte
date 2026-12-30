@@ -7,6 +7,7 @@
   // "Yeni mail" Gmail'i tarayıcıda açar (adadan gönderme yok). Mini karttaki satır `hub.mailFocus` ile buraya gelir.
   // Veri Rust'taki IMAP bağlantısından (Mail kaynağı açıkken, IDLE ile); bu ekran ağ isteği yapmaz, yalnız
   // "Yenile" ve satır eylemleri. Dalgalı ışık yok (yalnız onay, raf, AI ayrıntısı).
+  import { initials } from '../../lib/format';
   import { ago, countText, findMail, HOT_PRIMARY, MAIL_SLOTS, mailCards, splitAddress, syncedText, type SourceItem, type SourceState } from '../../lib/sources';
   import { hub, sourceAction, sourceRefresh } from '../../lib/sources.svelte';
   import type { PixelIcon } from '../../lib/pixel';
@@ -66,13 +67,6 @@
   }
   const openCat = (key: string) => account && act(`${account.slot}:${key}`, 'open');
   const compose = () => account && act(`${account.slot}:compose`, 'open');
-  const initials = (name: string) =>
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(w => w[0]?.toLocaleUpperCase('tr-TR'))
-      .join('') || '?';
   // Gönderenin harf rozeti: sade B'de renksiz (renk yalnız durumdan).
   const hue = (_s: string) => 'var(--wa-12)';
   const CAT_ICON: Record<string, string> = {
@@ -231,6 +225,12 @@
   .muted {
     font-size: var(--fs-11);
     color: var(--text-3);
+  }
+  .acc-row > .hdr {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .acc-row {
     display: flex;

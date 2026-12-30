@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { canRemove, canStart, cleanTask, clock, computerTaskHint, defaultChosen, refreshChosen, toggleChosen, minuteOptions, remoteSize, remoteView, stepOptions, type RemoteState } from '../src/lib/remote';
+import { canRemove, canStart, cleanTask, clock, defaultChosen, refreshChosen, toggleChosen, minuteOptions, remoteSize, remoteView, stepOptions, type RemoteState } from '../src/lib/remote';
+import { computerTaskHint } from '../src/lib/commands';
 
 const state = (over: Partial<RemoteState> = {}): RemoteState => ({
   active: true,

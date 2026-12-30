@@ -34,6 +34,10 @@ export function shift(a: Box, b: Box): string | null {
   return Math.abs(x) + Math.abs(y) > 0.5 ? `translate(${x}px, ${y}px)` : null;
 }
 
+/** Yeni gelen öğe ne zaman belirir (saf, testli): "Ayarla" ve "Bitti" karoların yerine gelir, karolar kayıp yer açana
+ *  kadar görünmez. Hepsi `FLIP_MS` içinde biter. */
+export const enter = (key: string): { ms: number; delay: number } => (key.startsWith('edit-') ? { ms: 150, delay: 270 } : { ms: 360, delay: 60 });
+
 export type Snap = Map<string, { el: HTMLElement; box: Box }>;
 
 /** Bütün `data-k` öğelerinin o anki yeri (süren hareket dahil), `root`a göre. */
@@ -63,7 +67,8 @@ export function flip(root: HTMLElement, before: Snap, level: MotionLevel): void 
         if (half && Math.abs(x) > 0.5) play(half, [{ transform: `translateX(${x}px)` }, { transform: 'none' }], 300, level);
       }
     } else if (!old) {
-      play(now.el, [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'none', opacity: 1 }], 360, level, { easing: SPRING, delay: 60 });
+      const { ms, delay } = enter(k);
+      play(now.el, [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'none', opacity: 1 }], ms, level, { easing: SPRING, delay });
     } else {
       const from = shift(old.box, now.box);
       if (from) play(now.el, [{ transform: from }, { transform: 'none' }], 300, level);

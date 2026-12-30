@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Dock'un açılır paneli (D2.5): takvim, ses, güç, karolar, gizli tepsi simgeleri ve sağ tık menüsü. Tek pencere,
+  // Dock'un açılır paneli (D2.5): takvim, ses, güç, widget panelleri, widget ayarı, gizli tepsi simgeleri ve sağ tık menüsü. Tek pencere,
   // içerik `kind`'a göre. Dışına tıklayınca (odak kaybı) Rust kapatır; Esc de kapatır. Ortak store.svelte.ts içe
   // alınmaz: bu pencerenin izinleri yalnız burada geçen komutlarla sınırlı kalsın.
   //
@@ -17,12 +17,16 @@
   import Tiles from './Tiles.svelte';
   import Volume from './Volume.svelte';
   import Tray from './Tray.svelte';
+  import WidgetPanel from './WidgetPanel.svelte';
+  import { panelTile } from '../panel-kind';
   import { fit, FOOT } from './fit';
   import type { MenuView } from './widgets';
 
   type Show = { kind: string; origin: number; hibernate?: boolean };
   /** Kapanışın süresi; dock/mod.rs `CLOSE_MS` bundan biraz uzun. */
   const CLOSE_MS = 120;
+  /** Karo paneli ilk verisini en çok bu kadar bekler: boş açılıp bir kare sonra dolmasın. */
+  const DATA_MS = 150;
 
   let kind = $state('');
   let origin = $state(0);
@@ -33,7 +37,12 @@
   let shown = $state(0);
   let panel: HTMLElement | undefined = $state();
   let closing: Animation | null = null;
+  const tile = $derived(panelTile(kind));
+  let waiting = $state(false);
+  let ready = () => {};
   let demo = $state<MenuView | undefined>();
+  /** Yalnız tarayıcı önizlemesi: `?kartli`. */
+  let cards = $state<boolean | undefined>();
 
   // Renkler Dock ile aynı (Ayarlar › Dock › Tema); Piksel'de zemin, simgeler ve rakamlar da.
   const look = panelLook();
@@ -51,9 +60,18 @@
     kind = next.kind;
     origin = next.origin;
     hibernate = next.hibernate ?? false;
-    shown++;
+    const turn = ++shown;
+    waiting = panelTile(kind) !== null;
+    const loaded = new Promise<void>(done => (ready = done));
     await tick();
-    if (!panel) return;
+    if (waiting) {
+      await Promise.race([loaded, new Promise(done => window.setTimeout(done, DATA_MS))]);
+      // Beklerken başka panel açıldı ya da bu kapandı.
+      if (turn !== shown || !kind) return;
+      waiting = false;
+      await tick();
+    }
+    if (!panel || closing) return;
     play(panel, [{ transform: 'translateY(10px) scale(0.92)', opacity: 0 }, { transform: 'none', opacity: 1 }], 260, motion, { easing: SPRING });
     const body = panel.querySelector('.body');
     [...(body?.children ?? [])].slice(0, 7).forEach((el, i) => {
@@ -66,11 +84,14 @@
     const a = play(panel, [{ transform: 'none', opacity: 1 }, { transform: 'translateY(8px) scale(0.97)', opacity: 0 }], CLOSE_MS, motion, { easing: LEAVE, fill: 'both' });
     closing = a;
     await a.finished.catch(() => {});
-    window.setTimeout(drop, 200);
+    window.setTimeout(() => drop(a), 200);
   }
+  /** Panelin kendi işi bitti (ada, Görev Yöneticisi ya da oturum açıldı): animasyonla kapanır, sonra pencere gizlenir. */
+  const dismiss = () => void close().then(() => call('dock_flyout_hide'));
   /** Kapandıktan sonra içerik bırakılır: kapalı panel veri dinlemesin, bellek tutmasın. */
-  function drop() {
-    if (closing) kind = '';
+  function drop(from: Animation) {
+    // Bu arada panel yeniden açıldıysa (kendi kapanışı sürüyor olsa da) dokunulmaz.
+    if (closing === from) kind = '';
   }
 
   onMount(() => {
@@ -88,6 +109,7 @@
       const q = new URLSearchParams(location.search);
       void import('../demo').then(m => {
         demo = q.has('tepsi') ? m.demoTrayMenu : m.demoMenu;
+        cards = q.has('kartli');
         // `piksel=winter`: Piksel görünümü o renkte (dock.html ile aynı).
         theme(m.demoSettings(q));
         document.documentElement.style.setProperty('background', q.has('acik') ? '#eef0f4' : '#1d2030', 'important');
@@ -105,7 +127,7 @@
         kind = '';
       }),
     ];
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && void close().then(() => call('dock_flyout_hide'));
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && dismiss();
     window.addEventListener('keydown', esc);
     return () => {
       stops.forEach(stop => stop());
@@ -118,7 +140,7 @@
 <svelte:window oncontextmenu={e => !(e.target as HTMLElement).closest?.('input, textarea') && e.preventDefault()} />
 
 {#if kind}
-  <div class="panel {look.class}" class:tight={kind === 'tray'} data-tone={look.tone} bind:this={panel} style={look.style} style:bottom="{FOOT}px" style:transform-origin="{origin}px 100%">
+  <div class="panel {look.class}" class:tight={kind === 'tray'} class:wp={tile !== null} class:still={motion !== 'full'} style:visibility={waiting ? 'hidden' : undefined} data-tone={look.tone} bind:this={panel} style={look.style} style:bottom="{FOOT}px" style:transform-origin="{origin}px 100%">
     {#key shown}
       {#if kind === 'tray'}
         <div class="body"><Tray /></div>
@@ -127,6 +149,8 @@
         <div class="body fit" use:fit>
           {#if kind === 'calendar'}
             <Calendar agenda={settings?.modules.agenda ?? false} />
+          {:else if tile}
+            <WidgetPanel id={tile} cards={cards ?? look.cards} onready={() => ready()} close={dismiss} />
           {:else if kind === 'power'}
             <Power {hibernate} />
           {:else if kind === 'tiles'}

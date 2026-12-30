@@ -17,6 +17,7 @@ use serde_json::Value;
 use tauri::AppHandle;
 
 use super::access::{self, Access};
+use crate::lang::{tr, trf};
 
 /// Kalan istek hakkı bunun altına inerse yeni istek yapılmaz.
 const RATE_FLOOR: u64 = 100;
@@ -65,12 +66,12 @@ impl Feed {
     /// Defter'de görünen kısa ad.
     pub fn label(&self) -> String {
         match self {
-            Feed::Repos => "GitHub · depolarım".into(),
-            Feed::Forks { repo } => format!("GitHub · {repo} forkları"),
-            Feed::AllForks => "GitHub · depolarımın forkları".into(),
-            Feed::Issues { repo } => format!("GitHub · {repo} issue'ları"),
-            Feed::Pulls { repo } => format!("GitHub · {repo} PR'ları"),
-            Feed::Picked { forks } => format!("GitHub · {} yeni fork", forks.len()),
+            Feed::Repos => tr("GitHub · depolarım").into(),
+            Feed::Forks { repo } => trf!("GitHub · {0} forkları", repo),
+            Feed::AllForks => tr("GitHub · depolarımın forkları").into(),
+            Feed::Issues { repo } => trf!("GitHub · {0} issue'ları", repo),
+            Feed::Pulls { repo } => trf!("GitHub · {0} PR'ları", repo),
+            Feed::Picked { forks } => trf!("GitHub · {0} yeni fork", forks.len()),
         }
     }
 
@@ -118,7 +119,7 @@ pub fn forget() {
 pub(crate) fn fetch(path: &str) -> Result<Value, String> {
     static LOW: Mutex<Option<Instant>> = Mutex::new(None);
     if LOW.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|t| t.elapsed() < RATE_PAUSE) {
-        return Err("GitHub istek hakkı azaldı; biraz sonra dene.".into());
+        return Err(tr("GitHub istek hakkı azaldı; biraz sonra dene.").into());
     }
     let etag = cache().lock().unwrap_or_else(|p| p.into_inner()).get(path).map(|(e, _)| e.clone());
     let r = access::get_cached(path, etag.as_deref())?;
@@ -137,10 +138,10 @@ pub(crate) fn fetch(path: &str) -> Result<Value, String> {
             }
             r.body
         }
-        304 => cache().lock().unwrap_or_else(|p| p.into_inner()).get(path).map(|(_, b)| b.clone()).ok_or("GitHub yanıtı okunamadı.")?,
+        304 => cache().lock().unwrap_or_else(|p| p.into_inner()).get(path).map(|(_, b)| b.clone()).ok_or(tr("GitHub yanıtı okunamadı."))?,
         s => return Err(super::api::status_error(s)),
     };
-    serde_json::from_slice(&body).map_err(|_| "GitHub yanıtı okunamadı.".into())
+    serde_json::from_slice(&body).map_err(|_| tr("GitHub yanıtı okunamadı.").into())
 }
 
 // ---- Kırpma ----
@@ -232,12 +233,12 @@ fn items_text(v: &Value, pulls: bool) -> String {
 /// İşe eklenecek bloğu toplar (ağ kullanır; iş parçacığında çağrılır).
 pub fn collect(feed: &Feed) -> Result<String, String> {
     if !feed.valid() {
-        return Err("Geçersiz depo adı.".into());
+        return Err(tr("Geçersiz depo adı.").into());
     }
     let body = match feed {
         Feed::Repos => repos_text(&fetch("/user/repos?affiliation=owner&sort=pushed&per_page=50")?),
         // J4: forklar ayrı yoldan (jobs::forks: ön eleme, kurallı tarama, JSON).
-        Feed::Forks { .. } | Feed::AllForks | Feed::Picked { .. } => return Err("Fork analizi ayrı yoldan yapılır.".into()),
+        Feed::Forks { .. } | Feed::AllForks | Feed::Picked { .. } => return Err(tr("Fork analizi ayrı yoldan yapılır.").into()),
         Feed::Issues { repo } => items_text(&fetch(&format!("/repos/{repo}/issues?state=open&sort=updated&per_page=30"))?, false),
         Feed::Pulls { repo } => items_text(&fetch(&format!("/repos/{repo}/pulls?state=open&sort=updated&per_page=30"))?, true),
     };
@@ -304,11 +305,11 @@ fn check() -> Check {
         Access::Gh(gh) => match access::gh_login(&gh) {
             Ok(Some(login)) => Check { via: "gh", login: Some(login), problem: None },
             _ if crate::secrets::exists(access::READONLY_KEY) => token(),
-            Ok(None) => Check { via: "gh", login: None, problem: Some("GitHub CLI kurulu ama giriş yok: terminalde gh auth login.".into()) },
+            Ok(None) => Check { via: "gh", login: None, problem: Some(tr("GitHub CLI kurulu ama giriş yok: terminalde gh auth login.").into()) },
             Err(e) => Check { via: "gh", login: None, problem: Some(e) },
         },
         Access::ReadonlyToken => token(),
-        Access::None => Check { via: "none", login: None, problem: Some("GitHub CLI yok ve salt okuma token kayıtlı değil.".into()) },
+        Access::None => Check { via: "none", login: None, problem: Some(tr("GitHub CLI yok ve salt okuma token kayıtlı değil.").into()) },
     }
 }
 
@@ -332,7 +333,7 @@ pub fn zody_github_token_forget() -> Result<(), String> {
 #[tauri::command]
 pub async fn zody_github_repos(app: AppHandle) -> Result<Vec<String>, String> {
     if !enabled(&app) {
-        return Err("Zody'nin GitHub erişimi kapalı.".into());
+        return Err(tr("Zody'nin GitHub erişimi kapalı.").into());
     }
     tauri::async_runtime::spawn_blocking(|| {
         let v = fetch("/user/repos?affiliation=owner&sort=pushed&per_page=50")?;
@@ -378,7 +379,7 @@ fn repo_stats(v: &Value) -> Vec<RepoStat> {
 #[tauri::command]
 pub async fn zody_github_repo_stats(app: AppHandle) -> Result<Vec<RepoStat>, String> {
     if !enabled(&app) {
-        return Err("Zody'nin GitHub erişimi kapalı.".into());
+        return Err(tr("Zody'nin GitHub erişimi kapalı.").into());
     }
     tauri::async_runtime::spawn_blocking(|| Ok(repo_stats(&fetch("/user/repos?affiliation=owner&sort=pushed&per_page=50")?)))
         .await

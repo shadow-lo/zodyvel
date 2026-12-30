@@ -4,7 +4,7 @@
     | 'home' | 'palette' | 'island' | 'grid' | 'bell' | 'link' | 'key' | 'power' | 'info'
     | 'ai' | 'music' | 'today' | 'pc' | 'folder' | 'motion' | 'sound' | 'spark' | 'battery' | 'clock'
     | 'plan' | 'chart' | 'search' | 'phone' | 'moon' | 'tray' | 'mail' | 'branch' | 'grip' | 'eyes' | 'drop' | 'sun'
-    | 'timer' | 'note' | 'pin';
+    | 'timer' | 'note' | 'pin' | 'ring';
 </script>
 
 <script lang="ts">
@@ -20,6 +20,8 @@
     <path d="M6 4h12v11l-5 5H6z" /><path d="M18 15h-5v5M9.5 8.5h5M9.5 12h3" />
   {:else if name === 'pin'}
     <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
+  {:else if name === 'ring'}
+    <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /><path d="M12 3v6M12 15v6M3 12h6M15 12h6" />
   {:else if name === 'drop'}
     <path d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z" /><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.5" />
   {:else if name === 'home'}

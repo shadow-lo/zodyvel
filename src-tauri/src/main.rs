@@ -8,6 +8,8 @@ mod autostart;
 mod awake;
 mod beyinyeri;
 mod brain;
+mod calls;
+mod cember;
 mod controls;
 mod debuglog;
 mod display;
@@ -15,6 +17,7 @@ mod dock;
 mod island;
 mod backdrop;
 mod island_glass;
+mod lang;
 mod jobs;
 mod launcher;
 mod localgit;
@@ -27,6 +30,7 @@ mod osd;
 mod phone;
 mod pointer;
 mod power;
+mod privacy;
 mod redact;
 mod remote;
 mod report;
@@ -52,6 +56,7 @@ mod widgets;
 mod win;
 mod win_notes;
 mod winkey;
+mod winsettings;
 
 use tauri::RunEvent;
 
@@ -83,7 +88,6 @@ fn main() {
         .manage(island::Shared::default())
         .manage(usage::UsageHub::default())
         .manage(updater::Pending::default())
-        .manage(launcher::Index::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("zart", media::art_protocol)
         .invoke_handler(tauri::generate_handler![
@@ -135,6 +139,7 @@ fn main() {
             dock::panels::notifs_open,
             dock::panels::notifs_icon,
             win_notes::win_notes_apps,
+            win_notes::messages_open,
             dock::panels::mixer_list,
             dock::panels::mixer_level,
             dock::panels::mixer_mute,
@@ -151,6 +156,7 @@ fn main() {
             dock::tray::dock_tray_list,
             dock::tray::dock_tray_click,
             dock::quit::dock_tray_quit,
+            dock::endtask::dock_end_task,
             dock::badges::dock_badges,
             start::start_close,
             start::start_view,
@@ -163,6 +169,8 @@ fn main() {
             start::start_icon,
             start::start_pins_seed,
             start::start_pins_set,
+            start::start_settings,
+            start::start_setting_open,
             start::start_web,
             start::start_url,
             start::start_island,
@@ -189,6 +197,21 @@ fn main() {
             updater::update_download,
             updater::update_install,
             updater::update_dismiss,
+            cember::cember_content,
+            cember::cember_opening,
+            cember::cember_close,
+            cember::cember_frame,
+            cember::cember_icon,
+            cember::cember_pick,
+            cember::cember_live,
+            cember::edit::cember_edit_open,
+            cember::edit::cember_edit_apps,
+            cember::edit::cember_edit_icon,
+            cember::edit::cember_edit_pick,
+            cember::edit::cember_edit_web,
+            cember::edit::cember_edit_first,
+            cember::edit::cember_edit_save,
+            cember::edit::cember_edit_close,
             ask::ask_hide,
             ask::ask_size,
             ask::ask_send,
@@ -203,9 +226,12 @@ fn main() {
             launcher::launcher_apps,
             launcher::launcher_open,
             launcher::launcher_icon,
+            launcher::launcher_settings,
+            launcher::launcher_setting_open,
             launcher::launcher_release,
             launcher::launcher_web,
             launcher::launcher_url,
+            lang::lang_get,
             autostart::autostart_get,
             autostart::autostart_set,
             shortcuts::shortcuts_status,
@@ -221,6 +247,10 @@ fn main() {
             system::input_back,
             power::power_status,
             power::power_present,
+            calls::calls_now,
+            calls::calls_action,
+            calls::calls_icon,
+            privacy::privacy_now,
             report::report_info,
             report::report_debug,
             report::report_mark,
@@ -239,6 +269,8 @@ fn main() {
             dock::dock_editing,
             dock::dock_tiles,
             agents::dock_ai_focus,
+            agents::dock_ai_rows,
+            agents::dock_ai_go,
             agents::widgets_agents,
             widgets::widgets_drawer_hidden,
             widgets::widgets_drawer_view,
@@ -411,8 +443,11 @@ fn main() {
             shortcuts::init(handle, &current.active_shortcuts());
             osd::configure(handle, current.island.volume_osd);
             win_notes::configure(handle);
+            calls::configure(handle, &current.calls);
+            privacy::configure(handle, current.privacy_wants());
             dock::init(handle);
             start::configure(handle, current.start.enabled);
+            cember::init(handle, current.features.ring_menu);
             tray::init(handle, current.island.sound)?;
             updater::init(handle);
             if let Some(dir) = settings::data_dir(handle).map(|d| d.join("icons")) {
@@ -445,6 +480,8 @@ fn shutdown(app: &tauri::AppHandle) {
         phone::set_enabled(&app, false);
         osd::configure(&app, false);
         win_notes::stop();
+        calls::stop();
+        privacy::stop();
         if let Some(hub) = app.try_state::<std::sync::Arc<media::MediaHub>>() {
             media::set_enabled(&hub, false);
         }

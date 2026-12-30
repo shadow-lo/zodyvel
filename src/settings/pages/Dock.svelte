@@ -5,6 +5,7 @@
   import Icon from '../Icon.svelte';
   import { data } from '../../lib/store.svelte';
   import { go, update } from '../state.svelte';
+  import { panelLookOf, type PanelLook } from '../../dock/panel-kind';
   import { dockLook, type DockTheme } from '../../dock/pixel-dock';
   import { PIXEL_TONES, pixelToneById } from '../../lib/pixel';
   import { missingTiles } from '../../dock/tile-view';
@@ -13,7 +14,7 @@
 
   type AutoHide = 'off' | 'maximized' | 'always';
   type Screens = 'primary' | 'all';
-  type Style = 'pill' | 'islands' | 'bar';
+  type Style = 'pill' | 'islands' | 'corners' | 'bar';
   type DockPrefs = {
     enabled: boolean;
     keepWindowsBar: boolean;
@@ -27,11 +28,13 @@
     zodyHere: boolean;
     searchButton: boolean;
     theme: DockTheme;
+    panel: PanelLook;
+    endTask: boolean;
   };
   type DockState = { prefs: DockPrefs; taskbarHidden: boolean; error: string | null };
 
   let dock = $state<DockState>({
-    prefs: { enabled: false, keepWindowsBar: false, autoHide: 'off', screens: 'primary', style: 'pill', screenWindows: false, size: 'large', widgets: [], looks: {}, zodyHere: false, searchButton: true, theme: 'same' },
+    prefs: { enabled: false, keepWindowsBar: false, autoHide: 'off', screens: 'primary', style: 'pill', screenWindows: false, size: 'large', widgets: [], looks: {}, zodyHere: false, searchButton: true, theme: 'same', panel: 'filled', endTask: false },
     taskbarHidden: false,
     error: null,
   });
@@ -148,6 +151,25 @@
       onchange={e => set({ screenWindows: e.currentTarget.checked })}
     />
   </label>
+
+  <label class="row" class:disabled={busy || !dock.prefs.enabled}>
+    <span class="ic"><Icon name="pc" /></span>
+    <span class="tx">
+      <b>Sağ tıkta "Görevi sonlandır"</b>
+      <small>
+        Açık bir uygulamaya sağ tıklayınca menünün en altında durur; uygulamayı bütün pencereleriyle, sormadan hemen
+        kapatır. Kaydedilmemiş iş kaybolur.
+      </small>
+    </span>
+    <input
+      class="switch"
+      type="checkbox"
+      role="switch"
+      disabled={busy || !dock.prefs.enabled}
+      checked={dock.prefs.endTask ?? false}
+      onchange={e => set({ endTask: e.currentTarget.checked })}
+    />
+  </label>
 </section>
 
 <section class="group">
@@ -157,10 +179,11 @@
     <span class="tx">
       <b>Görünüm</b>
       <small>
-        Kapsül: hepsi ortada tek yüzen parçada. Üç ada: solda Başlat, ortada uygulamalar, sağda widget'lar ve saat ayrı
-        parçalarda. İkisi de masaüstünde hep görünür; bir uygulama büyütülmüş ya da tam ekransa alta gizlenir, fareyi
-        ekranın altına götürünce çıkar. Çubuk: Windows görev çubuğu gibi soldan sağa düz bant; hep görünür, uygulamalar
-        üstünde biter. Renkler temadan gelir.
+        Kapsül: hepsi ortada tek yüzen parçada. Üç ada: solda Başlat, ortada uygulamalar, sağda widget'lar ve saat
+        ayrı parçalarda. Köşeler: widget'lar sol köşede, uygulamalar ortada, Başlat, saat ve güç sağ köşede. Üçü de
+        masaüstünde hep görünür; bir uygulama büyütülmüş ya da tam ekransa alta gizlenir, fareyi ekranın altına
+        götürünce çıkar. Çubuk: Windows görev çubuğu gibi soldan sağa düz bant; hep görünür, uygulamalar üstünde
+        biter. Renkler temadan gelir.
       </small>
     </span>
     <select
@@ -172,6 +195,7 @@
     >
       <option value="pill">Kapsül</option>
       <option value="islands">Üç ada</option>
+      <option value="corners">Köşeler</option>
       <option value="bar">Çubuk</option>
     </select>
   </label>
@@ -195,6 +219,27 @@
       <option value="same">Adayla aynı</option>
       <option value="plain">Sade</option>
       <option value="pixel">Piksel</option>
+    </select>
+  </label>
+
+  <label class="row" class:disabled={busy || !dock.prefs.enabled}>
+    <span class="ic"><Icon name="grid" /></span>
+    <span class="tx">
+      <b>Widget panelleri</b>
+      <small>
+        Dock'taki bir widget'a basınca üstünde açılan panelin görünümü. Dolgulu: kapak, grafik ya da dolgu panelin üstünü
+        kaplar. Kartlı: her bölüm ayrı karttır.
+      </small>
+    </span>
+    <select
+      class="pick"
+      aria-label="Widget panelleri"
+      disabled={busy || !dock.prefs.enabled}
+      value={panelLookOf(dock.prefs.panel)}
+      onchange={e => set({ panel: panelLookOf(e.currentTarget.value) })}
+    >
+      <option value="filled">Dolgulu</option>
+      <option value="cards">Kartlı</option>
     </select>
   </label>
 

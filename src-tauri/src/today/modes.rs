@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::focus::{self, Focus, FocusStep};
+use crate::lang::tr;
 
 pub const MAX_MODES: usize = 8;
 /// Bir modun kapatacağı ya da açacağı en çok uygulama (her biri için).
@@ -59,7 +60,7 @@ impl Default for ModeDef {
     fn default() -> Self {
         Self {
             id: String::new(),
-            name: "Yeni mod".into(),
+            name: tr("Yeni mod").into(),
             icon: "star".into(),
             color: "#8b7cff".into(),
             minutes: 50,
@@ -80,10 +81,10 @@ fn def(id: &str, name: &str, icon: &str, color: &str, minutes: u32) -> ModeDef {
 /// İlk açılışta gelen dört mod (eskiz paket 2 §4).
 pub fn default_modes() -> Vec<ModeDef> {
     vec![
-        ModeDef { only_ai: true, focus: true, ..def("work", "Çalışma", "brief", "#5b9cff", 50) },
-        ModeDef { only_ai: true, music: false, quiet: true, ..def("study", "Ders", "book", "#2ec4b6", 90) },
-        ModeDef { only_ai: true, music: false, quiet: true, ..def("sleep", "Uyku", "moon", "#9d7bff", 480) },
-        ModeDef { quiet: true, ..def("game", "Oyun", "game", "#ff7a59", 0) },
+        ModeDef { only_ai: true, focus: true, ..def("work", tr("Çalışma"), "brief", "#5b9cff", 50) },
+        ModeDef { only_ai: true, music: false, quiet: true, ..def("study", tr("Ders"), "book", "#2ec4b6", 90) },
+        ModeDef { only_ai: true, music: false, quiet: true, ..def("sleep", tr("Uyku"), "moon", "#9d7bff", 480) },
+        ModeDef { quiet: true, ..def("game", tr("Oyun"), "game", "#ff7a59", 0) },
     ]
 }
 
@@ -117,7 +118,7 @@ fn clean_apps(list: Vec<AppRef>, exe_only: bool) -> Vec<AppRef> {
 pub fn sanitize(mut d: ModeDef) -> Result<ModeDef, String> {
     let name = d.name.trim();
     if name.is_empty() {
-        return Err("Modun adı boş olamaz.".into());
+        return Err(tr("Modun adı boş olamaz.").into());
     }
     d.name = name.chars().take(NAME_MAX).collect();
     if !ICONS.contains(&d.icon.as_str()) {
@@ -204,7 +205,7 @@ pub fn resume(run: &mut ModeRun, now: u64) {
 /// "+N dk": yalnız süreli modda. Toplam en çok MAX_MODE_MIN.
 pub fn add(run: &mut ModeRun, minutes: u32) -> Result<(), String> {
     if run.minutes == 0 {
-        return Err("Süresiz modda süre eklenmez.".into());
+        return Err(tr("Süresiz modda süre eklenmez.").into());
     }
     let room = MAX_MODE_MIN.saturating_sub(run.minutes);
     let minutes = minutes.min(room);
@@ -265,7 +266,7 @@ pub fn done(run: &ModeRun, d: Option<&ModeDef>, now: u64) -> ModeDone {
     let minutes = if run.minutes > 0 && ended(run, now) { run.minutes } else { (now.saturating_sub(run.started_at) / 60_000) as u32 };
     ModeDone {
         id: run.id.clone(),
-        name: d.map_or_else(|| "Mod".into(), |d| d.name.clone()),
+        name: d.map_or_else(|| tr("Mod").into(), |d| d.name.clone()),
         icon: d.map_or_else(|| "star".into(), |d| d.icon.clone()),
         color: d.map_or_else(|| "#8b7cff".into(), |d| d.color.clone()),
         minutes,

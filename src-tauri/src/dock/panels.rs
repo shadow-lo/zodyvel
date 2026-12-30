@@ -15,6 +15,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
+use crate::lang::tr;
 use crate::{mixer, notifs, weather};
 
 /// Engelleyici işi havuzda çalıştırır; iş parçacığı COM'a (MTA) katılır (`controls.rs` ile aynı düzen).
@@ -27,7 +28,7 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + '
         f()
     })
     .await
-    .map_err(|_| "İşlem tamamlanamadı.".to_string())
+    .map_err(|_| tr("İşlem tamamlanamadı.").to_string())
 }
 
 /// Kabuk simgesi (`dock/icons.rs`, önbellekli). COM'a kendisi katılır; havuzda çalışır.
@@ -144,7 +145,7 @@ pub async fn notifs_request_access(app: AppHandle) -> Result<notifs::Access, Str
     })
     .map_err(|e| e.to_string())?;
     blocking(move || {
-        let wait = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| "İzin isteği başlatılamadı.".to_string())??;
+        let wait = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| tr("İzin isteği başlatılamadı.").to_string())??;
         let access = wait()?;
         // Ada'daki Windows bildirimleri açıksa ve uygulama seçiliyse izin verilince dinleme başlar.
         crate::win_notes::configure(&handle);
@@ -177,9 +178,9 @@ pub async fn notifs_clear() -> Result<(), String> {
 #[tauri::command]
 pub async fn notifs_open(app: AppHandle, id: u32) -> Result<(), String> {
     let aumid = blocking(move || notifs::list().map(|l| l.into_iter().find(|n| n.id == id).map(|n| n.aumid))).await??;
-    let aumid = aumid.filter(|a| valid_aumid(a)).ok_or("Uygulama bulunamadı.")?;
+    let aumid = aumid.filter(|a| valid_aumid(a)).ok_or(tr("Uygulama bulunamadı."))?;
     crate::dock::dock_flyout_hide(app);
-    if crate::win::shell_open(&format!("shell:AppsFolder\\{aumid}")) { Ok(()) } else { Err("Uygulama açılamadı.".into()) }
+    if crate::win::shell_open(&format!("shell:AppsFolder\\{aumid}")) { Ok(()) } else { Err(tr("Uygulama açılamadı.").into()) }
 }
 
 #[tauri::command]
@@ -251,7 +252,7 @@ static HEIGHTS: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
 
 /// Panel en az bu kadar (CSS pikseli).
 const MIN_FLYOUT_H: f64 = 200.0;
-/// Sağ tık menüsü ve güç paneli daha kısa olabilir.
+/// Sağ tık menüsü, güç paneli ve karo panelleri daha kısa olabilir.
 const MIN_SHORT_H: f64 = 80.0;
 /// Ekranın üst kenarından bırakılan pay (CSS pikseli).
 const TOP_GAP: f64 = 8.0;
@@ -273,19 +274,17 @@ pub fn fit_height(css_h: f64, min: f64, scale: f64, bottom: i32, top_limit: i32)
 pub fn dock_flyout_fit(app: AppHandle, height: f64) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
     if !height.is_finite() || height <= 0.0 {
-        return Err("Geçersiz boy.".into());
+        return Err(tr("Geçersiz boy.").into());
     }
     let kind = crate::dock::flyout_kind();
     // Tepsi menüsünün boyu açılışta verilir.
-    if !matches!(kind.as_str(), "calendar" | "volume" | "power" | "tiles" | "menu") {
-        return Ok(());
-    }
-    let window = app.get_webview_window(crate::dock::FLYOUT).ok_or("Panel yok.")?;
+    let Some(short) = crate::dock::fits(&kind) else { return Ok(()) };
+    let window = app.get_webview_window(crate::dock::FLYOUT).ok_or(tr("Panel yok."))?;
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let hwnd = crate::win::Hwnd::new(window.hwnd().map_err(|e| e.to_string())?);
-    let rect = crate::win::window_rect(hwnd).ok_or("Panel yeri okunamadı.")?;
+    let rect = crate::win::window_rect(hwnd).ok_or(tr("Panel yeri okunamadı."))?;
     let monitor_top = crate::win::monitor_of(hwnd).map_or(rect.bottom - 4000, |m| m.top);
-    let min = if matches!(kind.as_str(), "menu" | "power") { MIN_SHORT_H } else { MIN_FLYOUT_H };
+    let min = if short { MIN_SHORT_H } else { MIN_FLYOUT_H };
     let h = fit_height(height, min, scale, rect.bottom, monitor_top + (TOP_GAP * scale).round() as i32);
     HEIGHTS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(kind, f64::from(h) / scale);
     if (h - (rect.bottom - rect.top)).abs() <= 1 {

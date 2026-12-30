@@ -34,6 +34,22 @@ export const VIEWS = {
   zody: () => import('./views/ZodyChat.svelte'),
   meters: () => import('./views/MetersView.svelte'),
   apps: () => import('./views/AppsView.svelte'),
+  // Sade temasının küçük ekranları: yalnız o temada istenir.
+  sadeHome: () => import('./views/sade/SadeHome.svelte'),
+  sadeAI: () => import('./views/sade/SadeAI.svelte'),
+  sadeMusic: () => import('./views/sade/SadeMusic.svelte'),
+  sadeMail: () => import('./views/sade/SadeMail.svelte'),
+  sadeToday: () => import('./views/sade/SadeToday.svelte'),
+  sadeZody: () => import('./views/sade/SadeZody.svelte'),
+  sadeMore: () => import('./views/sade/SadeMore.svelte'),
+  sadeMeters: () => import('./views/sade/SadeMeters.svelte'),
+  sadeModes: () => import('./views/sade/SadeModes.svelte'),
+  sadeShelf: () => import('./views/sade/SadeShelf.svelte'),
+  sadeGithub: () => import('./views/sade/SadeGithub.svelte'),
+  sadePc: () => import('./views/sade/SadePc.svelte'),
+  sadeApps: () => import('./views/sade/SadeApps.svelte'),
+  sadeSearch: () => import('./views/sade/SadeSearch.svelte'),
+  sadeNotch: () => import('./views/sade/SadeNotch.svelte'),
 } satisfies Record<string, Loader>;
 
 export type ViewKey = keyof typeof VIEWS;
@@ -56,4 +72,23 @@ export const TAB_VIEWS = {
   zody: ['zody'],
   meters: ['meters'],
   apps: ['apps'],
+  // Yalnız Sade'de: COMPACT_VIEWS.
+  github: [],
+  more: [],
 } satisfies Record<Tab, ViewKey[]>;
+
+/** Sade temasında sekmelerin ekranı (listede olmayan bölüm: ızgara). Arama ve kapalı ada istenince yüklenir. */
+export const COMPACT_VIEWS: Partial<Record<Tab, ViewKey>> = {
+  ai: 'sadeAI',
+  music: 'sadeMusic',
+  mail: 'sadeMail',
+  today: 'sadeToday',
+  zody: 'sadeZody',
+  more: 'sadeMore',
+  meters: 'sadeMeters',
+  modes: 'sadeModes',
+  shelf: 'sadeShelf',
+  github: 'sadeGithub',
+  pc: 'sadePc',
+  apps: 'sadeApps',
+};

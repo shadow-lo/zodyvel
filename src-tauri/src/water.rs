@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::lang::tr;
 use crate::store::{self, Kind};
 
 const KIND: Kind = Kind { magic: b"ZVW1", entropy: b"Zodyvel.water.v1" };
@@ -33,15 +34,15 @@ fn valid_day(day: &str) -> bool {
 }
 
 fn path(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_config_dir().map(|d| d.join("water.dat")).map_err(|_| "Klasör bulunamadı.".to_string())
+    app.path().app_config_dir().map(|d| d.join("water.dat")).map_err(|_| tr("Klasör bulunamadı.").to_string())
 }
 
 fn ready(app: &AppHandle, day: &str) -> Result<PathBuf, String> {
     if !crate::settings::current(app).features.water {
-        return Err("Su ve mola kapalı.".into());
+        return Err(tr("Su ve mola kapalı.").into());
     }
     if !valid_day(day) {
-        return Err("Geçersiz gün.".into());
+        return Err(tr("Geçersiz gün.").into());
     }
     path(app)
 }

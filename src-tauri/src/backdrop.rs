@@ -73,7 +73,7 @@ pub fn dock_backdrop(window: WebviewWindow, on: bool, pill: Option<Pill>, tint: 
     shown
 }
 
-/// Dock penceresini görünen parçalarının alanına kırpar (D5): Kapsül'de bir, Üç ada'da üç parça. Pencere ekran
+/// Dock penceresini görünen parçalarının alanına kırpar (D5): Kapsül'de bir, Üç ada ve Köşeler'de üç parça. Pencere ekran
 /// genişliğinde bir şerit; kırpılmazsa yanlardaki ve aradaki boşluk da dock'a ait sayılıp alttaki uygulamaya
 /// tıklanamıyordu. Boş liste: bütün pencere (Çubuk, çekilmiş dock, kayarken ya da simge sürüklenirken).
 #[tauri::command]

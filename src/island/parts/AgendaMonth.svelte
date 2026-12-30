@@ -29,7 +29,7 @@
 
 <div class="month">
   <div class="card mg">
-    {#each ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as w (w)}<span class="wd">{w}</span>{/each}
+    {#each ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as w, i (i)}<span class="wd">{w}</span>{/each}
     {#each cells as c (c)}
       <button
         class="mc"

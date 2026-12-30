@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-calls-icon"
+description = "Enables the calls_icon command without any pre-configured scope."
+commands.allow = ["calls_icon"]
+
+[[permission]]
+identifier = "deny-calls-icon"
+description = "Denies the calls_icon command without any pre-configured scope."
+commands.deny = ["calls_icon"]

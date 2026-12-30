@@ -16,7 +16,7 @@
     {#each view.week as d, i (d.date)}<span class:today={d.today} class:busy={d.busy}><small>{WEEK[i]}</small><b>{d.day}</b></span>{/each}
   </button>
   <div class="month wide">
-    {#each WEEK as d (d)}<small>{d}</small>{/each}
+    {#each WEEK as d, i (i)}<small>{d}</small>{/each}
     {#each view.cells as cell (cell.date)}
       <span class:today={cell.today} class:busy={cell.busy}>{cell.inside ? cell.day : ''}</span>
     {/each}

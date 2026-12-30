@@ -19,8 +19,11 @@
     onfile?: () => void;
     /** "Sonra ⌄" (U5): kartı cevaplamadan katla; verilmezse düğme yok. */
     onlater?: () => void;
+    /** Sade küçük kartı: yüzlü kısa başlık. Komut kutuya sığmıyorsa çağrılır, istek büyük ekranda cevaplanır. */
+    compact?: () => void;
+    face?: Snippet;
   }
-  let { request, extra = 0, next, nav, onfile, onlater }: Props = $props();
+  let { request, extra = 0, next, nav, onfile, onlater, compact, face }: Props = $props();
 
   // Geri sayım yalnız adadan karar verilebilen kart ekrandayken saniyede bir güncellenir.
   const now = $derived(seconds.now);
@@ -55,7 +58,7 @@
     // Kutu bekleniyor ama daha çizilmedi ya da gizli: ölçülemeyen metin görülmüş sayılmaz.
     if (text && !files.length && !confirming && !box?.clientHeight) return;
     if (danger && !strip?.clientHeight) return;
-    if (unread(strip) || unread(box)) return;
+    if (unread(strip) || unread(box)) return void compact?.();
     seen = true;
   }
   $effect.pre(() => {
@@ -82,6 +85,7 @@
   });
   /** Komutun devamı: mini görünümde ayrıntı açılır, ayrıntıda kutu aşağı kayar. */
   function more() {
+    if (compact) return compact();
     if (onfile) return onfile();
     armedAt = performance.now() + ARM_MS;
     const el = unread(strip) ? strip : box;
@@ -132,16 +136,21 @@
   const moreFiles = $derived(request.files.length - files.length);
 </script>
 
-<section class="card" aria-label="Onay isteği">
+<section class="card" class:compact aria-label="Onay isteği">
   <header>
-    <span class="who"><b>{toolName(request.tool)}</b> · {request.project}</span>
+    {#if compact}
+      {@render face?.()}
+      <span class="who"><b>{request.project} izin istiyor</b><small>{request.action}{extra > 0 ? ` · +${extra} istek daha` : ''}</small></span>
+    {:else}
+      <span class="who"><b>{toolName(request.tool)}</b> · {request.project}</span>
+    {/if}
     {#if request.demo}<span class="demo">Örnek</span>{/if}
-    {#if app && !nav}<button class="go" onclick={focus} title="{app} penceresini öne getir">{windowLabel(app)} ↗</button>{/if}
+    {#if app && !nav && !compact}<button class="go" onclick={focus} title="{app} penceresini öne getir">{windowLabel(app)} ↗</button>{/if}
     {@render nav?.()}
     {#if left !== null}<span class="left" class:low={left <= 15}>{left} sn</span>{/if}
     {#if onlater && request.actionable}<button class="later" onclick={onlater} title="Kartı küçült, sonra cevapla{left !== null ? ' (süre dolarsa karar aracın penceresine geçer)' : ''}">Sonra ⌄</button>{/if}
   </header>
-  {#if !brief}<p class="action">{request.action}{#if !confirming && !files.length && lines > 1}<span class="extra">{` · ${lines} satır`}</span>{/if}{#if next}<span class="extra">{` · Sıradaki: ${next}`}</span>{:else if extra > 0}<span class="extra"> · +{extra} istek daha</span>{/if}</p>{/if}
+  {#if !brief && !compact}<p class="action">{request.action}{#if !confirming && !files.length && lines > 1}<span class="extra">{` · ${lines} satır`}</span>{/if}{#if next}<span class="extra">{` · Sıradaki: ${next}`}</span>{:else if extra > 0}<span class="extra"> · +{extra} istek daha</span>{/if}</p>{/if}
   {#if danger}<RiskStrip risks={request.risks} mini={brief} bind:el={strip} onscroll={look} />{/if}
   {#if confirming && request.always}
     <p class="confirm">Bundan sonra sormadan izin verilecek: <b>{reveal(request.always)}</b></p>
@@ -175,13 +184,13 @@
     </div>
   {:else if request.actionable}
     <div class="actions">
-      {#if keyed && (keys.approve || keys.deny)}
+      {#if !compact && keyed && (keys.approve || keys.deny)}
         <span class="keys" title="Klavye kısayolları">
           {#if danger}Kısayolla onaylanmaz{:else if keys.approve && canAllow}<kbd>{keys.approve}</kbd>{' onayla'}{/if}{#if (danger || (keys.approve && canAllow)) && keys.deny}{' · '}{/if}{#if keys.deny}<kbd>{keys.deny}</kbd>{' reddet'}{/if}
         </span>
       {/if}
       <button class="deny" disabled={busy} onclick={() => decide('deny')}>Reddet</button>
-      {#if request.always && canAllow && !danger}
+      {#if request.always && canAllow && !danger && !compact}
         <button class="deny always" disabled={busy} onclick={() => (confirming = true)} title={request.always}>Her zaman izin ver</button>
       {/if}
       {#if canAllow}
@@ -413,6 +422,34 @@
   }
   .allow.danger:hover {
     background: color-mix(in srgb, var(--risk) 34%, transparent);
+  }
+  /* Sade: küçük kart; renkler aynı, izin düğmesi durum renginde. */
+  .compact {
+    gap: 8px;
+    background: none;
+  }
+  .compact .who b,
+  .compact .who small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .compact .who b {
+    font-size: var(--fs-13);
+  }
+  .compact .detail {
+    max-height: calc(2 * 1.35em + 12px);
+    box-sizing: border-box;
+  }
+  .compact .actions button {
+    height: 30px;
+    border-radius: 10px;
+  }
+  .compact .allow,
+  .compact .allow:hover {
+    background: var(--st-approval);
+    color: #2a1a00;
+    box-shadow: none;
   }
   .native,
   .error {

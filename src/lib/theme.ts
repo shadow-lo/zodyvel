@@ -79,6 +79,9 @@ export interface ThemeDef {
   tour?: 'classic' | 'cockpit' | 'list';
   /** Zody Dots'un yeri; null: bu temada Dots yok. */
   dots?: DotsSlot | null;
+  /** Küçük ada: bütün sekmeler tek küçük boyda açılır (levels.ts COMPACT), çubuk kısa sabit bir listedir, kalanı
+   *  "…" ızgarasında (lib/sade.ts). Yalnız sığmayan onay AI ekranını büyük açar. */
+  compact?: boolean;
   /** Açık panel buzlu cam olabilir (ada camı, Görünüm › Ada zemini). Yalnız bu temalarda seçenek görünür. */
   glass?: boolean;
   /** Temanın kendi renkleri (Piksel): kullanıcının vurgu ve ada rengi yerine bunlar yazılır, seçimi silinmez. Dolu
@@ -126,6 +129,15 @@ export const THEME_DEFS: readonly ThemeDef[] = [
     tour: 'list',
     glass: true,
   },
+  // Sade (28.12.2026): Sekmeler'in rengi ve şekli aynen; küçük boy, her ekranda tek konu (views/sade/).
+  {
+    id: 'sade',
+    name: 'Sade',
+    note: 'Sekmeler\'in küçük hâli: her ekranda tek konu, kart yok.',
+    fresh: true,
+    extends: 'tabs',
+    compact: true,
+  },
   // Piksel (design/piksel/piksel-tema.html, 24.12.2026): Sekmeler'in yerleşimi ve davranışı aynen; koyu kareli
   // zemin, küçük karelerden simge, Zody ve rakamlar. Rengi kendinden (lib/pixel.ts), stilleri styles/pixel.css.
   {
@@ -162,6 +174,7 @@ export function resolveTheme(id: string): ResolvedTheme {
     groups: pick('groups') ?? 'classic',
     tour: pick('tour') ?? 'classic',
     dots: pick('dots') ?? null,
+    compact: pick('compact') ?? false,
     glass: pick('glass') ?? false,
     tone: pick('tone') ?? null,
     tokens,

@@ -5,8 +5,8 @@ import { tick } from 'svelte';
 import { demoAgents, demoMusic, demoToday } from '../lib/demo';
 import { applyTheme } from '../lib/theme';
 import type { PlanAccount } from '../lib/types';
-import type { wd } from './data.svelte';
-import { setLook } from './data.svelte';
+import type { wd } from './data-core.svelte';
+import { setLook } from './data-core.svelte';
 import { SIZES, SPEC, type SizeName } from './layout';
 import { WIDGET_IDS, type WidgetId } from './model';
 
@@ -51,6 +51,7 @@ export function fill(target: typeof wd, themed = true): void {
   target.today = demoToday();
   target.note = 'Sürüm fikri:\n• Dock ve ada aynı şekli konuşsun\n• Kartlar masaüstünden kullanılsın';
   target.artUrl = q.has('kapaksiz') ? null : COVER;
+  Object.assign(target, { baseRead: true, musicRead: true, waterRead: true });
   target.waterOn = true;
   target.waterGoal = 8;
   target.glasses = 4;

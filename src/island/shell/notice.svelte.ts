@@ -18,6 +18,7 @@ import { SITE_RED_MS, siteNote, type SiteDown } from '../../lib/sites';
 import { weekKey, weeklyNote } from '../../lib/usage';
 import { data, loadUsage, onDue, saveSettings } from '../../lib/store.svelte';
 import type { AgentStatus, ApprovalRequest, Battery, TaskFailed } from '../../lib/types';
+import { allowed, messageEntry } from '../../lib/messages';
 import type { WinNote } from '../../lib/win-notes.svelte';
 import { winterNext } from '../../lib/winter';
 import type { IslandShell } from './shell.svelte';
@@ -341,8 +342,9 @@ export class Notices {
     // Windows bildirimleri kapatılınca ya da uygulamanın seçimi kalkınca sırada bekleyen metni de düşer.
     $effect(() => {
       const prefs = data.settings.winNotes;
+      const messages = $state.snapshot(data.settings.messages);
       const apps = new Set(prefs?.on ? prefs.apps.map(a => a.id.toLowerCase()) : []);
-      untrack(() => (this.entries = dropWhere(this.entries, ({ src }) => src.type === 'toast' && Boolean(src.toast.win && !apps.has(src.toast.win.aumid.toLowerCase())))));
+      untrack(() => (this.entries = dropWhere(this.entries, ({ src }) => src.type === 'toast' && Boolean(src.toast.win && (src.toast.win.msg ? !allowed(src.toast, messages) : !apps.has(src.toast.win.aumid.toLowerCase()))))));
     });
     // Dolan zamanlayıcının bildirimi Bugün, gelen planın bildirimi Ajanda görülünce kalkar.
     $effect(() => {
@@ -451,7 +453,7 @@ export class Notices {
     for (const e of events) if (e.kind === 'done') recordDone();
     if (events.some(e => e.kind === 'done')) this.#queueNudge();
     // L1: limit yenilenince kendiliğinden sürdürülen oturum (hatadan çalışmaya, "Kaldığı yerden devam ediyor").
-    const resumed = agents.find(a => before.get(a.id) === 'error' && a.status === 'running' && a.step === 'Kaldığı yerden devam ediyor');
+    const resumed = agents.find(a => before.get(a.id) === 'error' && a.status === 'running' && a.resumed);
     if (resumed && !this.#watching()) this.show({ key: `resumed:${resumed.id}:${Date.now()}`, mood: 'done', title: RESUMED, detail: `${resumed.project}`, tab: 'ai' }, REMIND_MS);
     // Yanıtı verilen oturumun bekleyen hatırlatması artık yanlış bilgi.
     this.entries = dropWhere(this.entries, ({ src }) => src.type === 'reminder' && !agents.some(a => a.status === 'waiting_input' && `${a.id}:${a.statusSince}` === src.reminder.key));
@@ -705,6 +707,7 @@ export class Notices {
    *  merkezinde zaten duruyor. */
   winNote = (n: WinNote) => {
     if (this.#s.onlyAi) return;
+    if (n.msg) return this.#push(messageEntry(this.entries, n, n.msg));
     const toast: Toast = { key: `win:${n.id}`, mood: 'idle', title: n.title, detail: n.body, tab: 'pc', win: { id: n.id, app: n.app, aumid: n.aumid } };
     this.#push({ id: toast.key, src: { type: 'toast', toast }, group: `win:${n.aumid.toLowerCase()}` });
   };
@@ -791,6 +794,11 @@ export class Notices {
     const title = on ? 'Sesler açık' : 'Sesler kapalı';
     const detail = key ? `${key} ile değiştir` : 'Tepsiden değiştir';
     this.show({ key: `sound:${Date.now()}`, mood: on ? 'idle' : 'sleep', title, detail, tab: this.#s.ctx.hoverTab, quick: true }, TOAST_MS);
+  };
+
+  /** Çember menüden istem seçildi; hangisi olduğu gelmez. */
+  promptCopied = () => {
+    this.show({ key: `prompt:${Date.now()}`, mood: 'done', title: 'İstem kopyalandı', detail: 'Panoda, yapıştırabilirsin', tab: 'ai', quick: true }, TOAST_MS);
   };
 
   // Uzaktan Kontrol yalnız açıldığı oturum için geçerlidir: yeniden açılışta Deneysel anahtarı kapanır, çentikte kısa not.

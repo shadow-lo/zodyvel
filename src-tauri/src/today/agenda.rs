@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{CalEvent, clean_text, days_from_civil, meter_color, valid_date, valid_time};
+use crate::lang::tr;
 
 /// Bir plan en çok bir gün sürer.
 const MAX_PLAN_MINUTES: u32 = 24 * 60;
@@ -58,17 +59,17 @@ impl PlanForm {
     pub fn into_event(self, id: u64) -> Result<CalEvent, String> {
         let time = self.time.filter(|t| !t.is_empty());
         if !valid_date(&self.date) || time.as_deref().is_some_and(|t| !valid_time(t)) {
-            return Err("Geçersiz tarih ya da saat.".into());
+            return Err(tr("Geçersiz tarih ya da saat.").into());
         }
         if self.minutes > MAX_PLAN_MINUTES {
-            return Err("Plan en çok bir gün sürebilir.".into());
+            return Err(tr("Plan en çok bir gün sürebilir.").into());
         }
         if self.lead > MAX_LEAD {
-            return Err("En çok 2 saat önce haber verilebilir.".into());
+            return Err(tr("En çok 2 saat önce haber verilebilir.").into());
         }
         let days = self.days & 0x7f;
         if self.repeat == Repeat::Days && days == 0 {
-            return Err("Tekrar için en az bir gün seç.".into());
+            return Err(tr("Tekrar için en az bir gün seç.").into());
         }
         let title = clean_text(&self.title)?;
         Ok(CalEvent {

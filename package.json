@@ -1,6 +1,6 @@
 {
   "name": "zodyvel",
-  "version": "0.13.3",
+  "version": "0.13.4",
   "private": true,
   "type": "module",
   "description": "Zodyvel: Windows ekranının üst ortasında yaşayan, AI ajanlarını, müziği ve sistem yükünü gösteren hafif ada",
@@ -23,6 +23,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tauri-apps/cli": "^2.12.2",
     "@tsconfig/svelte": "^5.0.8",
+    "magic-string": "0.30.21",
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.6",
     "typescript": "^6.0.3",

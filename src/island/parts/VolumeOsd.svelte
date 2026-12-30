@@ -30,7 +30,7 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
-    padding: 0 16px 0 12px;
+    padding: 0 calc(16px + var(--pv-room, 0px)) 0 12px;
     width: max-content;
     margin: 0 auto;
     background: var(--island);

@@ -428,7 +428,7 @@
               <button type="button" role="radio" aria-checked={now} class:on={now} onclick={() => (now = true)} title="Bir sonraki araç çağrısını durdurup notu iletir">Şimdi yönlendir</button>
             </span>
           {:else if idle}
-            {#each QUICK as text (text)}
+            {#each QUICK as text, i (i)}
               <button type="button" class="quick" onclick={() => submit(text)} title={taskable ? 'Claude bu görevle uyanır' : `Panoya kopyala${lead.app ? ' ve pencereye git' : ''}`}>{text}</button>
             {/each}
           {/if}

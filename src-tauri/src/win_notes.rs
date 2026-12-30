@@ -5,6 +5,8 @@
 //! - Açıkken tek iş parçacığı uyur; Windows "değişti" deyince işlem merkezini okur ve yalnız **yeni** ve **seçili
 //!   uygulamadan** gelen bildirimi ada penceresine yollar. Açılışta duranlar eski sayılır, gösterilmez. Windows aboneliği
 //!   reddederse (paketsiz exe) aynı iş parçacığı seyrek yoklar.
+//! - Mesaj kartları (Ayarlar › Özellikler › Mesajlar; varsayılan kapalı) aynı dinleyiciyi kullanır: yalnız Discord ve
+//!   WhatsApp, sabit kimlikleriyle. "Metni gizle" açıkken metin buradan hiç çıkmaz.
 //! - Metinler kayda, diske ya da başka bir pencereye gitmez; bellekte yalnız bildirim kimlikleri tutulur. Metin
 //!   güvenilmeyen içeriktir: gizli karakterleri ayıklanıp kısaltılır, arayüz düz yazı olarak çizer.
 //! - Tam ekran uygulama ve Rahatsız etme sürerken gösterilmez (Windows da göstermez; işlem merkezinde durur).
@@ -69,6 +71,57 @@ impl WinNotePrefs {
     }
 }
 
+/// Mesaj kartı çıkan uygulamalar. Kimlikler Windows'un bildirim listesinden (28.12.2026).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MsgApp {
+    Discord,
+    Whatsapp,
+}
+
+impl MsgApp {
+    const ALL: [MsgApp; 2] = [MsgApp::Discord, MsgApp::Whatsapp];
+
+    fn aumid(self) -> &'static str {
+        match self {
+            MsgApp::Discord => "com.squirrel.Discord.Discord",
+            MsgApp::Whatsapp => "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+        }
+    }
+}
+
+/// Ayarlar › Özellikler › "Mesajlar" (src/lib/types.ts MessagePrefs).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MessagePrefs {
+    pub on: bool,
+    pub discord: bool,
+    pub whatsapp: bool,
+    /// Kartta yalnız ad yazar.
+    pub hide_text: bool,
+}
+
+impl Default for MessagePrefs {
+    fn default() -> Self {
+        MessagePrefs { on: false, discord: true, whatsapp: true, hide_text: false }
+    }
+}
+
+impl MessagePrefs {
+    pub fn wanted(&self) -> bool {
+        self.on && (self.discord || self.whatsapp)
+    }
+
+    fn app(&self, aumid: &str) -> Option<MsgApp> {
+        let app = MsgApp::ALL.into_iter().find(|a| a.aumid().eq_ignore_ascii_case(aumid))?;
+        let picked = match app {
+            MsgApp::Discord => self.discord,
+            MsgApp::Whatsapp => self.whatsapp,
+        };
+        (self.on && picked).then_some(app)
+    }
+}
+
 /// Adaya giden bildirim.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +131,8 @@ pub struct Shown {
     pub aumid: String,
     pub title: String,
     pub body: String,
+    /// Mesaj kartı: hangi uygulamadan; yoksa sıradan Windows bildirimi.
+    pub msg: Option<MsgApp>,
 }
 
 /// Denetim karakterleri, sıfır genişlikliler ve yazı yönünü değiştirenler (sahte ad/metin göstermek için kullanılır).
@@ -92,17 +147,29 @@ pub fn plain(text: &str) -> String {
 }
 
 /// Yeni ve seçili olanlar, eskiden yeniye; `seen` şimdiki listeye eşitlenir (kapananlar unutulur, bellek büyümez). Saf.
-fn fresh(list: &[Notif], seen: &mut HashSet<u32>, prefs: &WinNotePrefs) -> Vec<Shown> {
-    let mut out: Vec<&Notif> = list.iter().filter(|n| !seen.contains(&n.id) && prefs.picked(&n.aumid)).collect();
-    out.sort_by_key(|n| (n.at, n.id));
+/// Aynı uygulama iki listede de seçiliyse mesaj kartının kuralı geçer: gizlenen metin öbür yoldan görünmesin.
+fn fresh(list: &[Notif], seen: &mut HashSet<u32>, prefs: &WinNotePrefs, messages: &MessagePrefs) -> Vec<Shown> {
+    let mut out: Vec<(&Notif, Option<MsgApp>)> = list
+        .iter()
+        .filter(|n| !seen.contains(&n.id))
+        .map(|n| (n, messages.app(&n.aumid)))
+        .filter(|(n, msg)| msg.is_some() || (prefs.on && prefs.picked(&n.aumid)))
+        .collect();
+    out.sort_by_key(|(n, _)| (n.at, n.id));
     *seen = list.iter().map(|n| n.id).collect();
     out.into_iter()
-        .map(|n| Shown {
-            id: n.id,
-            app: clip(&plain(&n.app), MAX_NAME),
-            aumid: n.aumid.clone(),
-            title: clip(&plain(&n.title), MAX_TITLE),
-            body: clip(&plain(&n.body), MAX_BODY),
+        .map(|(n, msg)| {
+            let app = clip(&plain(&n.app), MAX_NAME);
+            let mut title = clip(&plain(&n.title), MAX_TITLE);
+            let mut body = clip(&plain(&n.body), MAX_BODY);
+            if msg.is_some() && messages.hide_text {
+                // Tek satırlık bildirimde o satır ad değil metin olabilir: yalnız uygulamanın adı kalır.
+                if body.is_empty() {
+                    title = app.clone();
+                }
+                body.clear();
+            }
+            Shown { id: n.id, app, aumid: n.aumid.clone(), title, body, msg }
         })
         .collect()
 }
@@ -124,7 +191,8 @@ static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0)
 /// Ayara göre başlatır ya da durdurur; zaten doğru durumdaysa bir şey yapmaz. Açılışta, ayar değişince ve izin
 /// verilince çağrılır.
 pub fn configure(app: &AppHandle) {
-    let wanted = crate::settings::current(app).win_notes.wanted();
+    let now = crate::settings::current(app);
+    let wanted = now.win_notes.wanted() || now.messages.wanted();
     let mut slot = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
     if !wanted {
         if let Some(r) = slot.take() {
@@ -189,7 +257,8 @@ fn listen(app: &AppHandle, rx: &Receiver<Msg>, notify: Sender<Msg>) {
         }
         // İzin geri alındıysa okuma hata verir ve dinleme biter.
         let Ok(list) = notifs::list() else { return };
-        let news = fresh(&list, &mut seen, &crate::settings::current(app).win_notes);
+        let now = crate::settings::current(app);
+        let news = fresh(&list, &mut seen, &now.win_notes, &now.messages);
         if news.is_empty() || crate::system::system_quiet() || crate::win::do_not_disturb() {
             continue;
         }
@@ -197,6 +266,13 @@ fn listen(app: &AppHandle, rx: &Receiver<Msg>, notify: Sender<Msg>) {
             let _ = app.emit_to(crate::island::LABEL, EVENT, n);
         }
     }
+}
+
+/// Mesaj kartındaki "Aç": yalnız uygulamayı öne getirir. Bildirim kalkmış olsa da çalışır; arayüz adres vermez.
+#[tauri::command]
+pub async fn messages_open(app: MsgApp) -> Result<(), String> {
+    let opened = blocking(move || crate::win::shell_open(&format!("shell:AppsFolder\\{}", app.aumid()))).await?;
+    if opened { Ok(()) } else { Err(crate::lang::tr("Uygulama açılamadı.").into()) }
 }
 
 /// Ayarlar listesi: Windows'ta bildirim göndermiş uygulamalar (kayıt defterindeki bildirim ayarları, salt okunur) ve
@@ -296,11 +372,11 @@ mod tests {
         let p = prefs(true, &["Discord.App"]);
         let mut seen: HashSet<u32> = [1].into();
         let list = [note(3, "discord.app", "üç"), note(2, "discord.app", "iki"), note(4, "Baska.App", "dört"), note(1, "discord.app", "eski")];
-        let got = fresh(&list, &mut seen, &p);
+        let got = fresh(&list, &mut seen, &p, &off());
         assert_eq!(got.iter().map(|n| n.id).collect::<Vec<_>>(), [2, 3]);
         // Aynı liste bir daha: yeni yok. Kapanan bildirimin kimliği unutulur.
-        assert!(fresh(&list, &mut seen, &p).is_empty());
-        assert!(fresh(&list[..1], &mut seen, &p).is_empty());
+        assert!(fresh(&list, &mut seen, &p, &off()).is_empty());
+        assert!(fresh(&list[..1], &mut seen, &p, &off()).is_empty());
         assert_eq!(seen, [3].into());
     }
 
@@ -308,17 +384,49 @@ mod tests {
     fn unpicked_notes_do_not_appear_when_the_app_is_picked_later() {
         let mut seen = HashSet::new();
         let list = [note(7, "b", "x")];
-        assert!(fresh(&list, &mut seen, &prefs(true, &["a"])).is_empty());
-        assert!(fresh(&list, &mut seen, &prefs(true, &["a", "b"])).is_empty());
+        assert!(fresh(&list, &mut seen, &prefs(true, &["a"]), &off()).is_empty());
+        assert!(fresh(&list, &mut seen, &prefs(true, &["a", "b"]), &off()).is_empty());
     }
 
     #[test]
     fn texts_are_flattened_and_clipped() {
         let mut n = note(1, "a", "Ali\u{202e}gnp.exe\n\tmerhaba\u{200b}");
         n.body = "x".repeat(900);
-        let got = fresh(&[n], &mut HashSet::new(), &prefs(true, &["a"]));
+        let got = fresh(&[n], &mut HashSet::new(), &prefs(true, &["a"]), &off());
         assert_eq!(got[0].title, "Ali gnp.exe merhaba");
         assert_eq!(got[0].body.chars().count(), MAX_BODY);
+    }
+
+    fn off() -> MessagePrefs {
+        MessagePrefs::default()
+    }
+
+    const DISCORD: &str = "com.squirrel.Discord.Discord";
+    const WHATSAPP: &str = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
+
+    #[test]
+    fn messages_are_off_by_default_and_need_an_app() {
+        assert!(!off().wanted());
+        assert!(MessagePrefs { on: true, ..off() }.wanted());
+        assert!(!MessagePrefs { on: true, discord: false, whatsapp: false, ..off() }.wanted());
+    }
+
+    #[test]
+    fn messages_come_only_from_the_picked_two_apps() {
+        let list = [note(1, DISCORD, "Ali"), note(2, WHATSAPP, "Ece"), note(3, "Baska.App", "x")];
+        let on = MessagePrefs { on: true, whatsapp: false, ..off() };
+        let got = fresh(&list, &mut HashSet::new(), &prefs(false, &["Baska.App", WHATSAPP]), &on);
+        assert_eq!(got.iter().map(|n| (n.id, n.msg)).collect::<Vec<_>>(), [(1, Some(MsgApp::Discord))]);
+        assert!(fresh(&list, &mut HashSet::new(), &prefs(false, &[]), &off()).is_empty());
+    }
+
+    #[test]
+    fn hidden_text_never_leaves_even_if_the_app_is_also_picked() {
+        let hide = MessagePrefs { on: true, hide_text: true, ..off() };
+        let mut single = note(2, DISCORD, "gizli metin");
+        single.body = String::new();
+        let got = fresh(&[note(1, DISCORD, "Ali"), single], &mut HashSet::new(), &prefs(true, &[DISCORD]), &hide);
+        assert_eq!(got.iter().map(|n| (n.title.as_str(), n.body.as_str())).collect::<Vec<_>>(), [("Ali", ""), ("Uygulama", "")]);
     }
 
     #[test]

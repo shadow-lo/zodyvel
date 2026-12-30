@@ -1,14 +1,20 @@
 //! AI ajanları modülü: hook köprüsü, oturum durumu, onaylar ve bağlantı kurulumu.
 
+mod brief;
 mod content;
 mod describe;
+mod focus;
 pub mod hookbin;
 mod meta;
+mod nameless;
 mod pipe;
 pub mod recall;
 pub mod setup;
 mod state;
 pub mod statusline;
+
+pub(crate) use brief::{Brief, Tone};
+pub(crate) use focus::Place;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -17,6 +23,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 use zodyvel_hook::{Decision, Mode, Provider};
+use crate::lang::tr;
 
 pub use state::Snapshot;
 
@@ -136,20 +143,20 @@ struct ZodyState {
 fn phone_step(st: &state::Step) -> zodyvel_phone_proto::proto::StepView {
     use describe::Kind;
     let (kind, verb) = match st.kind {
-        Kind::Read => ("read", "Okudu"),
-        Kind::Edit => ("edit", "Düzenledi"),
-        Kind::Write => ("edit", "Yazdı"),
-        Kind::Bash => ("bash", "Çalıştırdı"),
-        Kind::Search => ("search", "Aradı"),
-        Kind::Web => ("search", "Web'de aradı"),
-        Kind::Agent => ("other", "Alt ajan"),
-        Kind::Plan => ("other", "Plan"),
-        Kind::Question => ("other", "Soru"),
-        Kind::Approval => ("other", "Onay"),
-        Kind::Prompt => ("other", "İstek"),
-        Kind::Done => ("other", "Bitti"),
-        Kind::Error => ("other", "Hata"),
-        Kind::Tool => ("other", "Araç"),
+        Kind::Read => ("read", tr("Okudu")),
+        Kind::Edit => ("edit", tr("Düzenledi")),
+        Kind::Write => ("edit", tr("Yazdı")),
+        Kind::Bash => ("bash", tr("Çalıştırdı")),
+        Kind::Search => ("search", tr("Aradı")),
+        Kind::Web => ("search", tr("Web'de aradı")),
+        Kind::Agent => ("other", tr("Alt ajan")),
+        Kind::Plan => ("other", tr("Plan")),
+        Kind::Question => ("other", tr("Soru")),
+        Kind::Approval => ("other", tr("Onay")),
+        Kind::Prompt => ("other", tr("İstek")),
+        Kind::Done => ("other", tr("Bitti")),
+        Kind::Error => ("other", tr("Hata")),
+        Kind::Tool => ("other", tr("Araç")),
     };
     let redact = crate::redact::redact_snippet;
     // Etiket yalnız tür tek başına anlatmadığında doludur (bilinmeyen araç, onay kararı, tur özeti).
@@ -161,6 +168,11 @@ impl AgentHub {
     /// Kategorisi ve adı koşula uyan ilk oturumun klasörü (Başlat menüsü, "Klasörü aç").
     pub fn folder_where(&self, fits: impl Fn(&str, &str) -> bool) -> Option<String> {
         self.lock().snapshot().agents.into_iter().filter(|s| fits(&s.category, &s.project)).find_map(|s| s.folder)
+    }
+
+    /// Çember menünün oturum satırları; modül kapalıysa boş.
+    pub(crate) fn briefs(&self) -> Vec<Brief> {
+        if self.enabled() { brief::briefs(&self.lock().snapshot(), now_ms()) } else { Vec::new() }
     }
 
     fn lock(&self) -> MutexGuard<'_, state::State> {
@@ -211,6 +223,12 @@ impl AgentHub {
         }
         // Masaüstü widget'ları (W3): pencere varsa asgari görüntü (onay, cevap, dosya yok); yoksa hiçbir iş yapılmaz.
         crate::widgets::fanout(&self.app, "agents://summary", || widget_agents(&snapshot));
+        // Dock'un Zody paneli açıkken adsız satırlar (`nameless`).
+        if crate::dock::panel_open("ai") {
+            let _ = self.app.emit_to(crate::dock::FLYOUT, "dock://ai", nameless_rows(&snapshot));
+        }
+        // Çember menü açıkken durum noktaları; kapalıyken satırlar hiç kurulmaz.
+        crate::cember::agents_changed(&self.app, || brief::briefs(&snapshot, now_ms()));
         // Ada her olayda yalnız özeti alır (son adımlar, cevabın başı); değişmediyse hiç gönderilmez.
         let json = serde_json::to_string(&snapshot.into_summary()).unwrap_or_default();
         emit_json(&self.app, crate::island::LABEL, "agents://summary", json, &mut sent.summary);
@@ -223,7 +241,7 @@ impl AgentHub {
     }
 
     /// Raftan bırakılan dosyanın yolu (K5): `(gerçekten eklenir mi, pencere)`; oturum yoksa `None`.
-    pub(crate) fn drop_route(&self, session: &str) -> Option<(bool, Option<u64>)> {
+    pub(crate) fn drop_route(&self, session: &str) -> Option<(bool, Option<Place>)> {
         let state = self.lock();
         state.drop_route(session).map(|live| (live, state.window(session)))
     }
@@ -443,7 +461,7 @@ impl AgentHub {
         let result = {
             let mut state = self.lock();
             if decision == Decision::Allow && state.risky(id) {
-                return Err("Riskli istek: izni bilgisayarda ver.".into());
+                return Err(tr("Riskli istek: izni bilgisayarda ver.").into());
             }
             state.decide(id, decision)
         };
@@ -579,7 +597,7 @@ pub fn agents_decide(hub: State<'_, Arc<AgentHub>>, id: String, decision: String
         "always" => Decision::AllowAlways(0),
         "deny" => Decision::Deny,
         "revise" => Decision::Revise(note.unwrap_or_default()),
-        _ => return Err("Geçersiz karar.".into()),
+        _ => return Err(tr("Geçersiz karar.").into()),
     };
     let result = hub.lock().decide(&id, decision);
     hub.publish();
@@ -617,23 +635,54 @@ pub async fn agents_request_diff(hub: State<'_, Arc<AgentHub>>, id: String) -> R
     tauri::async_runtime::spawn_blocking(move || Some(content::build_request(&raw))).await.map_err(|e| e.to_string())
 }
 
-/// "Terminale git": oturumun çalıştığı pencereyi öne getirir.
+/// "Terminale git": oturumun çalıştığı pencereyi öne getirir, Windows Terminal'de sekmesini de seçer.
+/// Sekme aranırken kısa süre beklenir: ana iş parçacığında değil, bloklayan havuzda.
 #[tauri::command]
-pub fn agents_focus(hub: State<'_, Arc<AgentHub>>, session: String) -> Result<(), String> {
-    let window = hub.lock().window(&session).ok_or("Bu oturumun penceresi bilinmiyor.")?;
-    if crate::win::bring_to_front(window) { Ok(()) } else { Err("Pencere bulunamadı ya da öne getirilemedi.".into()) }
+pub async fn agents_focus(hub: State<'_, Arc<AgentHub>>, session: String) -> Result<(), String> {
+    let place = hub.lock().window(&session).ok_or(tr("Bu oturumun penceresi bilinmiyor."))?;
+    bring(place).await
+}
+
+async fn bring(place: Place) -> Result<(), String> {
+    let done = tauri::async_runtime::spawn_blocking(move || place.focus()).await.map_err(|e| e.to_string())?;
+    if done { Ok(()) } else { Err(tr("Pencere bulunamadı ya da öne getirilemedi.").into()) }
 }
 
 /// Dock'un Zody karosu: ilgi isteyen oturumun penceresi öne gelir. Hangisi olduğu burada seçilir, dock'a oturum bilgisi
 /// gitmez.
 #[tauri::command]
-pub fn dock_ai_focus(hub: State<'_, Arc<AgentHub>>) -> Result<(), String> {
-    let window = {
+pub async fn dock_ai_focus(hub: State<'_, Arc<AgentHub>>) -> Result<(), String> {
+    let place = {
         let state = hub.lock();
         urgent(state.snapshot().agents.iter().map(|s| (s.id.as_str(), s.status, s.last_seen))).and_then(|id| state.window(&id))
     };
-    let window = window.ok_or("Öne getirilecek oturum yok.")?;
-    if crate::win::bring_to_front(window) { Ok(()) } else { Err("Pencere bulunamadı ya da öne getirilemedi.".into()) }
+    bring(place.ok_or(tr("Öne getirilecek oturum yok."))?).await
+}
+
+/// Dock'un Zody panelindeki satırlar. Panele oturum kimliği, adı, projesi ya da onay metni gitmez (nameless.rs).
+#[tauri::command]
+pub fn dock_ai_rows(hub: State<'_, Arc<AgentHub>>) -> Vec<nameless::Row> {
+    let snapshot = hub.lock().snapshot();
+    nameless_rows(&snapshot)
+}
+
+/// Paneldeki "Oturuma git": anahtarın hangi oturum olduğu yalnız burada bilinir.
+#[tauri::command]
+pub async fn dock_ai_go(hub: State<'_, Arc<AgentHub>>, key: u32) -> Result<(), String> {
+    let place = nameless::session_of(key).and_then(|id| hub.lock().window(&id));
+    bring(place.ok_or(tr("Öne getirilecek oturum yok."))?).await
+}
+
+fn nameless_rows(snapshot: &Snapshot) -> Vec<nameless::Row> {
+    nameless::rows(snapshot.agents.iter().map(|s| nameless::Seen {
+        id: &s.id,
+        started_at: s.started_at,
+        status: s.status,
+        status_since: s.status_since,
+        last_seen: s.last_seen,
+        holding: s.holding,
+        busy: s.steps.last().is_some_and(|step| step.state == state::StepState::Now),
+    }))
 }
 
 /// En çok ilgi isteyen oturum: onay, cevap bekleyen, hata, çalışan, biten; eşitse en son görülen (saf, testli).
@@ -653,7 +702,7 @@ fn urgent<'a>(sessions: impl Iterator<Item = (&'a str, state::Status, u64)>) -> 
 #[tauri::command]
 pub fn agents_note(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, text: String, now: bool) -> Result<(), String> {
     if !crate::settings::current(&app).features.agent_notes {
-        return Err("Ajana not kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Ajana not kapalı (Ayarlar → Özellikler).").into());
     }
     let result = hub.lock().add_note(&session, &text, now, now_ms());
     hub.publish();
@@ -664,7 +713,7 @@ pub fn agents_note(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: Strin
 #[tauri::command]
 pub fn agents_task(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, text: String) -> Result<(), String> {
     if !crate::settings::current(&app).features.agent_notes {
-        return Err("Ajana not kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Ajana not kapalı (Ayarlar → Özellikler).").into());
     }
     let result = give_task(&app, &hub, &session, &text);
     hub.publish();
@@ -691,7 +740,7 @@ fn give_task(app: &AppHandle, hub: &AgentHub, session: &str, text: &str) -> Resu
 #[tauri::command]
 pub fn agents_denied_retry(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, id: u64) -> Result<(), String> {
     if !crate::settings::current(&app).features.agent_notes {
-        return Err("Ajana not kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Ajana not kapalı (Ayarlar → Özellikler).").into());
     }
     let (text, as_note) = hub.lock().retry_text(&session, id)?;
     let result = if as_note { hub.lock().add_note(&session, &text, true, now_ms()) } else { give_task(&app, &hub, &session, &text) };
@@ -751,17 +800,17 @@ pub fn agents_editor_present() -> bool {
 /// Oturumun klasörünü Gezgin'de (`folder`) ya da VS Code'da (`code`) açar. Yalnız var olan bir klasör açılır.
 #[tauri::command]
 pub fn agents_open(hub: State<'_, Arc<AgentHub>>, session: String, target: String) -> Result<(), String> {
-    let folder = hub.lock().folder(&session).ok_or("Bu oturumun klasörü bilinmiyor.")?;
+    let folder = hub.lock().folder(&session).ok_or(tr("Bu oturumun klasörü bilinmiyor."))?;
     if !std::path::Path::new(&folder).is_dir() {
-        return Err("Klasör bulunamadı.".into());
+        return Err(tr("Klasör bulunamadı.").into());
     }
     match target.as_str() {
         "code" => {
-            let code = vscode().ok_or("VS Code bulunamadı.")?;
-            std::process::Command::new(code).arg(&folder).spawn().map(|_| ()).map_err(|_| "VS Code açılamadı.".into())
+            let code = vscode().ok_or(tr("VS Code bulunamadı."))?;
+            std::process::Command::new(code).arg(&folder).spawn().map(|_| ()).map_err(|_| tr("VS Code açılamadı.").into())
         }
         _ if crate::win::shell_open(&folder) => Ok(()),
-        _ => Err("Klasör açılamadı.".into()),
+        _ => Err(tr("Klasör açılamadı.").into()),
     }
 }
 

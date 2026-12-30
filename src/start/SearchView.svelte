@@ -25,9 +25,9 @@
 
   const px = usePixel();
   const row = $derived(rows[sel] ?? rows[0]);
-  const VERB = { calc: 'Kopyala', url: 'Aç', app: 'Aç', file: 'Aç', setting: 'Aç', web: 'Ara', zody: 'Sor' } as const;
+  const VERB = { calc: 'Kopyala', url: 'Aç', app: 'Aç', file: 'Aç', setting: 'Aç', winset: 'Aç', web: 'Ara', zody: 'Sor' } as const;
   const verb = (r: Row) => (r.kind !== 'project' ? VERB[r.kind] : r.project?.apps.length ? 'Hepsini aç' : 'Uygulama seç');
-  const ICON = { calc: 'equals', url: 'web', web: 'web', setting: 'settings' } as const;
+  const ICON = { calc: 'equals', url: 'web', web: 'web', setting: 'settings', winset: 'settings' } as const;
 </script>
 
 {#snippet pic(r: Row, size: number)}

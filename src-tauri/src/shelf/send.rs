@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::lang::tr;
 use crate::agents::AgentHub;
 use crate::debuglog;
 
@@ -106,13 +107,13 @@ pub fn deliver(app: &AppHandle, session: &str, paths: Vec<String>) -> Sent {
 
 fn route(app: &AppHandle, session: &str, paths: &[String], sent: &mut Sent) -> Result<(), String> {
     if paths.is_empty() {
-        return Err("Dosya bulunamadı.".into());
+        return Err(tr("Dosya bulunamadı.").into());
     }
     let agents = app.state::<Arc<AgentHub>>();
     if !agents.enabled() {
-        return Err("AI modülü kapalı.".into());
+        return Err(tr("AI modülü kapalı.").into());
     }
-    let (live, window) = agents.drop_route(session).ok_or("Bu oturum artık yok.")?;
+    let (live, window) = agents.drop_route(session).ok_or(tr("Bu oturum artık yok."))?;
     if live {
         let tool_id = session.strip_prefix("claude:").unwrap_or(session);
         crate::tasks::send_content(app, tool_id, content(paths, read_image))?;
@@ -121,12 +122,12 @@ fn route(app: &AppHandle, session: &str, paths: &[String], sent: &mut Sent) -> R
         return Ok(());
     }
     clipboard::set_text(&clip_text(paths))?;
-    sent.focused = window.is_some_and(crate::win::bring_to_front);
+    sent.focused = window.is_some_and(crate::agents::Place::focus);
     debuglog::line(format!("shelf: {} yol panoya, pencere öne {}", paths.len(), sent.focused));
     Ok(())
 }
 
-mod clipboard {
+pub(super) mod clipboard {
     use windows::Win32::Foundation::{E_FAIL, GlobalFree, HANDLE};
     use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
     use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
@@ -146,13 +147,13 @@ mod clipboard {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         if !opened {
-            return Err("Pano açılamadı.".into());
+            return Err(crate::lang::tr("Pano açılamadı.").into());
         }
         let result = unsafe { put(&wide) };
         unsafe {
             let _ = CloseClipboard();
         }
-        result.map_err(|_| "Yol panoya kopyalanamadı.".to_string())
+        result.map_err(|_| crate::lang::tr("Yol panoya kopyalanamadı.").to_string())
     }
 
     unsafe fn put(wide: &[u16]) -> windows::core::Result<()> {

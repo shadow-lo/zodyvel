@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { initial, leaveDelay, step, type IslandState } from '../src/lib/island-machine';
+import { COMPACT_TABS, TABS } from '../src/lib/tabs';
 
 const at = (level: IslandState['level'], tab: IslandState['tab'] = 'ai'): IslandState => ({ level, tab });
 
@@ -163,5 +164,37 @@ describe('Sekmeler › Karşılama Ekranı', () => {
   it('diğer sekmeler sabit kalır; sabit sekmeden AI karşılamaya iner', () => {
     expect(step({ level: 1, tab: 'ai' }, { type: 'tab', tab: 'music' }, true, true)).toEqual({ level: 2, tab: 'music' });
     expect(step({ level: 2, tab: 'music' }, { type: 'tab', tab: 'ai' }, true, true)).toEqual({ level: 1, tab: 'ai' });
+  });
+});
+
+describe('Sade (küçük tema)', () => {
+  const closed: IslandState = { level: 0, tab: 'ai' };
+  const small = { big: [] };
+  const big = { big: ['ai' as const] };
+  it('bütün sekmeler küçük açılır; tıklamak büyütmez', () => {
+    for (const { id } of [...TABS, ...COMPACT_TABS]) {
+      expect(step(closed, { type: 'hover', tab: id }, true, false, small), id).toEqual({ level: 1, tab: id });
+      expect(step({ level: 1, tab: 'ai' }, { type: 'tab', tab: id }, true, false, small), id).toEqual({ level: 1, tab: id });
+      expect(step({ level: 1, tab: id }, { type: 'open' }, true, false, small), id).toEqual({ level: 1, tab: id });
+    }
+  });
+  it('sığmayan istek büyütür, cevaplanınca küçülür', () => {
+    const music: IslandState = { level: 1, tab: 'music' };
+    const asked = step(music, { type: 'attention' }, true, false, big);
+    expect(asked).toEqual({ level: 2, tab: 'ai' });
+    expect(step(asked, { type: 'fit' }, true, false, small)).toEqual({ level: 1, tab: 'ai' });
+    expect(step({ level: 1, tab: 'ai' }, { type: 'fit' }, true, false, big)).toEqual({ level: 2, tab: 'ai' });
+    expect(step(closed, { type: 'hover', tab: 'ai' }, true, false, big)).toEqual({ level: 2, tab: 'ai' });
+    // Beklerken başka sekmeye geçilebilir; ada kendiliğinden açılmaz.
+    expect(step(asked, { type: 'tab', tab: 'music' }, true, false, big)).toEqual(music);
+    expect(step(closed, { type: 'fit' }, true, false, big)).toEqual(closed);
+  });
+  it('yazma ve arama kendi seviyesinde kalır', () => {
+    expect(step(closed, { type: 'search' }, true, false, big)).toEqual({ level: 1, tab: 'ai', search: true });
+    expect(step({ level: 1, tab: 'ai', write: true }, { type: 'fit' }, true, false, big)).toEqual({ level: 1, tab: 'ai', write: true });
+  });
+  it('Sekmeler\'in adımları değişmez', () => {
+    expect(step(closed, { type: 'hover', tab: 'music' }, true)).toEqual({ level: 2, tab: 'music' });
+    expect(step({ level: 2, tab: 'ai' }, { type: 'fit' }, true)).toEqual({ level: 2, tab: 'ai' });
   });
 });

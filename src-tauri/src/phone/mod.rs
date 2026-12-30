@@ -23,6 +23,7 @@ use zodyvel_phone_proto::proto::{self, Action, AgendaView, FolderItem, StateView
 use zodyvel_phone_proto::server::{Bridge, Event, Host, now_secs};
 use zodyvel_phone_proto::xfer::{Dir, XState, XferConfig, XferEvent};
 
+use crate::lang::{text, tr, trf};
 use crate::agents::AgentHub;
 use crate::tasks::TaskHub;
 
@@ -225,7 +226,7 @@ fn refresh_revocations(app: &AppHandle, host: &Arc<AppHost>) {
                     failed.and_then(|e| {
                         // Kayıt yazılamadı: köprü kilitlendi; iptaldeki gibi dinleme kapanır, hata görünür.
                         let old = PhoneHub::stop(&mut inner);
-                        inner.problem = Some(format!("Telefon kaydı güncellenemedi: {e}"));
+                        inner.problem = Some(trf!("Telefon kaydı güncellenemedi: {0}", e));
                         old
                     })
                 };
@@ -332,7 +333,7 @@ impl Host for AppHost {
     fn audit(&self, device: &str, what: &str, result: &str) {
         // G4: kalıcı denetim kaydı (`denetim/*.jsonl`), ayarlar sayfası için son 50 satır da bellekte.
         crate::actions::kaydet_telefon(&self.app, device, what, result);
-        let line = if result == "ok" { format!("{device} telefondan {what}") } else { format!("{device} telefondan {what} ({result})") };
+        let line = if result == "ok" { trf!("{0} telefondan {1}", device, text(what)) } else { trf!("{0} telefondan {1} ({2})", device, text(what), text(result)) };
         let mut a = lock(&self.audit);
         a.push_back(line);
         while a.len() > MAX_AUDIT {
@@ -470,11 +471,11 @@ impl PhoneHub {
             xcfg: Mutex::new(None),
         });
         if !host.network_ok() {
-            inner.problem = Some("Ağ 'Özel' değil (Windows'ta Ortak/Genel). Ev ağını Özel yap, sonra yeniden dene.".into());
+            inner.problem = Some(tr("Ağ 'Özel' değil (Windows'ta Ortak/Genel). Ev ağını Özel yap, sonra yeniden dene.").into());
             return;
         }
         let Some(ip) = local_ip() else {
-            inner.problem = Some("Yerel ağ adresi bulunamadı (Wi-Fi/Ethernet bağlı mı?).".into());
+            inner.problem = Some(tr("Yerel ağ adresi bulunamadı (Wi-Fi/Ethernet bağlı mı?).").into());
             return;
         };
         *lock(&host.bound) = Some(ip);
@@ -490,7 +491,7 @@ impl PhoneHub {
                 refresh_revocations(&self.app, &host);
                 inner.running = Some(Running { bridge, _announce: announce, host });
             }
-            Err(e) => inner.problem = Some(e),
+            Err(e) => inner.problem = Some(text(&e)),
         }
     }
 
@@ -626,7 +627,7 @@ fn devices_from_vault() -> Vec<DeviceOut> {
                     connected: false,
                     hw: x.hw,
                     hw_level: x.hw_level,
-                    hw_why: x.hw_why,
+                    hw_why: text(&x.hw_why),
                 })
                 .collect()
         })
@@ -642,7 +643,7 @@ pub fn phone_status(hub: State<'_, Arc<PhoneHub>>) -> Status {
             listening: true,
             addr: Some(r.bridge.addr().to_string()),
             problem: None,
-            devices: r.bridge.devices().into_iter().map(|d| DeviceOut { id: d.id, name: d.name, paired_at: d.paired_at, last_seen: d.last_seen, connected: d.connected, hw: d.hw, hw_level: d.hw_level, hw_why: d.hw_why, expired: d.expired }).collect(),
+            devices: r.bridge.devices().into_iter().map(|d| DeviceOut { id: d.id, name: d.name, paired_at: d.paired_at, last_seen: d.last_seen, connected: d.connected, hw: d.hw, hw_level: d.hw_level, hw_why: text(&d.hw_why), expired: d.expired }).collect(),
             pairing_open: r.bridge.pairing_open(),
             pair_code: r.bridge.pairing_name().map(|name| PairCode { name }),
             audit: lock(&r.host.audit).iter().rev().cloned().collect(),
@@ -664,8 +665,8 @@ pub fn phone_status(hub: State<'_, Arc<PhoneHub>>) -> Status {
 #[tauri::command]
 pub fn phone_pair_start(hub: State<'_, Arc<PhoneHub>>) -> Result<PairStart, String> {
     let inner = lock(&hub.inner);
-    let r = inner.running.as_ref().ok_or("Telefon köprüsü çalışmıyor (modül kapalı ya da ağ Özel değil).")?;
-    let qr = r.bridge.open_pairing()?;
+    let r = inner.running.as_ref().ok_or(tr("Telefon köprüsü çalışmıyor (modül kapalı ya da ağ Özel değil)."))?;
+    let qr = r.bridge.open_pairing().map_err(|e| text(&e))?;
     // G4: eşleştirme bitene dek iptal listesi hazır olsun (taze değilse arka planda indirilir).
     refresh_revocations(&hub.app, &r.host);
     let svg = qr_svg(&qr.to_json())?;
@@ -676,8 +677,8 @@ pub fn phone_pair_start(hub: State<'_, Arc<PhoneHub>>) -> Result<PairStart, Stri
 #[tauri::command]
 pub fn phone_pair_confirm(hub: State<'_, Arc<PhoneHub>>, code: String) -> Result<(), String> {
     let inner = lock(&hub.inner);
-    let r = inner.running.as_ref().ok_or("Telefon köprüsü çalışmıyor.")?;
-    r.bridge.confirm_pairing_code(&code)
+    let r = inner.running.as_ref().ok_or(tr("Telefon köprüsü çalışmıyor."))?;
+    r.bridge.confirm_pairing_code(&code).map_err(|e| text(&e))
 }
 
 #[tauri::command]
@@ -695,11 +696,11 @@ pub fn phone_revoke(app: AppHandle, hub: State<'_, Arc<PhoneHub>>, id: String) -
         let res = r.bridge.revoke(&id);
         return match res {
             Ok(true) => Ok(()),
-            Ok(false) => Err("Telefon bulunamadı (zaten kaldırılmış olabilir).".into()),
+            Ok(false) => Err(tr("Telefon bulunamadı (zaten kaldırılmış olabilir).").into()),
             Err(e) => {
                 // Kayıt silinemedi: güvenli taraf, dinleme kapanır, hata arayüzde görünür.
                 let old = PhoneHub::stop(&mut inner);
-                inner.problem = Some(e.clone());
+                inner.problem = Some(text(&e));
                 drop(inner);
                 drop(old);
                 let _ = app.emit("phone://status", ());
@@ -710,13 +711,13 @@ pub fn phone_revoke(app: AppHandle, hub: State<'_, Arc<PhoneHub>>, id: String) -
     drop(inner);
     // Köprü kapalıyken de kayıttan silinebilir.
     use zodyvel_phone_proto::devices::VaultData;
-    let mut data: VaultData = CredVault.load_checked()?.and_then(|b| serde_json::from_str(&b).ok()).ok_or("Kayıt bulunamadı.")?;
+    let mut data: VaultData = CredVault.load_checked()?.and_then(|b| serde_json::from_str(&b).ok()).ok_or(tr("Kayıt bulunamadı."))?;
     let before = data.devices.len();
     data.devices.retain(|d| d.id != id);
     if data.devices.len() == before {
-        return Err("Telefon bulunamadı (zaten kaldırılmış olabilir).".into());
+        return Err(tr("Telefon bulunamadı (zaten kaldırılmış olabilir).").into());
     }
-    CredVault.store(&serde_json::to_string(&data).map_err(|_| "Kayıt hatası.")?)?;
+    CredVault.store(&serde_json::to_string(&data).map_err(|_| tr("Kayıt hatası."))?)?;
     let _ = app.emit("phone://status", ());
     Ok(())
 }
@@ -734,7 +735,7 @@ pub fn phone_revoke_all(app: AppHandle, hub: State<'_, Arc<PhoneHub>>) -> Result
                 hub.start(&mut inner);
             }
         }
-        Err(e) => inner.problem = Some(e.clone()),
+        Err(e) => inner.problem = Some(text(e)),
     }
     drop(inner);
     let _ = app.emit("phone://status", ());
@@ -750,15 +751,15 @@ pub async fn phone_send_file(app: AppHandle, id: u64, device: Option<String>) ->
     let hub = app.state::<Arc<PhoneHub>>().inner().clone();
     let ticket = {
         let inner = lock(&hub.inner);
-        let r = inner.running.as_ref().ok_or("Telefon köprüsü çalışmıyor.")?;
+        let r = inner.running.as_ref().ok_or(tr("Telefon köprüsü çalışmıyor."))?;
         let id = match device {
             Some(d) => d,
-            None => r.bridge.devices().into_iter().find(|d| d.connected).map(|d| d.id).ok_or("Bağlı telefon yok.")?,
+            None => r.bridge.devices().into_iter().find(|d| d.connected).map(|d| d.id).ok_or(tr("Bağlı telefon yok."))?,
         };
-        r.bridge.send_ticket(&id)?
+        r.bridge.send_ticket(&id).map_err(|e| text(&e))?
     };
     // SHA-256 hesabı hub kilidi dışında, arayüz iş parçacığını tutmadan.
-    tauri::async_runtime::spawn_blocking(move || ticket.run(std::path::Path::new(&path))).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || ticket.run(std::path::Path::new(&path)).map_err(|e| text(&e))).await.map_err(|e| e.to_string())?
 }
 
 /// G8a: süren aktarımı (gelen ya da giden) iptal eder; yarım dosya silinir.

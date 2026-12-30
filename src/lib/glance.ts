@@ -4,6 +4,7 @@
 // atmasındaki "şeritler" fikrinin tek sütunlu, sade hâli. Saf fonksiyonlar; zamanlayıcı yok, dakika
 // çözünürlüğü yeter. Girdiye kapalı modülün verisi hiç verilmez (çağıran süzer).
 import { firstWords } from './cockpit';
+import { t } from './i18n';
 import { since } from './format';
 import { DONE_FRESH_MS, type Scene } from './scene';
 import type { AgentSession, AgentStatus, CalEvent, Todo } from './types';
@@ -86,7 +87,7 @@ function sessionLine(a: GlanceInput['agents'][number], now: number): GlanceLine 
     case 'error':
     case 'done':
       if (now - a.statusSince >= DONE_FRESH_MS) return null;
-      return { key: a.id, tone: a.status, label: a.project, text: a.status === 'error' ? a.step || 'hata verdi' : said || 'bitti', right: since(a.statusSince, now), go, dot: a.status === 'error' ? 'hata' : 'bitti' };
+      return { key: a.id, tone: a.status, label: a.project, text: a.status === 'error' ? a.step || 'hata verdi' : said || t('bitti'), right: since(a.statusSince, now), go, dot: a.status === 'error' ? 'hata' : 'bitti' };
     default:
       return null;
   }

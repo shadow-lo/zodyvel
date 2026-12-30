@@ -4,7 +4,7 @@ import { untrack } from 'svelte';
 import { call } from '../../lib/ipc';
 import type { FinishAction, Notice as NoticeData, AgentEvent } from '../../lib/notice';
 import type { LiveItem, NotchTarget } from '../../lib/live';
-import { openWinNote } from '../../lib/win-notes.svelte';
+import { openMessages, openWinNote } from '../../lib/win-notes.svelte';
 import { answerApproval, answerQuestions, data, focusSession, musicControl, musicFocus, retryDenied, sendNote, sendTask, todayApply, unfoldApprovals } from '../../lib/store.svelte';
 import { approvalJump, terminalTarget } from '../../lib/jump';
 import { MAX_METERS } from '../../lib/today';
@@ -14,6 +14,8 @@ import { hub, hubOn } from '../../lib/sources.svelte';
 import type { SourceId } from '../../lib/sources';
 import { entryOf, locate, nextGroup, visibleGroups, type Sub } from '../../lib/groups';
 import { bar, barReach, barSource } from '../bar';
+import { compactTab } from '../../lib/sade';
+import { isTab } from '../../lib/tabs';
 import { barItems, currentItem, nextItem } from '../../lib/tabbar';
 import type { ApprovalRequest, ShelfItem } from '../../lib/types';
 import type { MiniAction } from '../parts/NotchMini.svelte';
@@ -70,6 +72,7 @@ export class Router {
   // Kaynaklar düzeni: ızgaradan Mail/GitHub ayrıntısı; geri dönünce mini Kaynaklar.
   openSource = (id: SourceId) => {
     if (id === 'mail') return this.openMail();
+    if (this.#s.compact) return this.#s.pick('github');
     hub.detail = id;
     this.#s.open();
   };
@@ -79,6 +82,8 @@ export class Router {
   goSub = (sub: Sub) => {
     const s = this.#s;
     if (sub === 'write') return this.write();
+    // Sade: GitHub da kendi ekranı; AI ayrıntısı yok.
+    if (s.compact) return s.pick(sub === 'home' ? 'ai' : sub);
     if (sub === 'home') {
       // Z5: ilk açılan alan (AI minisi). Sabit ekrandan AI'ya geçiş zaten miniye iner; AI ayrıntısından küçülür.
       hub.detail = null;
@@ -107,6 +112,12 @@ export class Router {
     const { level, tab, write, search } = s.island;
     if (level === 0 || write || search) return;
     const reach = barReach(s.ctx.tabs, s.writeOn);
+    if (s.compact) {
+      const item = nextItem([...s.sade.bar, 'more'], s.sade.bar.includes(tab) ? tab : 'more', dir);
+      if (!item) return;
+      bar.dir = dir;
+      return s.pick(item);
+    }
     if (s.flat) {
       // T2 Sekmeler: gruplar yok, simgeler sırayla.
       const cur = currentItem(tab, barSource(tab));
@@ -160,13 +171,14 @@ export class Router {
       const n = this.#s.stage.card ?? notch.view.notice;
       if (!n) return;
       // Küçültülmüş onay: hapına basınca kartı geri gelir (minimal çentikte kart yok, ada açılır).
-      if (n.small && !notch.minimal) return this.#s.notices.grow(n.small.id);
+      if (n.small && !notch.plain) return this.#s.notices.grow(n.small.id);
       // Engellenen işlemler: işarete basınca listeli kart açılır; kartın kendisine basınca o oturumun ayrıntısı.
-      if (n.denied && !this.#s.stage.card && !notch.minimal) return this.#s.notices.openDenied(n.denied.session);
+      if (n.denied && !this.#s.stage.card && !notch.plain) return this.#s.notices.openDenied(n.denied.session);
       // Bakılan bildirim sıradan çıkar (kalıcı olan çentikte kalır, onay cevap bekler).
       this.#s.notices.settle(n.key);
       if (n.denied) return this.#openSession(n.denied.session);
       // Windows bildirimi adayı değil kendi uygulamasını açar.
+      if (n.win?.msg) return void openMessages(n.win.msg);
       if (n.win) return void openWinNote(n.win.id);
       return this.#openNotice(n);
     }
@@ -350,8 +362,12 @@ export class Router {
         if (s.visible && hubOn() && data.settings.features.sourceGithub) this.goSub('github');
         return;
       }
-      const tab = s.ctx.tabs.find(t => t === id);
+      const want = s.compact && isTab(id) ? compactTab(id) : id;
+      const tab = s.ctx.tabs.find(t => t === want);
       if (s.visible && tab) s.send({ type: 'tab', tab: s.home(tab) });
+    } else if (action === 'session') {
+      // Çember menüde seçilen, terminali bulunamayan oturum: Rust gizli adayı da gösterir (island.rs `show_session`).
+      if (s.ctx.agents.some(a => a.id === id)) this.#openSession(id!);
     } else if (action === 'search') {
       if (s.visible && s.searchOn) s.send({ type: 'search' });
     } else if (action === 'dockSearch') {

@@ -200,7 +200,7 @@
 
   <section class="group">
     <h3>Dosya aktarımı</h3>
-    <div class="row"><span class="tx"><b>Tek dosyanın en büyük boyutu (MB)</b><small>Telefondan gelen dosyalar BelgelerZodyvelGelenler klasörüne iner; asla otomatik açılmaz. Çalıştırılabilir dosyalar (exe, bat, ps1, lnk, msi…) hiç yazılmadan reddedilir.</small></span>
+    <div class="row"><span class="tx"><b>Tek dosyanın en büyük boyutu (MB)</b><small>Telefondan gelen dosyalar Belgeler\Zodyvel\Gelenler klasörüne iner; asla otomatik açılmaz. Çalıştırılabilir dosyalar (exe, bat, ps1, lnk, msi…) hiç yazılmadan reddedilir.</small></span>
       <input type="number" min="1" max="4096" step="10" aria-label="Dosya boyutu sınırı (MB)" value={maxMb} onchange={e => void setMaxMb(e.currentTarget.valueAsNumber)} style="width:84px" />
     </div>
   </section>

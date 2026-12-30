@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::lang::trf;
 use crate::settings::Settings;
 
 /// Yoklama aralığı.
@@ -68,8 +69,8 @@ pub fn should_alert(previous: Option<bool>, up: bool) -> bool {
 /// Düşme nedeni: hiç yanıt yoksa zaman aşımı, varsa sunucu kodu.
 pub fn reason(last: Option<Probe>) -> String {
     match last.and_then(|p| p.code) {
-        Some(code) => format!("{TRIES} denemede sunucu hatası ({code})"),
-        None => format!("{TRIES} denemede zaman aşımı"),
+        Some(code) => trf!("{0} denemede sunucu hatası ({1})", TRIES, code),
+        None => trf!("{0} denemede zaman aşımı", TRIES),
     }
 }
 

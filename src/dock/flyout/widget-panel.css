@@ -1,0 +1,159 @@
+/* Karo panelleri (eskiz: design/dock-widget-panel): dolgulu görünümde üst bölüm (.hero) panelin kenarına kadar uzanır,
+   kartlı görünümde her bölüm ses panelindeki gibi ayrı kart. Yalnız `.wp`, panelin kökü. Hareket yalnız transform ve
+   opacity; kapalıyken ya da "az hareket"te geçiş yok (Flyout.svelte `still`). */
+.panel.wp.wp { --pbg: var(--dock-pop); padding: 0 0 10px; line-height: 1.35; }
+.panel.wp.wp > .body { padding: 10px 10px 0; }
+.wp :where(button) { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.wp :where(button:disabled) { opacity: 0.4; cursor: default; }
+.wp :where(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wp :where(*) { box-sizing: border-box; min-width: 0; }
+.wp small { font-size: 11.5px; font-weight: 400; color: var(--text-2); }
+.wp b { font-weight: 650; }
+.wp .t13 { font-size: 13px; }
+.wp .t15 { font-size: 15px; }
+.wp .t18 { font-size: 18px; }
+.wp .tnum { font-variant-numeric: tabular-nums; }
+.wp .card { margin-bottom: 6px; padding: 12px; border-radius: 14px; background: var(--dock-card); box-shadow: inset 0 0 0 1px var(--dock-card-line); }
+.wp .card.slim { padding: 7px 12px; }
+.wp .card.tight4 { padding: 4px; }
+.wp .card.tight6 { padding: 6px; }
+.wp .rowx { display: flex; align-items: center; gap: 11px; }
+.wp .rowx.top { align-items: flex-start; gap: 16px; }
+.wp .rowx.six { gap: 6px; }
+.wp .rowx.wide16 { gap: 16px; }
+.wp .rowx.between { justify-content: space-between; margin-bottom: 8px; }
+.wp .grow { flex: 1; display: grid; gap: 1px; }
+.wp .grow > :not(.ledrow, .huge, .bigs) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp .side { flex: none; text-align: right; }
+.wp .wrap { display: block; }
+.wp .line { display: block; }
+.wp .lab { display: flex; align-items: baseline; gap: 7px; }
+.wp .dots > span + span::before { content: ' · '; white-space: pre; }
+.wp .gap6 { margin-top: 6px; }
+.wp .gap8 { margin-top: 8px; }
+.wp .gap10 { margin-top: 10px; }
+.wp .gap12 { margin-top: 12px; }
+.wp .gap16 { margin-top: 16px; }
+.wp .end6 { margin-bottom: 6px; }
+.wp .end8 { margin-bottom: 8px; }
+.wp .facts { margin-top: 9px; }
+
+/* Büyük sayılar */
+.wp :is(.bigs, .huge) { font: 700 26px/1.05 'Segoe UI Variable Display', 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wp .huge { font-size: 54px; font-weight: 650; line-height: 1; letter-spacing: -0.02em; }
+.wp :is(.bigs, .huge) em { font-style: normal; font-size: 0.48em; color: var(--text-2); letter-spacing: 0; }
+
+/* Düğmeler */
+.wp .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; font-size: 12px; color: var(--text-2); }
+.wp .lnk { display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 9px; font-weight: 600; color: var(--text-2); }
+.wp .ib { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; color: var(--text-2); }
+.wp :is(.lnk, .ib):hover { background: var(--surface-2); color: var(--text); }
+.wp .rd { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); transition: transform 120ms ease-out; }
+.wp .rd.q { background: none; color: var(--text-2); }
+.wp .rd:hover { color: var(--text); }
+.wp .play { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: transform 120ms ease-out; }
+.wp .play.l { width: 50px; height: 50px; }
+.wp .pill { height: 34px; padding: 0 13px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 11px; background: var(--surface-3); font-size: 12.5px; font-weight: 600; white-space: nowrap; transition: transform 120ms ease-out; }
+.wp .pill:hover:enabled { background: color-mix(in srgb, var(--surface-3), rgb(255 255 255 / 0.16)); }
+.wp .pill.main { background: var(--accent); color: var(--on-accent); }
+.wp .pill.main:hover:enabled { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+.wp .pill.wide { flex: 1; }
+.wp .pill.sq { width: 44px; padding: 0; }
+.wp :is(.rd, .play, .pill):active:enabled { transform: scale(0.94); }
+
+/* Çubuklar ve satırlar */
+.wp .track { position: relative; height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.wp .track i { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 0; transform: scaleX(var(--f)); transition: transform 300ms var(--ease); }
+.wp .seek { position: relative; padding: 7px 0; border-radius: 6px; }
+.wp .card .seek { margin-top: 8px; }
+.wp .seek input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.wp .seek:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wp .tm { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.wp .keys { justify-content: center; gap: 16px; margin-top: 2px; }
+.wp .keys.big { gap: 20px; }
+.wp .li { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 5px 8px; border-radius: 10px; }
+.wp :is(button.li:hover, .li:has(button:hover)) { background: var(--surface); }
+.wp .li .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp .li.done .tt { color: var(--text-3); text-decoration: line-through; }
+.wp .ck0 { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 7px; box-shadow: inset 0 0 0 2px var(--accent); }
+.wp .done .ck0 { background: var(--accent); color: var(--on-accent); }
+.wp .dt { flex: none; width: 9px; height: 9px; margin: 0 3px; border-radius: 50%; background: var(--c); }
+.wp .add { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 4px 0 12px; border-radius: 11px; background: var(--surface-2); }
+.wp .add input { flex: 1; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; outline: none; }
+.wp .add input::placeholder { color: var(--text-2); }
+.wp .add:focus-within { outline: 2px solid var(--accent); }
+.wp .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.wp .cols { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.wp .hcol { display: grid; justify-items: center; gap: 4px; font-size: 12px; }
+.wp .met { display: grid; grid-template-columns: 44px 1fr 42px; gap: 10px; align-items: center; padding: 6px 0; }
+.wp .met > span { font-weight: 650; white-space: nowrap; }
+.wp .met.wide > span { font-weight: 400; }
+.wp .met > b { text-align: right; }
+.wp .met.hot .track i { background: var(--red); }
+.wp .cups0 { display: flex; gap: 4px; height: 34px; margin: 12px 0 10px; }
+.wp .cups0 button { flex: 1; border-radius: 6px; background: var(--surface-3); }
+.wp .cups0 button.f { background: var(--dock-water); }
+.wp .cups0 button:hover { filter: brightness(1.18); }
+.wp .sub { margin: 8px 0 4px 8px; font-size: 12px; color: var(--text-2); }
+.wp .card > .sub:first-child { margin-top: 4px; }
+.wp .plan0 { display: grid; grid-template-columns: minmax(46px, auto) 1fr; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 10px; }
+.wp .plan0 time { font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.wp .art0 { flex: none; width: 72px; height: 72px; display: grid; place-items: center; border-radius: 11px; overflow: hidden; background: var(--surface-3); color: var(--text-2); }
+.wp :is(.art0, .pic) img { width: 100%; height: 100%; object-fit: cover; }
+.wp .plot { display: block; width: 100%; height: 74px; }
+.wp .gline { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.wp .garea { fill: var(--accent); opacity: 0.2; }
+.wp .blue { color: var(--dock-water); }
+
+/* Dolgulu */
+.wp .hero { position: relative; isolation: isolate; margin: -10px -10px 10px; padding: 18px 18px 14px; border-radius: 19px 19px 0 0; overflow: hidden; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.wp .hero.low { padding: 16px 18px; }
+.wp .hero .bgx { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.wp .hero svg.bgx { width: 100%; height: 100%; }
+.wp .hero.cover { height: 206px; display: flex; align-items: flex-end; padding-bottom: 4px; }
+.wp .hero.cover.bare { padding-bottom: 14px; }
+.wp .hero .pic { display: grid; place-items: center; color: var(--text-3); }
+.wp .hero .shade { bottom: -1px; background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--pbg) 55%, transparent) 62%, var(--pbg) 100%); }
+.wp .hero .over { position: absolute; inset: 0; border-radius: inherit; }
+.wp .hero .over:focus-visible { outline-offset: -3px; }
+.wp .hero .name { position: relative; pointer-events: none; }
+.wp .hero .name b { font-size: 20px; line-height: 1.2; }
+.wp .hero .name small { font-size: 13px; }
+.wp .hero.tank { height: 176px; display: flex; flex-direction: column; justify-content: flex-end; }
+.wp .hero.tank .grow { flex: none; }
+.wp .hero.tank :is(small, em) { color: var(--text); }
+.wp .hero.chart0 { height: 150px; }
+.wp .clock0 { margin: 5px 0 14px; }
+.wp .warmth { fill: var(--text); opacity: 0.11; }
+.wp .wfill { background: var(--dock-water); opacity: 0.42; transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.wp .pfill { background: var(--accent); opacity: 0.22; transform-origin: 0 0; transform: scaleX(var(--f)); transition: transform 400ms var(--ease); }
+.wp .pad { padding: 0 8px 6px; }
+.wp .head0 { padding: 8px 8px 12px; }
+.wp .cnt { display: grid; justify-items: center; gap: 3px; padding: 14px 6px 12px; border-radius: 13px; text-align: center; background: color-mix(in srgb, var(--c) 17%, transparent); }
+.wp .cnt .bigs { font-size: 32px; color: var(--c); }
+.wp .cnt.none { background: var(--surface-2); }
+.wp .cnt.none .bigs { color: var(--text-2); }
+.wp .barrow { position: relative; isolation: isolate; height: 40px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; padding: 0 13px; border-radius: 11px; overflow: hidden; background: var(--surface-2); }
+.wp .barrow i { position: absolute; inset: 0; z-index: -1; background: var(--accent); opacity: 0.3; transform-origin: 0 0; transform: scaleX(var(--f)); transition: transform 300ms var(--ease); }
+.wp .barrow.hot i { background: var(--red); }
+
+/* Animasyon Az ya da Kapalı */
+.wp.still * { transition: none; }
+
+/* Piksel */
+.dk.pixel.pop.wp { --pbg: var(--px-sky); }
+.dk.pixel.pop.wp .led { position: relative; display: block; width: calc(var(--lw) * var(--lp)); height: calc(5 * var(--lp)); font-size: 0; line-height: 1; }
+.dk.pixel.pop.wp .led::after { content: ''; position: absolute; inset: 0; background: var(--px-led); mask: var(--led) 0 0 / 100% 100% no-repeat; }
+.wp .ledrow { display: flex; align-items: flex-end; gap: 8px; }
+.wp .grow > .ledrow { margin: 3px 0; }
+.wp .ledrow em { font-size: 20px; font-style: normal; font-weight: 600; line-height: 1; color: var(--text-2); }
+.pixel.wp .track { height: 6px; border-radius: 0; }
+.pixel.wp :is(.track, .barrow)::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 5px, var(--px-sky) 5px 7px); }
+.pixel.wp .barrow::after { z-index: -1; background: repeating-linear-gradient(90deg, transparent 0 7px, var(--px-sky) 7px 8px); }
+.pixel.wp .barrow i { opacity: 0.32; }
+.pixel.wp :is(.wfill, .pfill) { mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 7px); }
+.pixel.wp :is(.rd, .play) { border-radius: 11px; }
+.pixel.wp :is(.dt, .cups0 button) { border-radius: 2px; }
+.pixel.wp .ck0 { border-radius: 4px; }
+.dk.pixel.pop.wp .pill.main { background: var(--px-fill); color: #fff; box-shadow: inset 0 0 0 1.5px rgb(var(--px-glow) / 0.75); }
+.dk.pixel.pop.wp :is(.pill.main, .done .ck0) .pix { color: inherit; }

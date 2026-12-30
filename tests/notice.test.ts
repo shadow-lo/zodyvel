@@ -113,7 +113,7 @@ describe('ajan olayları', () => {
     expect(events).toEqual([{ key: 'a:done:7', session: 'a', kind: 'done', tool: 'claude', project: 'Demo', turnMs: null, files: 0 }]);
     expect(agentEvents(new Map([['a', 'running']]), [session('a', 'error')], 1)[0]?.kind).toBe('error');
     // Kullanıcının durdurduğu tur (mini AI › Durdur) bitti bildirimi çıkarmaz (Faz 9).
-    expect(agentEvents(new Map([['a', 'running']]), [session('a', 'done', { step: 'Durduruldu' })], 1)).toEqual([]);
+    expect(agentEvents(new Map([['a', 'running']]), [session('a', 'done', { step: 'Durduruldu', stopped: true })], 1)).toEqual([]);
   });
 
   it('açık kalan iş "Bitti"nin bağlam satırına yazılır; hatada yazılmaz', () => {

@@ -2,7 +2,7 @@
 // satırları, güç menüsü, Zody ve takvim şeridi. Pencere, olay ve komut yok (data.svelte.ts); testli (tests/start.test.ts).
 import { nextPlan, untilText } from '../lib/agenda';
 import { calculate, formatResult } from '../lib/calc';
-import { asUrl, score } from '../lib/quick';
+import { asUrl, score, windowsHits, type WinSetting } from '../lib/quick';
 import type { AgentSession, NowPlaying, Settings, TodayData, ZodyMood } from '../lib/types';
 import { aiWidget, type SessionRow } from '../widgets/model';
 
@@ -255,14 +255,17 @@ export function pickRows(apps: readonly StartApp[], first: readonly string[], qu
 
 // ───────────────────────────── güç ─────────────────────────────
 
-/** `ask`: açık işi kapatır, ikinci tıklama ister. */
+/** `ask`: açık işi ya da Dock'u kapatır, ikinci tıklama ister. */
 export const POWER = [
+  { id: 'dock', name: 'Dock’u kapat', ask: true },
   { id: 'lock', name: 'Kilitle', ask: false },
   { id: 'sleep', name: 'Uyku', ask: false },
   { id: 'restart', name: 'Yeniden başlat', ask: true },
   { id: 'shutdown', name: 'Kapat', ask: true },
 ] as const;
 export type PowerId = (typeof POWER)[number]['id'];
+/** Menüde görünenler: Dock kapalıyken "Dock’u kapat" yok. */
+export const powerItems = (dockOn: boolean) => POWER.filter(p => p.id !== 'dock' || dockOn);
 export type Armed = { id: PowerId; at: number } | null;
 
 /** Çift tıklama ikinci onay sayılmasın diye iki basış arasında geçmesi gereken süre (ms). */
@@ -289,6 +292,7 @@ export const SETTING_PAGES: readonly { id: string; name: string }[] = [
   { id: 'widget', name: "Widget'lar" },
   { id: 'dock', name: 'Dock' },
   { id: 'baslat', name: 'Başlat menüsü' },
+  { id: 'cember', name: 'Çember menü' },
   { id: 'zody', name: 'Zody asistanı' },
   { id: 'isler', name: "Zody'nin işleri" },
   { id: 'bildirim', name: 'Bildirimler' },
@@ -299,7 +303,7 @@ export const SETTING_PAGES: readonly { id: string; name: string }[] = [
 ];
 const AI_PAGES = ['zody', 'isler'];
 
-export type RowKind = 'calc' | 'url' | 'app' | 'project' | 'file' | 'setting' | 'web' | 'zody';
+export type RowKind = 'calc' | 'url' | 'app' | 'project' | 'file' | 'setting' | 'winset' | 'web' | 'zody';
 
 export interface Row {
   key: string;
@@ -320,6 +324,7 @@ export interface SearchIn {
   files?: readonly RecentFile[];
   /** AI kapalıysa boş gelir. */
   projects?: readonly Project[];
+  windows?: readonly WinSetting[];
   now?: number;
 }
 
@@ -351,6 +356,7 @@ export function searchRows(query: string, apps: readonly StartApp[], o: SearchIn
     const v = !o.ai && AI_PAGES.includes(p.id) ? 0 : score(p.name, q);
     if (v) hits.push({ score: v, row: { key: `set:${p.id}`, kind: 'setting', id: p.id, title: p.name, hint: 'Zodyvel ayarı' } });
   }
+  for (const { setting: s, score: v } of windowsHits(o.windows ?? [], q)) hits.push({ score: v, row: { key: `win:${s.id}`, kind: 'winset', id: s.id, title: s.name, hint: s.hint } });
   hits.sort((a, b) => b.score - a.score || a.row.title.length - b.row.title.length || collator.compare(a.row.title, b.row.title));
   return [...head, ...hits.slice(0, Math.max(0, o.max - head.length - tail.length)).map(h => h.row), ...tail];
 }

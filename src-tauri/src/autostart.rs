@@ -12,6 +12,7 @@ use windows::Win32::System::Registry::{
     RegSetKeyValueW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
+use crate::lang::{tr, trf};
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
@@ -100,9 +101,9 @@ fn set(enabled: bool) -> Result<(), String> {
         return Ok(());
     }
     if cfg!(debug_assertions) {
-        return Err("Geliştirme sürümünde kullanılamaz; kurulu Zodyvel'den aç.".into());
+        return Err(tr("Geliştirme sürümünde kullanılamaz; kurulu Zodyvel'den aç.").into());
     }
-    register(&current_exe().ok_or("Uygulamanın konumu okunamadı.")?)
+    register(&current_exe().ok_or(tr("Uygulamanın konumu okunamadı."))?)
 }
 
 fn register(exe: &Path) -> Result<(), String> {
@@ -112,7 +113,7 @@ fn register(exe: &Path) -> Result<(), String> {
         RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(command.as_ptr().cast()), bytes as u32)
     };
     if status != ERROR_SUCCESS {
-        return Err(format!("Başlangıç kaydı yazılamadı (hata {}).", status.0));
+        return Err(trf!("Başlangıç kaydı yazılamadı (hata {0}).", status.0));
     }
     // Görev Yöneticisi'nden önceden kapatılmışsa o işaret de kalkar; yoksa kayıt yok sayılırdı.
     delete(APPROVED);

@@ -153,20 +153,3 @@ export function toggleChosen(chosen: string[], exe: string, candidates: RemoteCa
   if (chosen.includes(exe)) return canRemove(chosen) ? chosen.filter(e => e !== exe) : chosen;
   return candidates.some(c => c.exe === exe) ? [...chosen, exe] : chosen;
 }
-
-const COMPUTER_HINTS = [
-  /tam\s*ekran/,
-  /(^|\s)ekran(da|ı|a|daki)(\s|$)/,
-  /(^|\s)fare(yi|ye)?(\s|$)/,
-  /tıkla/,
-  /(içine|icine|ne|na)\s+(.+\s)?yaz/,
-  /bilgisayar(ı|ımı|ıma|ımda)\s*(kullan|kontrol)/,
-  /uzaktan\s*kontrol/,
-  /(youtube|chrome|tarayıcı|not defteri|notepad|word|excel).*(aç|başlat).*(ve|sonra)\s+.*(yaz|oynat|seç|kaydet)/,
-];
-
-/** Sohbet cümlesi bilgisayarı kullanmayı gerektiriyor gibi mi (görev kartı önerisi için). Görevi başlatmaz; yalnız öneri çıkarır. */
-export function computerTaskHint(text: string): boolean {
-  const t = text.toLocaleLowerCase('tr').trim();
-  return t.length >= 6 && COMPUTER_HINTS.some(re => re.test(t));
-}

@@ -348,7 +348,8 @@
     overflow: hidden;
   }
   .pill {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 42px;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -388,6 +389,9 @@
   }
   .pill.ghost,
   .pill.add {
+    flex: none;
+    max-width: none;
+    white-space: nowrap;
     padding: 0 10px;
   }
   .pill.add {

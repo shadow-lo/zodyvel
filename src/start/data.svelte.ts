@@ -2,6 +2,7 @@
 // dinleyiciler ve zamanlayıcı kalkar, uygulama listesi ve simgeleri bırakılır (sabitlerin simgesi kalır, sonraki açılış
 // anında çizilsin). Ada mağazası (lib/store) bilerek kullanılmaz: bu pencereye adanın bütün izinlerini açardı.
 import type { AskSnap } from '../lib/ask';
+import type { WinSetting } from '../lib/quick';
 import { call, callOrThrow, inTauri, on } from '../lib/ipc';
 import type { AgentSession, MusicUpdate, NowPlaying, PlanAccount, StartWidgets, TodayData } from '../lib/types';
 import { usageSpans } from '../lib/usage';
@@ -43,9 +44,14 @@ export const sd = $state({
   note: '',
 });
 
+/** Windows ayarları; null: daha okunmadı (arama yazılınca istenir). Uzun ve değişmeyen liste, derin izlenmez. */
+let windows = $state.raw<WinSetting[] | null>(null);
+export const windowsList = (): readonly WinSetting[] => windows ?? [];
+
 const asked = new Set<string>();
 let loading: Promise<void> | null = null;
 let reading: Promise<void> | null = null;
+let settingsLoad: Promise<void> | null = null;
 let turn = 0;
 /** Dosya listesinin turu: menü açılınca da kapanınca da artar. */
 let fileTurn = 0;
@@ -135,6 +141,17 @@ export async function needApps(): Promise<void> {
   return loading;
 }
 
+/** Windows ayarlarını bu açılışta bir kez ister. */
+export async function needWindows(): Promise<void> {
+  if (windows || !inTauri) return;
+  if (settingsLoad) return settingsLoad;
+  const mine = turn;
+  settingsLoad = call<WinSetting[]>('start_settings').then(list => {
+    if (mine === turn) [windows, settingsLoad] = [list ?? [], null];
+  });
+  return settingsLoad;
+}
+
 /** Son açılan dosyaları bu açılışta bir kez ister. */
 export async function needFiles(): Promise<void> {
   if (sd.files || !inTauri) return;
@@ -171,6 +188,8 @@ export function needIcon(id: string): void {
 export function release(pins: readonly string[]): void {
   turn++;
   loading = null;
+  settingsLoad = null;
+  windows = null;
   dropFiles();
   clearTimeout(askTimer);
   sd.apps = null;
@@ -196,6 +215,7 @@ async function run(name: string, args: Record<string, unknown>, fallback: string
 }
 
 export const openApp = (id: string, admin = false) => run('start_open', { id, admin }, 'Uygulama açılamadı.');
+export const openWindows = (id: string) => run('start_setting_open', { id }, 'Ayar açılamadı.');
 export const revealApp = (id: string) => run('start_reveal', { id }, 'Dosya konumu bulunamadı.');
 export const searchWeb = (query: string) => run('start_web', { query }, 'Tarayıcı açılamadı.');
 export const openUrl = (url: string) => run('start_url', { url }, 'Adres açılamadı.');

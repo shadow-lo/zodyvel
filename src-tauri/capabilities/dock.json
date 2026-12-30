@@ -41,6 +41,7 @@
     "allow-dock-zody-get",
     "allow-dock-zody-open",
     "allow-get-settings",
+    "allow-lang-get",
     "allow-music-control",
     "allow-music-focus",
     "allow-music-snapshot",

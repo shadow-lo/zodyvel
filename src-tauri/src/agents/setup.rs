@@ -20,6 +20,7 @@ use tauri::State;
 use zodyvel_hook::{AWAIT_FLAG, AWAIT_TIMEOUT_SECS, DECISION_TIMEOUT_SECS, LIMIT_FLAG, LIMIT_TIMEOUT_SECS, MARKER, Mode, PLAN_TIMEOUT_SECS, Provider};
 
 use super::{AgentHub, hookbin, now_ms};
+use crate::lang::{tr, trf};
 
 const LEGACY_MARKER: &str = "--izlek-integration-v1";
 const LEGACY_STATUS: &str = "Izlek local task panel";
@@ -197,8 +198,8 @@ pub fn parse(text: Option<&str>) -> Result<Map<String, Value>, String> {
     }
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(map)) => Ok(map),
-        Ok(_) => Err("Dosya bir JSON nesnesi değil; otomatik düzenlenmedi.".into()),
-        Err(e) => Err(format!("Dosya geçerli JSON değil (satır {}); otomatik düzenlenmedi.", e.line())),
+        Ok(_) => Err(tr("Dosya bir JSON nesnesi değil; otomatik düzenlenmedi.").into()),
+        Err(e) => Err(trf!("Dosya geçerli JSON değil (satır {0}); otomatik düzenlenmedi.", e.line())),
     }
 }
 
@@ -242,7 +243,7 @@ pub fn plan(provider: Provider, root: Map<String, Value>, action: Action, hook_p
         Action::Install { remove_legacy, .. } | Action::Remove { remove_legacy } => remove_legacy,
     };
     if root.get("hooks").is_some_and(|h| !h.is_object()) {
-        return Err("`hooks` alanı beklenen biçimde değil; otomatik düzenlenmedi.".into());
+        return Err(tr("`hooks` alanı beklenen biçimde değil; otomatik düzenlenmedi.").into());
     }
     let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new())).as_object_mut().expect("nesne");
 
@@ -262,7 +263,7 @@ pub fn plan(provider: Provider, root: Map<String, Value>, action: Action, hook_p
         for event in events(provider) {
             let entry = hooks.entry(event.to_string()).or_insert_with(|| Value::Array(Vec::new()));
             let Some(list) = entry.as_array_mut() else {
-                return Err(format!("`{event}` kaydı beklenen biçimde değil; otomatik düzenlenmedi."));
+                return Err(trf!("`{0}` kaydı beklenen biçimde değil; otomatik düzenlenmedi.", event));
             };
             list.push(json!({ "hooks": handlers(provider, mode, event, hook_path) }));
             if provider == Provider::Claude && mode == Mode::Interactive && *event == "StopFailure" {
@@ -270,35 +271,29 @@ pub fn plan(provider: Provider, root: Map<String, Value>, action: Action, hook_p
             }
         }
         let how = match mode {
-            Mode::Interactive => format!(
-                "onaylar adadan verilir, karar {DECISION_TIMEOUT_SECS} sn (plan {} dk) beklenir, sonra araçtaki normal onaya döner",
-                PLAN_TIMEOUT_SECS / 60
-            ),
-            Mode::Observe => "yalnız izleme, onaylar araçta kalır".into(),
+            Mode::Interactive => trf!("onaylar adadan verilir, karar {0} sn (plan {1} dk) beklenir, sonra araçtaki normal onaya döner", DECISION_TIMEOUT_SECS, PLAN_TIMEOUT_SECS / 60),
+            Mode::Observe => tr("yalnız izleme, onaylar araçta kalır").into(),
         };
-        changes.push(format!("{} olay için Zodyvel kaydı eklenecek ({how}).", events(provider).len()));
+        changes.push(trf!("{0} olay için Zodyvel kaydı eklenecek ({1}).", events(provider).len(), how));
         if provider == Provider::Claude && mode == Mode::Interactive {
-            changes.push(format!(
-                "Tur bitince arka planda adadan görev beklenir (en çok {} saat); gönderdiğin görevle Claude uyanır.",
-                AWAIT_TIMEOUT_SECS / 3600
-            ));
+            changes.push(trf!("Tur bitince arka planda adadan görev beklenir (en çok {0} saat); gönderdiğin görevle Claude uyanır.", AWAIT_TIMEOUT_SECS / 3600));
             changes.push(
-                "Plan limitine takılan turda arka planda Zodyvel beklenir; limit yenilenince (ayara göre sorarak ya da kendiliğinden) Claude kaldığı yerden devam eder.".into(),
+                tr("Plan limitine takılan turda arka planda Zodyvel beklenir; limit yenilenince (ayara göre sorarak ya da kendiliğinden) Claude kaldığı yerden devam eder.").into(),
             );
         }
     }
     if before.ours > 0 {
-        changes.push(format!("Önceki Zodyvel kayıtları ({}) kaldırılacak.", before.ours));
+        changes.push(trf!("Önceki Zodyvel kayıtları ({0}) kaldırılacak.", before.ours));
     }
     if remove_legacy && before.legacy > 0 {
-        changes.push(format!("Eski İzlek kayıtları ({}) kaldırılacak.", before.legacy));
+        changes.push(trf!("Eski İzlek kayıtları ({0}) kaldırılacak.", before.legacy));
     } else if before.legacy > 0 {
-        changes.push(format!("Eski İzlek kayıtları ({}) olduğu gibi kalacak.", before.legacy));
+        changes.push(trf!("Eski İzlek kayıtları ({0}) olduğu gibi kalacak.", before.legacy));
     }
     if matches!(action, Action::Remove { .. }) && before.ours == 0 && !(remove_legacy && before.legacy > 0) {
-        changes.push("Kaldırılacak Zodyvel kaydı yok.".into());
+        changes.push(tr("Kaldırılacak Zodyvel kaydı yok.").into());
     }
-    changes.push("Diğer ayarların ve hook'ların değişmeden kalır.".into());
+    changes.push(tr("Diğer ayarların ve hook'ların değişmeden kalır.").into());
     if root.get("hooks").and_then(Value::as_object).is_some_and(Map::is_empty) {
         root.remove("hooks");
     }
@@ -315,17 +310,17 @@ fn digest(bytes: &[u8]) -> u64 {
 
 pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => Err("Dosya bir bağlantı (symlink); otomatik düzenlenmedi.".into()),
-        Ok(_) => fs::read(path).map(Some).map_err(|e| format!("Dosya okunamadı: {e}")),
+        Ok(meta) if meta.file_type().is_symlink() => Err(tr("Dosya bir bağlantı (symlink); otomatik düzenlenmedi.").into()),
+        Ok(_) => fs::read(path).map(Some).map_err(|e| trf!("Dosya okunamadı: {0}", e)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Dosya okunamadı: {e}")),
+        Err(e) => Err(trf!("Dosya okunamadı: {0}", e)),
     }
 }
 
 pub(super) fn decode(bytes: &Option<Vec<u8>>) -> Result<Option<String>, String> {
     match bytes {
         None => Ok(None),
-        Some(b) => String::from_utf8(b.clone()).map(Some).map_err(|_| "Dosya UTF-8 değil; otomatik düzenlenmedi.".into()),
+        Some(b) => String::from_utf8(b.clone()).map(Some).map_err(|_| tr("Dosya UTF-8 değil; otomatik düzenlenmedi.").into()),
     }
 }
 
@@ -402,7 +397,7 @@ pub fn inspect(provider: Provider, last_event_at: Option<u64>) -> Inspection {
 }
 
 fn parse_provider(value: &str) -> Result<Provider, String> {
-    Provider::parse(value).ok_or_else(|| "Geçersiz araç.".into())
+    Provider::parse(value).ok_or_else(|| tr("Geçersiz araç.").into())
 }
 
 fn inspections(hub: &AgentHub) -> Vec<Inspection> {
@@ -426,14 +421,14 @@ pub fn connections_prepare(
     let provider = parse_provider(&provider)?;
     let action = match action.as_str() {
         "install" => Action::Install {
-            mode: mode.as_deref().and_then(Mode::parse).ok_or("Geçersiz bağlantı modu.")?,
+            mode: mode.as_deref().and_then(Mode::parse).ok_or(tr("Geçersiz bağlantı modu."))?,
             remove_legacy,
         },
         "remove" => Action::Remove { remove_legacy },
-        _ => return Err("Geçersiz işlem.".into()),
+        _ => return Err(tr("Geçersiz işlem.").into()),
     };
     if matches!(action, Action::Install { .. }) && !hookbin::ready() {
-        return Err("zodyvel-hook.exe bulunamadı; uygulamayı yeniden başlatmayı dene.".into());
+        return Err(tr("zodyvel-hook.exe bulunamadı; uygulamayı yeniden başlatmayı dene.").into());
     }
     let path = target_path(provider);
     let bytes = read(&path)?;
@@ -443,7 +438,7 @@ pub fn connections_prepare(
     let codex_trust = provider == Provider::Codex && matches!(action, Action::Install { .. });
     let mut view = remember(&setup, provider, path, &bytes, &mut plan);
     if codex_trust {
-        view.changes.push("Sonra Codex'te /hooks ile yeni kayıtları gözden geçirip güvenilir olarak işaretlemelisin.".into());
+        view.changes.push(tr("Sonra Codex'te /hooks ile yeni kayıtları gözden geçirip güvenilir olarak işaretlemelisin.").into());
     }
     Ok(view)
 }
@@ -456,9 +451,9 @@ pub(super) fn remember(setup: &Setup, provider: Provider, path: PathBuf, bytes: 
     let backup = bytes.as_ref().map(|_| backup_path(&path));
     let mut changes = std::mem::take(&mut plan.changes);
     if let Some(backup) = &backup {
-        changes.push(format!("Mevcut dosya önce yedeklenecek: {}", backup.display()));
+        changes.push(trf!("Mevcut dosya önce yedeklenecek: {0}", backup.display()));
     } else {
-        changes.push("Dosya yok; yeni oluşturulacak.".into());
+        changes.push(tr("Dosya yok; yeni oluşturulacak.").into());
     }
     let view = PreviewView {
         id: id.clone(),
@@ -510,28 +505,28 @@ pub fn connections_apply(
 ) -> Result<Vec<Inspection>, String> {
     let preview = {
         let mut previews = setup.previews.lock().unwrap_or_else(|p| p.into_inner());
-        previews.remove(&id).ok_or("Önizlemenin süresi doldu; değişiklikleri yeniden göster.")?
+        previews.remove(&id).ok_or(tr("Önizlemenin süresi doldu; değişiklikleri yeniden göster."))?
     };
     if preview.created.elapsed() >= PREVIEW_TTL {
-        return Err("Önizlemenin süresi doldu; değişiklikleri yeniden göster.".into());
+        return Err(tr("Önizlemenin süresi doldu; değişiklikleri yeniden göster.").into());
     }
     let current = read(&preview.path)?;
     if current.as_deref().map(digest) != preview.before {
-        return Err("Dosya önizlemeden sonra değişti; üzerine yazılmadı. Değişiklikleri yeniden göster.".into());
+        return Err(tr("Dosya önizlemeden sonra değişti; üzerine yazılmadı. Değişiklikleri yeniden göster.").into());
     }
     if let Some(dir) = preview.path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
+        fs::create_dir_all(dir).map_err(|e| trf!("Klasör oluşturulamadı: {0}", e))?;
     }
     if let Some(bytes) = &current {
         let backup = preview.backup.clone().unwrap_or_else(|| backup_path(&preview.path));
-        fs::write(backup, bytes).map_err(|e| format!("Yedek alınamadı; dosyaya dokunulmadı: {e}"))?;
+        fs::write(backup, bytes).map_err(|e| trf!("Yedek alınamadı; dosyaya dokunulmadı: {0}", e))?;
         prune_backups(&preview.path);
     }
     let tmp = preview.path.with_extension("json.zodyvel-tmp");
-    fs::write(&tmp, &preview.text).map_err(|e| format!("Yazılamadı: {e}"))?;
+    fs::write(&tmp, &preview.text).map_err(|e| trf!("Yazılamadı: {0}", e))?;
     fs::rename(&tmp, &preview.path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("Yazılamadı: {e}")
+        trf!("Yazılamadı: {0}", e)
     })?;
     Ok(inspections(&hub))
 }

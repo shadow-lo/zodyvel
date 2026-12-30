@@ -21,8 +21,9 @@
   );
   const linked = $derived(ui.connections.filter(c => c.installed).length);
   const issues = $derived(connectionIssues(ui.connections));
-  const moduleNames: Record<string, string> = { agents: 'AI', music: 'Müzik', today: 'Bugün', system: 'Bilgisayar' };
-  const enabled = $derived(Object.entries(data.settings.modules).filter(([, on]) => on).map(([id]) => moduleNames[id] ?? id));
+  // Yalnız gerçek modüller: `modules` içinde sıra ve "AI kullanmıyorum" kaydı da durur.
+  const moduleNames = { agents: 'AI', music: 'Müzik', today: 'Bugün', system: 'Bilgisayar', modes: 'Modlar', agenda: 'Ajanda', brain: 'Zody asistanı', phone: 'Telefon' } as const;
+  const enabled = $derived((Object.keys(moduleNames) as (keyof typeof moduleNames)[]).filter(id => data.settings.modules[id]).map(id => moduleNames[id]));
 
   const fresh = $derived(data.settings.appearance.look === 'new');
   const lead = $derived(pickLead(ctx.agents, data.selected));

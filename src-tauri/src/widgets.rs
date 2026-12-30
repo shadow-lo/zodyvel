@@ -30,6 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BOTTOM, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
 };
 
+use crate::lang::tr;
 use crate::display::Monitor;
 use crate::{debuglog, settings, win};
 
@@ -50,6 +51,9 @@ pub fn fanout<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, make: i
     // gider (`jobs/nobet.rs`).
     if matches!(event, "music://now" | "system://widget") {
         open.extend(crate::dock::tile_labels(app));
+        if crate::dock::panel_open(if event == "music://now" { "music" } else { "system" }) {
+            open.push(crate::dock::FLYOUT.into());
+        }
     }
     // Başlat menüsünün şeridi (müzik ve Zody) yalnız menü açıkken beslenir; açılışta kendisi sorar.
     // Sistem yükü yalnız Bilgisayar kartı alandaysa gider.
@@ -122,7 +126,7 @@ pub fn apply(app: &AppHandle, on: bool) {
 /// Widget pencerelerinin ortak yapısı: şeffaf, çerçevesiz, görev çubuğunda yok, odak almaz.
 fn builder<'a>(app: &'a AppHandle, label: &str, page: &str, top: bool) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
-        .title("Zodyvel widget'ları")
+        .title(tr("Zodyvel widget'ları"))
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -419,10 +423,14 @@ pub async fn widgets_edit(window: WebviewWindow, app: AppHandle, target: String,
             if !on {
                 desktop_edit(&app, false);
             }
-            crate::dock::edit(&app, on);
             if on && label == "settings" {
-                crate::dock::adjust(&app);
+                // Dock'un kendisi düzenlemeyi başlatıp paneli açar.
+                return crate::dock::adjust(&app);
             }
+            if on {
+                crate::dock::expect_settings(&app);
+            }
+            crate::dock::edit(&app, on);
         }
         _ => {}
     }
@@ -500,7 +508,7 @@ fn is_ours(window: &WebviewWindow) -> bool {
 #[tauri::command]
 pub async fn widgets_layout(window: WebviewWindow, app: AppHandle, places: Vec<Place>, list: Option<Vec<String>>) -> Result<(), String> {
     if !is_ours(&window) {
-        return Err("Bu pencere yerleşimi değiştiremez.".into());
+        return Err(tr("Bu pencere yerleşimi değiştiremez.").into());
     }
     // Her pencere yalnız kendi düzenini yazar: masaüstü ile çekmece birbirini etkilemez.
     if window.label() == DRAWER {
@@ -525,7 +533,7 @@ pub async fn widgets_layout(window: WebviewWindow, app: AppHandle, places: Vec<P
 #[tauri::command]
 pub async fn widgets_note(window: WebviewWindow, app: AppHandle, text: String) -> Result<(), String> {
     if !is_ours(&window) {
-        return Err("Bu pencere notu değiştiremez.".into());
+        return Err(tr("Bu pencere notu değiştiremez.").into());
     }
     save(app, move |s| s.clock.note = text).await
 }
@@ -592,6 +600,11 @@ struct OpenMsg {
 /// Widget'tan adaya geçiş: ada ilgili sekmede açılır (kapalı modülün sekmesini ada kendisi eler).
 #[tauri::command]
 pub fn widgets_open(window: WebviewWindow, app: AppHandle, target: String) {
+    // Karo panelinin altındaki "Adada aç": yalnız ada sekmesi.
+    if window.label() == crate::dock::FLYOUT {
+        open_on_island(&app, &target);
+        return;
+    }
     if !(is_ours(&window) || crate::dock::is_dock(window.label())) {
         return;
     }

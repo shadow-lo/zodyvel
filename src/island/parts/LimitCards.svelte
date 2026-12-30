@@ -49,7 +49,7 @@
         {#if c.state === 'empty'}
           <button class="open" onclick={openUsage} title="claude.ai kullanım sayfasını tarayıcıda açar">Kullanımı aç</button>
         {:else}
-          {#each [['5 sa', c.five], ['Hafta', c.week]] as const as [name, w] (name)}
+          {#each [['5 sa', c.five], ['Hafta', c.week]] as const as [name, w], i (i)}
             {#if w}
               <div class="w {w.tone}" title={`${w.title}\n${w.reset}`}>
                 <span class="n">{name}</span>
@@ -140,8 +140,12 @@
     color: var(--text);
   }
   .n {
-    width: 30px;
+    min-width: 30px;
+    max-width: 52px;
     flex: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .bar {
     flex: 1;

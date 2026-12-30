@@ -22,6 +22,7 @@ use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegister
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK};
 
+use crate::lang::{tr, trf};
 use crate::settings::Settings;
 use crate::{debuglog, secrets, sound};
 // `SourceItem` kaynakların satırları için (mail/, github/).
@@ -262,10 +263,10 @@ pub struct SourcesSnapshot {
 }
 
 fn running(id: &str) -> Result<Arc<dyn Source>, String> {
-    let hub = hub().ok_or("Kaynaklar hazır değil.")?;
-    let source = hub.find(id).ok_or("Bilinmeyen kaynak.")?.clone();
+    let hub = hub().ok_or(tr("Kaynaklar hazır değil."))?;
+    let source = hub.find(id).ok_or(tr("Bilinmeyen kaynak."))?.clone();
     if !hub.lock().running.contains(source.id()) {
-        return Err("Bu kaynak şu an bağlı değil.".into());
+        return Err(tr("Bu kaynak şu an bağlı değil.").into());
     }
     Ok(source)
 }
@@ -279,7 +280,7 @@ pub fn sources_snapshot() -> SourcesSnapshot {
 #[tauri::command]
 pub async fn source_action(id: String, item_id: String, action: String) -> Result<(), String> {
     if !model::ITEM_ACTIONS.contains(&action.as_str()) || action == "preview" {
-        return Err("Bilinmeyen eylem.".into());
+        return Err(tr("Bilinmeyen eylem.").into());
     }
     let source = running(&id)?;
     tauri::async_runtime::spawn_blocking(move || source.action(&item_id, &action)).await.map_err(|e| e.to_string())?
@@ -302,8 +303,8 @@ pub async fn source_refresh(app: AppHandle, id: String) -> Result<(), String> {
 /// Mail'de `slot`: değiştirilen hesabın yuvası; yoksa yeni hesap ilk boş yuvaya yazılır.
 #[tauri::command]
 pub async fn source_connect(id: String, fields: BTreeMap<String, String>, slot: Option<usize>) -> Result<(), String> {
-    let hub = hub().ok_or("Kaynaklar hazır değil.")?;
-    let source = hub.find(&id).ok_or("Bilinmeyen kaynak.")?.clone();
+    let hub = hub().ok_or(tr("Kaynaklar hazır değil."))?;
+    let source = hub.find(&id).ok_or(tr("Bilinmeyen kaynak."))?.clone();
     let pairs: Vec<(String, String)> = fields.into_iter().collect();
     // Alanlar Windows'a dokunmadan önce de denetlensin (yuva sonra seçilir).
     model::map_fields(&id, 0, &pairs)?;
@@ -342,9 +343,9 @@ pub async fn source_connect(id: String, fields: BTreeMap<String, String>, slot: 
 #[tauri::command]
 pub fn source_open_link(url: String) -> Result<(), String> {
     if !model::link_allowed(&url) {
-        return Err("Bu bağlantı açılamaz.".into());
+        return Err(tr("Bu bağlantı açılamaz.").into());
     }
-    if crate::win::shell_open(&url) { Ok(()) } else { Err("Tarayıcı açılamadı.".into()) }
+    if crate::win::shell_open(&url) { Ok(()) } else { Err(tr("Tarayıcı açılamadı.").into()) }
 }
 
 /// Yeni Gmail hesabının yuvası: verilen yuva ya da ilk boş yuva. Aynı adres başka yuvada bağlıysa hata
@@ -353,12 +354,12 @@ fn mail_slot(fields: &[(String, String)], slot: Option<usize>) -> Result<usize, 
     let address = fields.iter().find(|(k, _)| k == "address").map(|(_, v)| v.trim().to_lowercase()).unwrap_or_default();
     let saved: Vec<Option<String>> = model::MAIL_KEYS.iter().map(|(key, _)| secrets::read(key)).collect();
     if saved.iter().enumerate().any(|(i, a)| Some(i) != slot && a.as_deref().is_some_and(|a| a.to_lowercase() == address)) {
-        return Err("Bu Gmail hesabı zaten bağlı.".into());
+        return Err(tr("Bu Gmail hesabı zaten bağlı.").into());
     }
     match slot {
         Some(slot) if slot < model::MAIL_SLOTS => Ok(slot),
-        Some(_) => Err("Geçersiz hesap.".into()),
-        None => saved.iter().position(Option::is_none).ok_or_else(|| format!("En çok {} Gmail hesabı bağlanabilir.", model::MAIL_SLOTS)),
+        Some(_) => Err(tr("Geçersiz hesap.").into()),
+        None => saved.iter().position(Option::is_none).ok_or_else(|| trf!("En çok {0} Gmail hesabı bağlanabilir.", model::MAIL_SLOTS)),
     }
 }
 
@@ -366,12 +367,12 @@ fn mail_slot(fields: &[(String, String)], slot: Option<usize>) -> Result<usize, 
 /// verilirse yalnız o hesap kaldırılır, diğerleri yeniden bağlanır.
 #[tauri::command]
 pub async fn source_disconnect(id: String, slot: Option<usize>) -> Result<(), String> {
-    let hub = hub().ok_or("Kaynaklar hazır değil.")?;
-    let source = hub.find(&id).ok_or("Bilinmeyen kaynak.")?.clone();
+    let hub = hub().ok_or(tr("Kaynaklar hazır değil."))?;
+    let source = hub.find(&id).ok_or(tr("Bilinmeyen kaynak."))?.clone();
     let keys = match slot {
         None => model::secret_keys(source.id()),
         Some(slot) if source.id() == "mail" && slot < model::MAIL_SLOTS => vec![model::MAIL_KEYS[slot].0, model::MAIL_KEYS[slot].1],
-        Some(_) => return Err("Geçersiz hesap.".into()),
+        Some(_) => return Err(tr("Geçersiz hesap.").into()),
     };
     tauri::async_runtime::spawn_blocking(move || {
         if hub.lock().running.remove(source.id()) {

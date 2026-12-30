@@ -26,6 +26,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::lang::{tr, trf};
 use crate::agents::now_ms;
 use crate::{debuglog, sound};
 pub use agenda::{PlanForm, Repeat};
@@ -168,7 +169,7 @@ pub struct LegacyTimer {
 /// Özelliği kapalı bir değişiklik reddedilir (kapalı özellik hiçbir şey başlatmaz).
 pub fn guard(op: &Op, focus_on: bool) -> Result<(), String> {
     if matches!(op, Op::FocusStart) && !focus_on {
-        return Err("Odak modu kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Odak modu kapalı (Ayarlar → Özellikler).").into());
     }
     Ok(())
 }
@@ -235,7 +236,7 @@ impl Today {
 
     fn meter_mut(&mut self, id: Option<u64>) -> Result<&mut Meter, String> {
         match id {
-            Some(id) => self.meters.iter_mut().find(|m| m.id == id).ok_or_else(|| "Zodymetre bulunamadı.".into()),
+            Some(id) => self.meters.iter_mut().find(|m| m.id == id).ok_or_else(|| tr("Zodymetre bulunamadı.").into()),
             None => {
                 // Kimliksiz komut (Zody sohbeti, eylem kaydı): ilk Zodymetre; hiç yoksa biri oluşur.
                 if self.meters.is_empty() {
@@ -356,10 +357,10 @@ fn valid_time(time: &str) -> bool {
 fn clean_text(text: &str) -> Result<String, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("Boş olamaz.".into());
+        return Err(tr("Boş olamaz.").into());
     }
     if text.chars().count() > MAX_TEXT {
-        return Err(format!("En çok {MAX_TEXT} karakter."));
+        return Err(trf!("En çok {0} karakter.", MAX_TEXT));
     }
     Ok(text.to_owned())
 }
@@ -378,7 +379,7 @@ fn todo_tag(todos: &[Todo], raw: &str) -> String {
 }
 
 fn valid_minutes(minutes: u32) -> Result<u32, String> {
-    if (1..=MAX_MINUTES).contains(&minutes) { Ok(minutes) } else { Err("Geçersiz süre.".into()) }
+    if (1..=MAX_MINUTES).contains(&minutes) { Ok(minutes) } else { Err(tr("Geçersiz süre.").into()) }
 }
 
 fn meter_name(name: &str) -> String {
@@ -410,7 +411,7 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
     match op {
         Op::AddEvent(plan) => {
             if today.events.len() >= MAX_EVENTS {
-                return Err("Çok fazla plan var.".into());
+                return Err(tr("Çok fazla plan var.").into());
             }
             let event = plan.into_event(today.next_id + 1)?;
             today.next_id += 1;
@@ -419,20 +420,20 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
         }
         Op::EditEvent { id, plan } => {
             let event = plan.into_event(id)?;
-            let slot = today.events.iter_mut().find(|e| e.id == id).ok_or("Plan bulunamadı.")?;
+            let slot = today.events.iter_mut().find(|e| e.id == id).ok_or(tr("Plan bulunamadı."))?;
             *slot = event;
             sort_events(&mut today.events);
         }
         Op::RemoveEvent { id } => today.events.retain(|e| e.id != id),
         Op::LoopDay { date, on } => {
             if !valid_date(&date) {
-                return Err("Geçersiz tarih.".into());
+                return Err(tr("Geçersiz tarih.").into());
             }
             agenda::loop_day(&mut today.events, &date, on);
         }
         Op::AddTodo { text, tag } => {
             if today.todos.len() >= MAX_TODOS {
-                return Err("Çok fazla iş var.".into());
+                return Err(tr("Çok fazla iş var.").into());
             }
             let text = clean_text(&text)?;
             let tag = todo_tag(&today.todos, tag.as_deref().unwrap_or(""));
@@ -447,7 +448,7 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
         Op::RemoveTodo { id } => today.todos.retain(|t| t.id != id),
         Op::TagTodo { id, tag } => {
             let tag = todo_tag(&today.todos, tag.as_deref().unwrap_or(""));
-            let todo = today.todos.iter_mut().find(|t| t.id == id).ok_or("İş bulunamadı.")?;
+            let todo = today.todos.iter_mut().find(|t| t.id == id).ok_or(tr("İş bulunamadı."))?;
             todo.tag = tag;
         }
         Op::ClearDone { tag } => today.todos.retain(|t| !t.done || tag.as_deref().is_some_and(|tag| t.tag != tag)),
@@ -475,7 +476,7 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
         }
         Op::TimerAdd { id, minutes } => {
             if !(1..=MAX_ADD_MINUTES).contains(&minutes) {
-                return Err("Geçersiz süre.".into());
+                return Err(tr("Geçersiz süre.").into());
             }
             let add = u64::from(minutes) * 60_000;
             let meter = today.meter_mut(id)?;
@@ -493,7 +494,7 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
         }
         Op::MeterAdd { name, minutes, color, sound } => {
             if today.meters.len() >= MAX_METERS {
-                return Err(format!("En çok {MAX_METERS} Zodymetre olur."));
+                return Err(trf!("En çok {0} Zodymetre olur.", MAX_METERS));
             }
             let minutes = valid_minutes(minutes)?;
             today.next_id += 1;
@@ -519,7 +520,7 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
                 Some(existing) => *existing = mode,
                 None => {
                     if today.modes.len() >= MAX_MODES {
-                        return Err(format!("En çok {MAX_MODES} mod olur."));
+                        return Err(trf!("En çok {0} mod olur.", MAX_MODES));
                     }
                     today.next_id += 1;
                     mode.id = format!("m{}", today.next_id);
@@ -529,24 +530,24 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
         }
         Op::ModeRemove { id } => {
             if today.mode.as_ref().is_some_and(|r| r.id == id) {
-                return Err("Açık mod silinemez; önce bitir.".into());
+                return Err(tr("Açık mod silinemez; önce bitir.").into());
             }
             today.modes.retain(|m| m.id != id);
         }
         Op::ModeStart { id, minutes } => {
             if today.mode.is_some() {
-                return Err("Zaten bir mod açık; önce onu bitir.".into());
+                return Err(tr("Zaten bir mod açık; önce onu bitir.").into());
             }
-            let def = today.mode_def(&id).ok_or("Mod bulunamadı.")?;
+            let def = today.mode_def(&id).ok_or(tr("Mod bulunamadı."))?;
             today.mode = Some(modes::start(def, minutes, now, focus_on));
         }
-        Op::ModePause => modes::pause(today.mode.as_mut().ok_or("Açık mod yok.")?, now),
-        Op::ModeResume => modes::resume(today.mode.as_mut().ok_or("Açık mod yok.")?, now),
+        Op::ModePause => modes::pause(today.mode.as_mut().ok_or(tr("Açık mod yok."))?, now),
+        Op::ModeResume => modes::resume(today.mode.as_mut().ok_or(tr("Açık mod yok."))?, now),
         Op::ModeAdd { minutes } => {
             if !(1..=MAX_ADD_MINUTES).contains(&minutes) {
-                return Err("Geçersiz süre.".into());
+                return Err(tr("Geçersiz süre.").into());
             }
-            modes::add(today.mode.as_mut().ok_or("Açık mod yok.")?, minutes)?;
+            modes::add(today.mode.as_mut().ok_or(tr("Açık mod yok."))?, minutes)?;
         }
         Op::ModeStop => {
             // Elle bitirilen mod da kapattıklarını yeniden açmayı sunar (Mod Bitişi komut katmanında).
@@ -557,9 +558,9 @@ pub fn apply_with(today: &mut Today, op: Op, now: u64, focus_on: bool) -> Result
         Op::ModeReopen => today.reopen.clear(),
         Op::FocusStart => {
             if today.mode.is_some() {
-                return Err("Zaten bir mod açık; önce onu bitir.".into());
+                return Err(tr("Zaten bir mod açık; önce onu bitir.").into());
             }
-            let def = today.modes.iter().find(|m| m.focus).or_else(|| today.mode_def("work")).ok_or("Odak için mod yok.")?;
+            let def = today.modes.iter().find(|m| m.focus).or_else(|| today.mode_def("work")).ok_or(tr("Odak için mod yok."))?;
             let def = ModeDef { focus: true, ..def.clone() };
             today.mode = Some(modes::start(&def, None, now, true));
         }
@@ -1103,14 +1104,14 @@ pub fn today_apply(hub: State<'_, Arc<TodayHub>>, op: Op) -> Result<Today, Strin
     let settings = crate::settings::current(&hub.app);
     if is_mode_op(&op) {
         if !settings.modules.modes {
-            return Err("Modlar modülü kapalı (Ayarlar → Modüller).".into());
+            return Err(tr("Modlar modülü kapalı (Ayarlar → Modüller).").into());
         }
     } else if is_agenda_op(&op) {
         if !settings.modules.agenda {
-            return Err("Ajanda modülü kapalı (Ayarlar → Modüller).".into());
+            return Err(tr("Ajanda modülü kapalı (Ayarlar → Modüller).").into());
         }
     } else if !settings.modules.today {
-        return Err("Bugün modülü kapalı (Ayarlar → Modüller).".into());
+        return Err(tr("Bugün modülü kapalı (Ayarlar → Modüller).").into());
     }
     let focus_on = settings.features.focus;
     guard(&op, focus_on)?;
@@ -1147,7 +1148,7 @@ pub fn today_apply(hub: State<'_, Arc<TodayHub>>, op: Op) -> Result<Today, Strin
 /// Modlar › uygulama ekle: dosya seçici (.exe; açılacaklarda .lnk de). Vazgeçilirse None.
 #[tauri::command]
 pub async fn modes_pick_app(app: AppHandle) -> Result<Option<AppRef>, String> {
-    let picked = crate::apps::pick_program(&app, "Mod için uygulama seç").await?;
+    let picked = crate::apps::pick_program(&app, tr("Mod için uygulama seç")).await?;
     Ok(picked.map(|path| AppRef { name: crate::apps::default_name(&path), path }))
 }
 

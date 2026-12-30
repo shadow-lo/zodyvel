@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-end-task"
+description = "Enables the dock_end_task command without any pre-configured scope."
+commands.allow = ["dock_end_task"]
+
+[[permission]]
+identifier = "deny-dock-end-task"
+description = "Denies the dock_end_task command without any pre-configured scope."
+commands.deny = ["dock_end_task"]

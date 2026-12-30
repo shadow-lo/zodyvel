@@ -474,11 +474,11 @@ impl Kanca {
         let tutamac = std::thread::Builder::new()
             .name("zody-uzaktan-kanca".into())
             .spawn(move || dongu(&tx, &isleyici))
-            .map_err(|_| "Girdi kancası başlatılamadı.".to_owned())?;
+            .map_err(|_| crate::lang::tr("Girdi kancası başlatılamadı.").to_owned())?;
         match rx.recv_timeout(Duration::from_secs(3)) {
             Ok(Ok(id)) => Ok(Self { is_parcacigi: id, tutamac: Some(tutamac) }),
             Ok(Err(e)) => Err(e),
-            Err(_) => Err("Girdi kancası zamanında başlamadı.".into()),
+            Err(_) => Err(crate::lang::tr("Girdi kancası zamanında başlamadı.").into()),
         }
     }
 
@@ -520,7 +520,7 @@ fn dongu(hazir: &mpsc::Sender<Result<u32, String>>, isleyici: &Arc<dyn Fn(Olay) 
         // İleti kuyruğunu oluştur (PostThreadMessage'ın hedefi olabilsin).
         let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
         let Ok(modul) = GetModuleHandleW(None) else {
-            let _ = hazir.send(Err("Modül tutamacı alınamadı.".into()));
+            let _ = hazir.send(Err(crate::lang::tr("Modül tutamacı alınamadı.").into()));
             return;
         };
         let hinst = HINSTANCE(modul.0);
@@ -535,7 +535,7 @@ fn dongu(hazir: &mpsc::Sender<Result<u32, String>>, isleyici: &Arc<dyn Fn(Olay) 
                 if let Ok(h) = t {
                     let _ = UnhookWindowsHookEx(h);
                 }
-                let _ = hazir.send(Err("Girdi kancası kurulamadı.".into()));
+                let _ = hazir.send(Err(crate::lang::tr("Girdi kancası kurulamadı.").into()));
                 return;
             }
         };

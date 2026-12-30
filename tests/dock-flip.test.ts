@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EASE, shift, SPRING, timing } from '../src/dock/flip';
+import { EASE, enter, FLIP_MS, shift, SPRING, timing } from '../src/dock/flip';
 import { FOOT } from '../src/dock/flyout/fit';
 import { dragTo, makeRoom, moveInGroup } from '../src/dock/group';
 
@@ -10,6 +10,19 @@ describe('dock hareketi', () => {
     expect(timing('less', 360, { easing: SPRING, delay: 60 })).toEqual({ duration: 160, delay: 0, easing: EASE });
     expect(timing('less', 110)).toEqual({ duration: 110, delay: 0, easing: EASE });
     expect(timing('off', 360, { delay: 60 }).duration).toBe(1);
+  });
+
+  it('"Ayarla" ve "Bitti" karolar yer açınca belirir', () => {
+    expect(enter('edit-add').delay).toBeGreaterThanOrEqual(250);
+    for (const key of ['edit-add', 'edit-done', 't-music']) expect(enter(key).ms + enter(key).delay).toBeLessThanOrEqual(FLIP_MS);
+  });
+
+  it('sağ tıkta Dock panelin açılacağını düzenlemeden önce öğrenir', () => {
+    // Sıra ters olursa "Ayarla" ve "Bitti" bir an görünüp karoları kaydırır.
+    const rust = readFileSync('src-tauri/src/widgets.rs', 'utf8');
+    const [expected, edit] = [rust.indexOf('dock::expect_settings(&app)'), rust.indexOf('dock::edit(&app, on)')];
+    expect(expected).toBeGreaterThan(0);
+    expect(expected).toBeLessThan(edit);
   });
 
   it('kıpırdamayan öğe canlandırılmaz', () => {

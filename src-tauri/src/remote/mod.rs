@@ -19,6 +19,7 @@ pub(crate) mod os;
 pub mod ui;
 mod uia;
 
+use crate::lang::tr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
@@ -168,11 +169,11 @@ pub struct GorevIstegi {
 /// Onay kartı onaylanınca çağrılır: kanca açılır, süre zamanlayıcısı kurulur, araçlar görünür olur.
 pub fn baslat(app: &AppHandle, istek: GorevIstegi) -> Result<Durum, String> {
     if !etkin(app) {
-        return Err("Uzaktan Kontrol kapalı (Erişim Orta ve Deneysel açık olmalı).".into());
+        return Err(tr("Uzaktan Kontrol kapalı (Erişim Orta ve Deneysel açık olmalı).").into());
     }
     let mut o = kilit();
     if o.is_some() {
-        return Err("Zaten bir görev sürüyor.".into());
+        return Err(tr("Zaten bir görev sürüyor.").into());
     }
     let gorev = Gorev::yeni(&istek.metin, istek.izinli, istek.sure_dk, istek.adim, simdi())?;
     let app2 = app.clone();
@@ -204,7 +205,7 @@ pub fn bitir(app: &AppHandle, son: Son) {
 fn islem<R>(app: &AppHandle, f: impl FnOnce(&mut Oturum) -> Result<R, String>) -> Result<R, String> {
     let r = {
         let mut o = kilit();
-        let oturum = o.as_mut().ok_or("Görev yok.")?;
+        let oturum = o.as_mut().ok_or(tr("Görev yok."))?;
         let r = f(oturum)?;
         if let Some(k) = &oturum.kanca {
             k.zamanlayici_iptal(os::ZAMAN_DURAKLAMA);

@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use self::core::{Ledger, Span, Summary};
+use crate::lang::tr;
 
 #[derive(Default)]
 pub struct UsageHub {
@@ -43,7 +44,7 @@ pub async fn usage_summary(
     let since = days.iter().chain([&today, &week, &last_week]).map(|s| s.from).min().unwrap_or(today.from);
     let ledger = hub.ledger.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut ledger = ledger.lock().map_err(|_| "Kullanım kayıtları okunamadı.".to_owned())?;
+        let mut ledger = ledger.lock().map_err(|_| tr("Kullanım kayıtları okunamadı.").to_owned())?;
         ledger.refresh(&projects_dir(), since);
         Ok(Some(ledger.summary(today, week, last_week, &days)))
     })
@@ -78,7 +79,7 @@ pub async fn work_today(app: &AppHandle, today: Span, days: Vec<Span>, still: fn
     let since = days.iter().chain([&today]).map(|s| s.from).min().unwrap_or(today.from);
     let ledger = app.state::<UsageHub>().ledger.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut ledger = ledger.lock().map_err(|_| "Kullanım kayıtları okunamadı.".to_owned())?;
+        let mut ledger = ledger.lock().map_err(|_| tr("Kullanım kayıtları okunamadı.").to_owned())?;
         Ok(ledger.refresh_while(&projects_dir(), since, &still).map(|_| work(&ledger, today, &days)))
     })
     .await

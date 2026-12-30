@@ -1,5 +1,18 @@
 export const percent = (value: number) => `%${Math.round(value)}`;
 
+/** Sabit basamaklı sayı; ondalık işareti seçili dile uyar (9,1 / 9.1). */
+export const fixed = (value: number, digits: number) =>
+  value.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+
+/** Gönderenin baş harfleri: "Ayşe Yılmaz" → "AY". */
+export const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0]?.toLocaleUpperCase('tr-TR'))
+    .join('') || '?';
+
 export const gb = (value: number) => `${value.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} GB`;
 
 export const mb = (value: number) =>

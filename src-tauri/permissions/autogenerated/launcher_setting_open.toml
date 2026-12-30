@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-launcher-setting-open"
+description = "Enables the launcher_setting_open command without any pre-configured scope."
+commands.allow = ["launcher_setting_open"]
+
+[[permission]]
+identifier = "deny-launcher-setting-open"
+description = "Denies the launcher_setting_open command without any pre-configured scope."
+commands.deny = ["launcher_setting_open"]

@@ -41,8 +41,16 @@
 .dk.pixel > .bar > .r {
   background: var(--px-r, none) 100% 100% / 330px 76px no-repeat, linear-gradient(90deg, transparent 30%, var(--px-sky) 58%);
 }
-.dk.pixel.islands > .bar:not([data-k='bar-r']) > .r {
+.dk.pixel:is(.islands, .corners) > .bar:not([data-k='bar-r']) > .r {
   background: linear-gradient(90deg, transparent 8%, var(--px-sky) 62%);
+}
+/* Köşeler: sağ parçanın kareleri yalnız ekranın köşesinde. */
+.dk.pixel.corners > [data-k='bar-r'] > .l {
+  background: var(--px-sky);
+}
+.dk.pixel.corners > [data-k='bar-r'] > .r {
+  background: var(--px-r, none) 100% 100% / 330px 76px no-repeat, var(--px-sky);
+  mask: linear-gradient(90deg, transparent 6%, #000 62%);
 }
 /* Çubukta sağ yarım gizli: iki resim de sol yarımda. */
 .dk.pixel.band > .bar > .l {
@@ -86,7 +94,7 @@
 .dk.pixel .btn:active svg {
   transform: scale(0.92);
 }
-.dk.pixel:not(.band, .islands) .app.act:not(.flash)::before {
+.dk.pixel:not(.band, .islands, .corners) .app.act:not(.flash)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -97,10 +105,10 @@
   background: linear-gradient(105deg, var(--px-hi), var(--px-hi2));
   box-shadow: inset 0 0 0 1.5px rgb(var(--px-glow) / 0.75);
 }
-.dk.pixel:not(.islands) .run {
+.dk.pixel:not(.islands, .corners) .run {
   border-radius: 0;
 }
-.dk.pixel:not(.islands) .run.on {
+.dk.pixel:not(.islands, .corners) .run.on {
   mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
 }
 .dk.pixel .badge {

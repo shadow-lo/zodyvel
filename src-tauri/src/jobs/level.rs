@@ -105,11 +105,10 @@ pub fn args(level: Level, model: Model, effort: Effort) -> Vec<String> {
         model.flag(),
         "--effort",
         effort.flag(),
-        "--append-system-prompt",
-        SYSTEM,
     ]
     .map(String::from)
     .into();
+    a.extend(["--append-system-prompt".to_owned(), crate::lang::prompt(SYSTEM)]);
     match level {
         Level::Yaz => a.extend(["--tools", ""].map(String::from)),
         Level::Oku => a.extend(["--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep"].map(String::from)),

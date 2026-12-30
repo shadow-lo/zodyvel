@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
@@ -53,9 +54,11 @@ enum Action {
     Ask,
     /// Masaüstü widget çekmecesi (widgets.rs). Modül kapalıyken birleşim boş, kaydedilmez.
     Widgets,
+    /// Çember menü (cember). Özellik kapalıyken birleşim boş, kaydedilmez.
+    Ring,
 }
 
-const ACTIONS: [Action; 13] = [
+const ACTIONS: [Action; 14] = [
     Action::Toggle,
     Action::Approve,
     Action::Deny,
@@ -69,6 +72,7 @@ const ACTIONS: [Action; 13] = [
     Action::TabBack,
     Action::Ask,
     Action::Widgets,
+    Action::Ring,
 ];
 
 impl Action {
@@ -93,6 +97,7 @@ impl Action {
             Action::TabBack => "tabBack",
             Action::Ask => "ask",
             Action::Widgets => "widgets",
+            Action::Ring => "ring",
         }
     }
     /// Yalnız ada açıkken kaydedilenler.
@@ -101,7 +106,7 @@ impl Action {
     }
     /// Onay kartı beklemeden, her zaman kayıtlı olanlar.
     fn always(self) -> bool {
-        matches!(self, Action::Toggle | Action::Mute | Action::Write | Action::Approval | Action::Terminal | Action::Stop | Action::Search | Action::Ask | Action::Widgets)
+        matches!(self, Action::Toggle | Action::Mute | Action::Write | Action::Approval | Action::Terminal | Action::Stop | Action::Search | Action::Ask | Action::Widgets | Action::Ring)
     }
 }
 
@@ -204,6 +209,7 @@ pub struct StatusSet {
     pub tabs: Status,
     pub ask: Status,
     pub widgets: Status,
+    pub ring: Status,
     /// Geri birleşimi (Shift'li) ayrı gösterilmez.
     #[serde(skip)]
     pub tabs_back: Status,
@@ -225,6 +231,7 @@ impl StatusSet {
             Action::TabBack => &mut self.tabs_back,
             Action::Ask => &mut self.ask,
             Action::Widgets => &mut self.widgets,
+            Action::Ring => &mut self.ring,
         }
     }
 }
@@ -284,6 +291,7 @@ impl Keys {
                 with_shift(tab),
                 Combo::parse(&shortcuts.ask),
                 Combo::parse(&shortcuts.widgets),
+                Combo::parse(&shortcuts.ring),
             ];
             want.probe = true;
         }
@@ -358,8 +366,16 @@ fn run(keys: Arc<Keys>) {
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
         match msg.message {
             WM_HOTKEY => {
-                if let Some(action) = Action::from_id(msg.wParam.0) {
-                    pressed(&keys, action);
+                match Action::from_id(msg.wParam.0) {
+                    // Basılı tut ve bırak: asıl tuş (lParam'ın üst yarısı) ve basıldığı an gerekir; mesajın kuyrukta
+                    // beklediği süre de basıştan sayılır.
+                    Some(Action::Ring) => {
+                        let waited = Duration::from_millis(u64::from(unsafe { GetTickCount() }.wrapping_sub(msg.time)));
+                        let now = Instant::now();
+                        crate::cember::key(now.checked_sub(waited).unwrap_or(now), (msg.lParam.0 >> 16) as u16);
+                    }
+                    Some(action) => pressed(&keys, action),
+                    None => {}
                 }
             }
             WM_SYNC => sync(&keys, &mut registered),
@@ -459,6 +475,8 @@ fn pressed(keys: &Keys, action: Action) {
             crate::ask::toggle(&keys.app);
             return;
         }
+        // `run` doğrudan menüye verir.
+        Action::Ring => return,
         // Çekmece kendi penceresinde açılır; ada açılmaz.
         Action::Widgets => {
             debuglog::line("kısayol: widgets");
@@ -540,6 +558,7 @@ mod tests {
         assert_eq!(normalize("Ctrl+Alt+enter"), "Ctrl+Alt+Enter");
         assert_eq!(normalize("Win+Shift+F12"), "Shift+Win+F12");
         assert_eq!(normalize("Ctrl+7"), "Ctrl+7");
+        assert_eq!(normalize("alt+q"), "Alt+Q");
     }
 
     #[test]

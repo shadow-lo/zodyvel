@@ -12,9 +12,9 @@ pub struct Act {
 }
 
 /// n. öğe ve yapılacak iş (saf). Yeni örnek her zaman açmadır; değilse dock düğmesine tıklanmış gibi.
-pub fn act(items: &[Item], press: Press, foreground: Option<u64>) -> Option<Act> {
+pub fn act(items: &[Item], press: Press, foreground: Option<u64>, recent: &[u64]) -> Option<Act> {
     let item = items.get(press.slot)?;
-    let click = if press.shift { Click::Launch } else { tasks::click(&item.windows, foreground) };
+    let click = if press.shift { Click::Launch } else { tasks::click(&item.windows, foreground, recent) };
     Some(Act { key: item.key.clone(), click })
 }
 
@@ -29,11 +29,12 @@ mod tests {
     #[test]
     fn acts() {
         let items = [item("pin:a", &[]), item("exe:b", &[10]), item("exe:c", &[20, 21])];
-        let at = |slot, shift, fg| act(&items, Press { slot, shift }, fg);
+        let at = |slot, shift, fg| act(&items, Press { slot, shift }, fg, &[21, 20]);
         assert_eq!(at(0, false, None), Some(Act { key: "pin:a".into(), click: Click::Launch }));
         assert_eq!(at(1, false, None).unwrap().click, Click::Focus(10));
         assert_eq!(at(1, false, Some(10)).unwrap().click, Click::Minimize(10));
         assert_eq!(at(2, false, Some(20)).unwrap().click, Click::Focus(21));
+        assert_eq!(at(2, false, None).unwrap().click, Click::Focus(21), "son kullanılan");
         assert_eq!(at(1, true, Some(10)).unwrap().click, Click::Launch);
         assert_eq!(at(3, false, None), None); // o kadar öğe yok
     }

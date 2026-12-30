@@ -21,6 +21,9 @@ importers:
       '@tsconfig/svelte':
         specifier: ^5.0.8
         version: 5.0.8
+      magic-string:
+        specifier: 0.30.21
+        version: 0.30.21
       svelte:
         specifier: ^5.57.2
         version: 5.57.2

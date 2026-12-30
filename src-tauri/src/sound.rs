@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
+use crate::lang::{tr, trf};
 use crate::settings::{self, Settings};
 use crate::{debuglog, island, win};
 
@@ -114,7 +115,7 @@ fn looks_like_wav(bytes: &[u8]) -> bool {
 }
 
 fn cue_arg(kind: &str) -> Result<Cue, String> {
-    Cue::parse(kind).ok_or_else(|| "Geçersiz ses.".to_string())
+    Cue::parse(kind).ok_or_else(|| tr("Geçersiz ses.").to_string())
 }
 
 /// Adadan: yeni onay/soru, bir ajanın bitmesi ya da hata vermesi.
@@ -143,24 +144,24 @@ pub fn sound_quiet() -> bool {
 #[tauri::command]
 pub async fn sound_upload(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Settings, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Dosya okunamadı.".into());
+        return Err(tr("Dosya okunamadı.").into());
     };
     let header = |key: &str| request.headers().get(key).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let kind = header("zodyvel-kind").ok_or("Geçersiz ses türü.")?;
+    let kind = header("zodyvel-kind").ok_or(tr("Geçersiz ses türü."))?;
     let name = header("zodyvel-name").and_then(|n| percent_decode(&n)).unwrap_or_else(|| "ses.wav".into());
     let cue = cue_arg(&kind)?;
     if bytes.len() > MAX_UPLOAD {
-        return Err("Dosya çok büyük (en çok 2 MB). Kısa bir ses seç.".into());
+        return Err(tr("Dosya çok büyük (en çok 2 MB). Kısa bir ses seç.").into());
     }
     if !looks_like_wav(bytes) {
-        return Err("Yalnız WAV dosyası çalınabilir. MP3 ise önce WAV'a dönüştür.".into());
+        return Err(tr("Yalnız WAV dosyası çalınabilir. MP3 ise önce WAV'a dönüştür.").into());
     }
-    let path = custom_path(&app, cue).ok_or("Ayar klasörü bulunamadı.")?;
+    let path = custom_path(&app, cue).ok_or(tr("Ayar klasörü bulunamadı."))?;
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("Ses kaydedilemedi: {e}"))?;
+        fs::create_dir_all(dir).map_err(|e| trf!("Ses kaydedilemedi: {0}", e))?;
     }
     let tmp = path.with_extension("wav.tmp");
-    fs::write(&tmp, bytes).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| format!("Ses kaydedilemedi: {e}"))?;
+    fs::write(&tmp, bytes).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| trf!("Ses kaydedilemedi: {0}", e))?;
     let next = settings::modify(&app, |s| {
         s.sounds.custom.insert(cue.name().into(), name);
     })?;

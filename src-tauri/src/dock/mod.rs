@@ -9,6 +9,7 @@
 //! - `jumplist`: atlama listesinin belgesiz kısmı (uygulama görevleri, sabitlenenler) sağ tık menüsü için.
 //! - Görünüş Svelte'te (`src/dock/`), ayrı `dock` penceresi: Başlat, arama, sabitler + açık uygulamalar, saat.
 //! - `menu`: dock'un kendi sağ tık menüsü (panel penceresinde, temayla çizilir).
+//! - `endtask`: menüdeki "Görevi sonlandır" (ayarla açılır, varsayılan kapalı).
 //! - `hide` + `tuck` (D3): büyütülmüş ve tam ekran pencerede (ya da her zaman) alt kenara çekilme, oyunda kaybolma.
 //! - `tray` + `badges` (D6): saatin yanında tepsi simgeleri ("^" taşma menüsü panelde) ve bildirim rozetleri.
 //!
@@ -19,6 +20,7 @@
 
 pub mod appbar;
 pub mod badges;
+pub mod endtask;
 #[cfg(test)]
 mod bar_test;
 pub mod explorer;
@@ -51,6 +53,7 @@ use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::lang::tr;
 use crate::settings::{self, BROWSER_ARGS};
 use crate::win::{self, Hwnd};
 use crate::winkey;
@@ -87,6 +90,10 @@ pub struct DockPrefs {
     pub search_button: bool,
     /// Tema (`DOCK_THEMES`): adayla aynı (varsayılan), sade ya da Piksel. Yalnız görünüş; bilinmeyen değer "same" olur.
     pub theme: String,
+    /// Widget panellerinin görünümü (`PANEL_LOOKS`): dolgulu (varsayılan) ya da kartlı; bilinmeyen değer ilki olur.
+    pub panel: String,
+    /// Sağ tık menüsünde "Görevi sonlandır" (`endtask`, varsayılan kapalı).
+    pub end_task: bool,
     /// Kaydın sürümü (`migrate`); eski kayıtta yok, 0 sayılır.
     pub revision: u32,
 }
@@ -107,6 +114,8 @@ impl Default for DockPrefs {
             zody_here: false,
             search_button: true,
             theme: DOCK_THEMES[0].into(),
+            panel: PANEL_LOOKS[0].into(),
+            end_task: false,
             revision: 0,
         }
     }
@@ -114,14 +123,17 @@ impl Default for DockPrefs {
 
 /// src/dock/pixel-dock.ts `DOCK_THEMES` ile aynı; ilki varsayılan.
 const DOCK_THEMES: [&str; 3] = ["same", "plain", "pixel"];
+/// src/dock/panel-kind.ts `PANEL_LOOKS` ile aynı; ilki varsayılan.
+const PANEL_LOOKS: [&str; 2] = ["filled", "cards"];
 /// `migrate`'in son sürümü.
-const REVISION: u32 = 2;
+const REVISION: u32 = 3;
 /// Sürüm 1'in varsayılan listesi (o sürümdeki bütün karolar).
 const FIRST_TILES: [&str; 6] = ["music", "weather", "water", "system", "todos", "timer"];
 
 impl DockPrefs {
     /// Eski kayıtlar bir kez yenilenir. Sürüm 1: ilk dört widget'lık varsayılan liste hiç değiştirilmemişse altısına
-    /// çıkar. Sürüm 2: "Dar" seçilen karolar en dar biçimine geçer. Kullanıcının kendi seçtiği listeye dokunulmaz,
+    /// çıkar. Sürüm 2: "Dar" seçilen karolar en dar biçimine geçer. Sürüm 3: suya tıklamak artık panel açar; kayıttaki
+    /// "Bardak ekle" eski varsayılandan geldiği için bir kez kapatılır (sonra seçilirse kalır). Kullanıcının kendi seçtiği listeye dokunulmaz,
     /// sonradan gelen widget'lar kendiliğinden eklenmez.
     fn migrate(mut self) -> Self {
         if self.revision < 1 && self.widgets == Self::default().widgets {
@@ -129,9 +141,14 @@ impl DockPrefs {
         }
         if self.revision < 2 {
             for id in std::mem::take(&mut self.narrow) {
-                let look = TileLook { form: "mini".into(), need: false, act: id == "water" };
+                let look = TileLook { form: "mini".into(), need: false, act: false };
                 self.looks.entry(id).or_insert(look);
             }
+        }
+        if self.revision < 3
+            && let Some(water) = self.looks.get_mut("water")
+        {
+            water.act = false;
         }
         self.narrow.clear();
         self.revision = REVISION;
@@ -159,6 +176,9 @@ impl DockPrefs {
         if !DOCK_THEMES.contains(&self.theme.as_str()) {
             self.theme = DOCK_THEMES[0].into();
         }
+        if !PANEL_LOOKS.contains(&self.panel.as_str()) {
+            self.panel = PANEL_LOOKS[0].into();
+        }
         self
     }
 }
@@ -171,7 +191,7 @@ pub struct TileLook {
     pub form: String,
     /// Yalnız gerekince görünür (ör. müzik çalarken).
     pub need: bool,
-    /// Tıklayınca ada açılmaz, karo kendi işini yapar (ör. oynat/duraklat).
+    /// Tıklayınca panel açılmaz, karo kendi işini yapar (ör. oynat/duraklat).
     pub act: bool,
 }
 
@@ -221,6 +241,8 @@ pub enum DockStyle {
     Pill,
     /// Kapsül gibi yüzer ve saklanır, ama üç ayrı parça: solda Başlat, ortada uygulamalar, sağda widget'lar ve saat.
     Islands,
+    /// Üç ada gibi yüzer ve saklanır; Zody ve widget'lar sol köşede, uygulamalar ortada, Başlat, saat ve güç sağ köşede.
+    Corners,
     /// Windows görev çubuğu gibi soldan sağa düz koyu bant; hep görünür, uygulamalar üstünde biter.
     Bar,
 }
@@ -232,8 +254,8 @@ pub fn mode_of(prefs: &DockPrefs) -> hide::AutoHide {
     }
     match prefs.style {
         DockStyle::Bar => hide::AutoHide::Off,
-        DockStyle::Pill | DockStyle::Islands if prefs.auto_hide == hide::AutoHide::Always => hide::AutoHide::Always,
-        DockStyle::Pill | DockStyle::Islands => hide::AutoHide::Maximized,
+        DockStyle::Pill | DockStyle::Islands | DockStyle::Corners if prefs.auto_hide == hide::AutoHide::Always => hide::AutoHide::Always,
+        DockStyle::Pill | DockStyle::Islands | DockStyle::Corners => hide::AutoHide::Maximized,
     }
 }
 
@@ -275,7 +297,7 @@ fn load(app: &AppHandle) -> DockPrefs {
 }
 
 fn save(app: &AppHandle, prefs: &DockPrefs) -> Result<(), String> {
-    let path = prefs_path(app).ok_or("Ayar klasörü yok.")?;
+    let path = prefs_path(app).ok_or(tr("Ayar klasörü yok."))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -323,6 +345,7 @@ fn release_taskbar(rt: &mut Runtime) {
 /// kurulur/kapanır (kapatma ana iş parçacığını bekler, ana iş parçacığı da `dock_get` ile bu kilidi isteyebilir).
 fn apply(app: &AppHandle, prefs: DockPrefs) {
     appbar::set_size(prefs.size == DockSize::Large, prefs.style != DockStyle::Bar);
+    ON.store(prefs.enabled, Ordering::Release);
     ZODY_HERE.store(prefs.enabled && prefs.zody_here, Ordering::Release);
     let dock = app.state::<Dock>();
     let mut rt = dock.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -417,9 +440,8 @@ fn start_keys(app: &AppHandle) -> Option<winkey::Digits> {
 
 fn on_press(app: &AppHandle, press: winkey::Press) {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    let foreground = unsafe { GetForegroundWindow() }.0 as u64;
-    let items = winwatch::items_near(foreground);
-    if let Some(act) = hotkeys::act(&items, press, Some(foreground)) {
+    let items = winwatch::items_near(unsafe { GetForegroundWindow() }.0 as u64);
+    if let Some(act) = hotkeys::act(&items, press, winwatch::front(), &winwatch::recent()) {
         let _ = perform(app, &act.key, act.click);
         winwatch::poke();
     }
@@ -640,7 +662,8 @@ pub fn update_failed(app: &AppHandle) {
     });
 }
 
-/// Tepsi menüsü: "Windows görev çubuğunu geri getir". Dock'u da kapatır (kaçış yolu: her durumda çalışır).
+/// Tepsi menüsü ve Dock'un güç paneli: "Windows görev çubuğunu geri getir"; Başlat menüsü: "Dock'u kapat".
+/// Dock'u da kapatır (kaçış yolu: her durumda çalışır).
 /// Menü olayı ana iş parçacığında gelir; pencere kapatma ana iş parçacığını beklediği için iş ayrı iş parçacığında yapılır.
 pub fn restore_now(app: &AppHandle) {
     chosen();
@@ -760,6 +783,7 @@ pub fn edit(app: &AppHandle, on: bool) {
     if EDIT.swap(on, Ordering::AcqRel) == on {
         return;
     }
+    crate::debuglog::line(format!("dock düzenleme: {}", if on { "başladı" } else { "bitti" }));
     let _ = app.emit("dock://edit", on);
     if !on {
         if fly(|f| f.open && f.kind == "tiles") {
@@ -772,13 +796,26 @@ pub fn edit(app: &AppHandle, on: bool) {
     winwatch::post_reveal();
     let app = app.clone();
     let _ = std::thread::Builder::new().name("zodyvel-dock-edit".into()).spawn(move || {
+        let mut held = win::mouse_buttons().0;
         while editing() {
             std::thread::sleep(std::time::Duration::from_millis(50));
             if crate::win::escape_down() {
                 edit(&app, false);
+                continue;
             }
+            let (down, hit) = win::mouse_buttons();
+            if hit || (down && !held) {
+                pressed_outside(&app);
+            }
+            held = down;
         }
     });
+}
+
+/// Dock düzenlemesi ayar paneliyle birlikte başlıyor. Dock'lar bunu düzenlemeden önce bilir: panel açılana kadar
+/// "Ayarla" ve "Bitti" düğmeleri bir an görünüp karoları kaydırmasın. Panel açılamazsa `dock_flyout` geri alır.
+pub fn expect_settings(app: &AppHandle) {
+    let _ = app.emit(FLYOUT_EVENT, FlyoutMsg { kind: "tiles".into(), open: true, dock: String::new() });
 }
 
 /// Ayarlar › Dock › Düzenle: ana ekranın dock'u ayar panelini açar.
@@ -925,36 +962,32 @@ fn launch(app: &AppHandle, key: &str) -> Result<(), String> {
     if let Some(id) = pin_id(key) {
         return crate::apps::apps_launch(app.clone(), id.to_owned());
     }
-    let target = loose_target(key).ok_or("Uygulama bulunamadı.")?;
-    if win::shell_open(&target) { Ok(()) } else { Err("Uygulama açılamadı.".into()) }
+    let target = loose_target(key).ok_or(tr("Uygulama bulunamadı."))?;
+    if win::shell_open(&target) { Ok(()) } else { Err(tr("Uygulama açılamadı.").into()) }
 }
 
-/// Düğmeye tıklama: penceresi yoksa açar, varsa öne getirir, öndeyse küçültür, birden çok penceresi varsa gezer.
+/// Düğmeye tıklama: penceresi yoksa açar, varsa (birden çoksa en son kullanılanı) öne getirir, öndeyse küçültür,
+/// birden çok penceresi varken biri öndeyse gezer.
 /// Süzülmüş kipte yalnız tıklanan dock'un ekranındaki pencereler arasında gezilir.
 #[tauri::command]
 pub fn dock_click(app: AppHandle, window: WebviewWindow, key: String) -> Result<(), String> {
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     peek::hide(&app);
     let windows = winwatch::item_at(window.label(), &key).map(|i| i.windows).unwrap_or_default();
-    let foreground = unsafe { GetForegroundWindow() }.0 as u64;
-    let result = perform(&app, &key, tasks::click(&windows, Some(foreground)));
+    let result = perform(&app, &key, tasks::click(&windows, winwatch::front(), &winwatch::recent()));
     winwatch::poke();
     result
 }
 
 /// Düğme tıklamasının işi (dock tıklaması ve Win+1…9 ortak).
 fn perform(app: &AppHandle, key: &str, click: tasks::Click) -> Result<(), String> {
-    use windows::Win32::UI::WindowsAndMessaging::{SW_MINIMIZE, ShowWindow};
     match click {
         tasks::Click::Launch => launch(app, key),
         tasks::Click::Focus(hwnd) => {
-            win::bring_to_front(hwnd);
+            win::bring_to_front_soon(hwnd);
             Ok(())
         }
         tasks::Click::Minimize(hwnd) => {
-            unsafe {
-                let _ = ShowWindow(windows::Win32::Foundation::HWND(hwnd as *mut _), SW_MINIMIZE);
-            }
+            win::minimize(hwnd);
             Ok(())
         }
     }
@@ -980,7 +1013,7 @@ pub fn dock_close(key: String) {
 /// Sağ tık › Sabitle (sabitlenmemiş açık uygulama).
 #[tauri::command]
 pub fn dock_pin(app: AppHandle, key: String) -> Result<(), String> {
-    let target = loose_target(&key).ok_or("Bu uygulama sabitlenemiyor.")?;
+    let target = loose_target(&key).ok_or(tr("Bu uygulama sabitlenemiyor."))?;
     let name = winwatch::item(&key).map(|i| i.name).unwrap_or_default();
     crate::apps::add(&app, target, name).map(|_| ())
 }
@@ -988,7 +1021,7 @@ pub fn dock_pin(app: AppHandle, key: String) -> Result<(), String> {
 /// Sağ tık › Sabitlemeyi kaldır.
 #[tauri::command]
 pub fn dock_unpin(app: AppHandle, key: String) -> Result<(), String> {
-    let id = pin_id(&key).ok_or("Sabit değil.")?.to_owned();
+    let id = pin_id(&key).ok_or(tr("Sabit değil."))?.to_owned();
     settings::modify(&app, |s| s.apps.retain(|a| a.id != id)).map(|_| ())
 }
 
@@ -997,7 +1030,7 @@ pub fn dock_unpin(app: AppHandle, key: String) -> Result<(), String> {
 #[tauri::command]
 pub fn dock_move(app: AppHandle, window: WebviewWindow, key: String, to: usize) -> Result<(), String> {
     let Some(id) = pin_id(&key).map(str::to_owned) else {
-        return if winwatch::move_loose(window.label(), &key, to) { Ok(()) } else { Err("Düğme bulunamadı.".into()) };
+        return if winwatch::move_loose(window.label(), &key, to) { Ok(()) } else { Err(tr("Düğme bulunamadı.").into()) };
     };
     settings::modify(&app, |s| {
         if let Some(from) = s.apps.iter().position(|a| a.id == id) {
@@ -1133,6 +1166,13 @@ pub fn dock_zody_set(app: AppHandle, state: ZodySummary) {
 #[tauri::command]
 pub fn dock_zody_get() -> Option<ZodySummary> {
     ZODY.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+/// Dock kullanımda mı (`apply` yazar; Başlat menüsü açılırken `Dock` kilidini beklemesin).
+static ON: AtomicBool = AtomicBool::new(false);
+
+pub fn is_on() -> bool {
+    ON.load(Ordering::Acquire)
 }
 
 /// "Zody'yi Dock'ta aç" açık ve Dock kullanımda (`apply` yazar; ada iş parçacıkları `Dock` kilidini beklemesin).
@@ -1304,9 +1344,11 @@ const TILES_W: f64 = 1060.0;
 /// Panel → genişlik, ilk açılış boyu (`FOOT` dahil). Sonraki boylar içeriğe göre (`panels::dock_flyout_fit`).
 const FLYOUT_KINDS: [(&str, f64, f64); 5] =
     [("calendar", 320.0, 492.0), ("volume", 320.0, 432.0), ("power", 332.0, 210.0), ("tiles", TILES_W, 560.0), ("menu", 280.0, 260.0)];
+/// Karonun kendi paneli: tür adı `w-<karo>` (src/dock/panel-kind.ts), genişlik ve ilk açılış boyu.
+const TILE_PANEL: (&str, f64, f64) = ("w-", 320.0, 380.0);
 /// Tepsi taşma menüsü (D6): genişlik sabit (3 sütun), yükseklik arayüzden (satır sayısına göre).
 const FLYOUT_TRAY: (&str, f64, f64) = ("tray", 112.0, 48.0);
-/// Panel açıldı/kapandı (dock'taki "^" düğmesinin açık görünümü için): `{ kind, open }`.
+/// Panel açıldı/kapandı (dock'taki "^" düğmesinin ve karonun açık görünümü için): `{ kind, open, dock }`.
 const FLYOUT_EVENT: &str = "dock://flyout";
 /// Kapanış animasyonunun süresi: pencere bu kadar sonra gizlenir (Flyout.svelte `CLOSE_MS` bundan kısa).
 const CLOSE_MS: u64 = 140;
@@ -1315,10 +1357,35 @@ const CLOSE_MS: u64 = 140;
 struct FlyoutMsg {
     kind: String,
     open: bool,
+    /// Panelin açıldığı dock penceresi: diğer ekranın dock'unda aynı karo açık görünmesin.
+    dock: String,
+}
+
+/// Panel türü bir karonun paneliyse karonun kimliği (saf, testli).
+fn tile_of(kind: &str) -> Option<&str> {
+    kind.strip_prefix(TILE_PANEL.0).filter(|id| TILE_IDS.contains(id))
+}
+
+/// Panelin genişliği ve ilk açılış boyu; bilinmeyen türde None (saf, testli).
+fn panel_size(kind: &str) -> Option<(f64, f64)> {
+    if tile_of(kind).is_some() {
+        return Some((TILE_PANEL.1, TILE_PANEL.2));
+    }
+    FLYOUT_KINDS.iter().find(|(k, ..)| *k == kind).map(|&(_, w, h)| (w, h))
+}
+
+/// Bu karonun paneli şu an açık mı: canlı veri panele yalnız o zaman gider (`widgets::fanout`, sistem ölçümü, nöbet).
+pub fn panel_open(tile: &str) -> bool {
+    fly(|f| f.open && tile_of(&f.kind) == Some(tile))
+}
+
+/// İçeriğine göre boylanan panellerin en az boyu türü (`panels::dock_flyout_fit`): kısa olabilir mi; boylanmıyorsa None.
+pub(crate) fn fits(kind: &str) -> Option<bool> {
+    panel_size(kind).map(|_| tile_of(kind).is_some() || matches!(kind, "menu" | "power"))
 }
 
 fn flyout_closed(app: &AppHandle) {
-    let kind = fly(|f| f.kind.clone());
+    let (kind, dock) = fly(|f| (f.kind.clone(), f.dock.clone()));
     if kind == "menu" {
         menu::clear();
     }
@@ -1326,7 +1393,7 @@ fn flyout_closed(app: &AppHandle) {
     if kind == "tiles" && !crate::widgets::desktop_editing() {
         edit(app, false);
     }
-    let _ = app.emit(FLYOUT_EVENT, FlyoutMsg { kind, open: false });
+    let _ = app.emit(FLYOUT_EVENT, FlyoutMsg { kind, open: false, dock });
 }
 
 /// Panelin açıldığı düğme (fiziksel piksel): menü içinden açılan menü aynı yerde kalsın.
@@ -1346,6 +1413,8 @@ struct Flyout {
     /// Her açılış ve kapanışta artar; gecikmeli gizleme yalnız kendi kapanışına aitse yapılır.
     turn: u64,
     anchor: Option<Anchor>,
+    /// Düğmesine basılan dock penceresi.
+    dock: String,
     /// Düğmenin ortası, panelin soluna göre (CSS pikseli): açılış animasyonu oradan büyür.
     origin: f64,
     /// Odak kaybıyla kapandığı an: aynı düğmeye tıklama (odağı alan tıklama) paneli hemen yeniden açmasın.
@@ -1441,9 +1510,21 @@ fn origin_in(panel: crate::win::Rect, center: i32, scale: f64) -> f64 {
 pub async fn dock_flyout(app: AppHandle, window: WebviewWindow, kind: String, left: f64, width: f64, height: Option<f64>) -> Result<(), String> {
     // Menü kendi komutuyla açılır (içeriği orada hazırlanır).
     if kind == "menu" {
-        return Err("Geçersiz panel.".into());
+        return Err(tr("Geçersiz panel.").into());
     }
-    open_panel(&app, &kind, &kind, Some((window, left, width)), height, || {})
+    // Karo panelindeki "Takvimi aç": takvim aynı yerde açılır. Panel başka panel açamaz.
+    if window.label() == FLYOUT {
+        if kind != "calendar" {
+            return Err(tr("Geçersiz panel.").into());
+        }
+        return open_panel(&app, &kind, &kind, None, None, || {});
+    }
+    let opened = open_panel(&app, &kind, &kind, Some((window, left, width)), height, || {});
+    if opened.is_err() && kind == "tiles" {
+        // Dock'lara "açılıyor" denmişti (`expect_settings`).
+        let _ = app.emit(FLYOUT_EVENT, FlyoutMsg { kind, open: false, dock: String::new() });
+    }
+    opened
 }
 
 /// Paneli açar. `id` aynı düğmeyi tanır (ikinci tıklama kapatır), `at` yoksa son açılan panelin yeri kullanılır,
@@ -1459,11 +1540,12 @@ fn open_panel(
     let (w, h) = if kind == FLYOUT_TRAY.0 {
         (FLYOUT_TRAY.1, height.unwrap_or(FLYOUT_TRAY.2).clamp(FLYOUT_TRAY.2, 400.0) + FOOT)
     } else {
-        let (_, w, h) = *FLYOUT_KINDS.iter().find(|(k, ..)| *k == kind).ok_or("Geçersiz panel.")?;
+        let (w, h) = panel_size(kind).ok_or(tr("Geçersiz panel."))?;
         // Panel içeriğine göre boylanır (`panels::dock_flyout_fit`); yeniden açılış son boyla başlar.
         (w, panels::flyout_height(kind).unwrap_or(h))
     };
     // Panel, tıklanan dock'un ekranında açılır.
+    let label = at.as_ref().map_or_else(|| fly(|f| f.dock.clone()), |(dock, ..)| dock.label().to_owned());
     let anchor = match at {
         Some((dock, left, width)) => {
             let scale = dock.scale_factor().map_err(|e| e.to_string())?;
@@ -1472,9 +1554,14 @@ fn open_panel(
             let strip = crate::win::Rect { left: pos.x, top: pos.y, right: pos.x + size.width as i32, bottom: pos.y + size.height as i32 };
             Anchor { strip, center: pos.x + ((left + width / 2.0) * scale).round() as i32, scale }
         }
-        None => fly(|f| f.anchor).ok_or("Panelin yeri bilinmiyor.")?,
+        None => fly(|f| f.anchor).ok_or(tr("Panelin yeri bilinmiyor."))?,
     };
-    if toggled_off(app, id) {
+    if kind == "tiles" {
+        // Karo ayarı aç-kapa değildir: panel görünmeden gelen ikinci sağ tık onu kapatırdı.
+        if PANEL_READY.load(Ordering::Acquire) && fly(|f| f.open && f.kind == "tiles") {
+            return Ok(());
+        }
+    } else if toggled_off(app, id) {
         return Ok(());
     }
     let w = w.min(f64::from(anchor.strip.right - anchor.strip.left) / anchor.scale - 32.0);
@@ -1494,6 +1581,7 @@ fn open_panel(
         f.open = true;
         f.turn += 1;
         f.anchor = Some(anchor);
+        f.dock = label.clone();
         f.origin = show.origin;
     });
     ready();
@@ -1503,7 +1591,8 @@ fn open_panel(
     let _ = app.emit_to(FLYOUT, "flyout://show", show);
     let _ = window.show();
     let _ = window.set_focus();
-    let _ = app.emit(FLYOUT_EVENT, FlyoutMsg { kind: kind.to_owned(), open: true });
+    crate::debuglog::line(format!("dock paneli açıldı: {kind}"));
+    let _ = app.emit(FLYOUT_EVENT, FlyoutMsg { kind: kind.to_owned(), open: true, dock: label });
     Ok(())
 }
 
@@ -1524,7 +1613,7 @@ fn toggled_off(app: &AppHandle, id: &str) -> bool {
 fn build_panel(app: &AppHandle, w: f64, h: f64) -> Result<WebviewWindow, String> {
     PANEL_READY.store(false, Ordering::Release);
     let window = WebviewWindowBuilder::new(app, FLYOUT, WebviewUrl::App("flyout.html".into()))
-        .title("Zodyvel Dock paneli")
+        .title(tr("Zodyvel Dock paneli"))
         .inner_size(w, h)
         .decorations(false)
         .transparent(true)
@@ -1557,42 +1646,56 @@ fn build_panel(app: &AppHandle, w: f64, h: f64) -> Result<WebviewWindow, String>
     Ok(window)
 }
 
-/// Karo ayarı açıkken odak gitti. Dock'a tıklandıysa (karo seçmek ya da sürüklemek için) panel açık kalır ve düğme
-/// bırakılınca odağı geri alır; başka yere tıklandıysa kapanır.
+fn front_raw() -> isize {
+    win::foreground().map_or(0, |h| h.raw().0 as isize)
+}
+
+fn on_dock(raw: isize) -> bool {
+    appbar::bars().iter().any(|(hwnd, ..)| hwnd.raw().0 as isize == raw)
+}
+
+/// Fareyle basmak karo ayarını kapatır mı (saf, testli). `own`: imleç panelde ya da Dock'ta; `overlay`: önde ekran alıntısı var.
+fn press_closes(open: bool, own: bool, overlay: bool) -> bool {
+    open && !own && !overlay
+}
+
+/// Düzenleme sürerken fareye basıldı: dışarıya basıldıysa karo ayarı kapanır. Odak kaybına bakılmaz, çünkü odağı
+/// kullanıcı istemeden başka programlar da alır (ekran alıntısı, bildirim, kendini öne getiren uygulama).
+fn pressed_outside(app: &AppHandle) {
+    let Some((x, y)) = win::cursor() else { return };
+    let own = visible_flyout().and_then(win::window_rect).is_some_and(|r| r.contains(x, y))
+        || appbar::bars().iter().any(|(h, ..)| appbar::visible_rect(*h).is_some_and(|r| r.contains(x, y)));
+    if press_closes(fly(|f| f.open && f.kind == "tiles"), own, tuck::overlay_in_front()) {
+        close_panel(app, false);
+    }
+}
+
+/// Karo ayarı açıkken odak gitti: panel açık kalır. Dock'a tıklandıysa (karo seçmek ya da sürüklemek için) düğme
+/// bırakılınca odağı geri alır. Kapatan şeyler: dışarı basmak (`pressed_outside`), Esc ve "Bitti".
 fn keep_for_dock(app: &AppHandle) {
     use std::time::{Duration, Instant};
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let worker = app.clone();
     let turn = fly(|f| f.turn);
-    let spawned = std::thread::Builder::new().name("zodyvel-dock-focus".into()).spawn(move || {
-        let same = || fly(|f| f.open && f.turn == turn);
+    let _ = std::thread::Builder::new().name("zodyvel-dock-focus".into()).spawn(move || {
         // Yeni odak birkaç milisaniye sonra belli olur.
         std::thread::sleep(Duration::from_millis(60));
-        let front = || unsafe { GetForegroundWindow() }.0 as isize;
-        let on_dock = || appbar::bars().iter().any(|(hwnd, ..)| hwnd.raw().0 as isize == front());
-        let panel = worker.get_webview_window(FLYOUT);
-        if panel.as_ref().and_then(|w| w.hwnd().ok()).is_some_and(|h| h.0 as isize == front()) {
-            return;
+        if crate::debuglog::enabled() {
+            crate::debuglog::line(format!("dock ayar paneli odağı kaybetti, açık kalıyor: ön=[{}]", tuck::class_of_foreground()));
         }
-        if !on_dock() {
-            if same() {
-                close_panel(&worker, true);
-            }
+        if !on_dock(front_raw()) {
             return;
         }
         let started = Instant::now();
         while win::left_button_down() && started.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(30));
         }
-        if same() && on_dock()
-            && let Some(panel) = panel
+        if fly(|f| f.open && f.turn == turn)
+            && on_dock(front_raw())
+            && let Some(panel) = worker.get_webview_window(FLYOUT)
         {
             let _ = panel.set_focus();
         }
     });
-    if spawned.is_err() {
-        close_panel(app, true);
-    }
 }
 
 /// Paneli kapanış animasyonuyla kapatır: arayüz haber alır, pencere kısa süre sonra gizlenir. Bu arada başka bir
@@ -1610,6 +1713,9 @@ fn close_panel(app: &AppHandle, lost_focus: bool) {
         Some(f.turn)
     });
     let Some(turn) = turn else { return };
+    if crate::debuglog::enabled() {
+        crate::debuglog::line(format!("dock paneli kapanıyor: {} odak-kaybı={lost_focus} ön=[{}]", flyout_kind(), tuck::class_of_foreground()));
+    }
     let _ = app.emit_to(FLYOUT, "flyout://hide", ());
     flyout_closed(app);
     let worker = app.clone();
@@ -1662,6 +1768,7 @@ pub fn dock_flyout_hide(app: AppHandle) {
         // İçerik de bırakılır: gizli panel yoklama yapmasın (ses paneli 2 sn'de bir müziği okur).
         let _ = app.emit_to(FLYOUT, "flyout://gone", ());
         if was_open {
+            crate::debuglog::line(format!("dock paneli gizlendi: {}", flyout_kind()));
             flyout_closed(&app);
         }
     }
@@ -1686,7 +1793,7 @@ pub fn dock_windows_calendar(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::flyout_rect;
+    use super::{flyout_rect, origin_in};
     use crate::win::Rect;
 
     #[test]
@@ -1725,6 +1832,8 @@ mod tests {
         assert!(!old.screen_windows);
         assert!(!old.zody_here, "Zody eskisi gibi üstte açılır");
         assert!(old.search_button, "arama tuşu eskisi gibi görünür");
+        assert!(!old.end_task, "Görevi sonlandır kapalı gelir");
+        assert!(serde_json::from_str::<DockPrefs>(r#"{"endTask":true}"#).unwrap().clean().migrate().end_task);
         assert_eq!(old.size, super::DockSize::Large);
         assert_eq!(old.theme, "same", "Dock adanın temasını izler");
         for (saved, kept) in [("plain", "plain"), ("pixel", "pixel"), ("neon", "same")] {
@@ -1762,13 +1871,13 @@ mod tests {
     #[test]
     fn tile_looks() {
         use super::DockPrefs;
-        // Eski "Dar" seçimi en dar biçime taşınır (suda tıklamak yine bardak ekler) ve bir daha yazılmaz.
+        // Eski "Dar" seçimi en dar biçime taşınır ve bir daha yazılmaz.
         let old: DockPrefs = serde_json::from_str(r#"{"widgets":["water","music"],"narrow":["music","x","water"],"revision":1}"#).unwrap();
         let new = old.clean().migrate();
         assert_eq!(new.widgets, ["water", "music"]);
         assert_eq!(new.looks.len(), 2);
         assert!(new.looks.values().all(|l| l.form == "mini" && !l.need));
-        assert!(new.looks["water"].act && !new.looks["music"].act);
+        assert!(!new.looks["water"].act && !new.looks["music"].act);
         let text = serde_json::to_string(&new).unwrap();
         assert!(!text.contains("narrow"));
         // Yeni kayıt aynen döner; sonradan seçilen biçim eski "Dar"ın altında kalmaz.
@@ -1782,15 +1891,84 @@ mod tests {
     }
 
     #[test]
+    fn water_opens_its_panel_once() {
+        use super::DockPrefs;
+        let read = |text: &str| serde_json::from_str::<DockPrefs>(text).unwrap().clean().migrate();
+        // Eski varsayılanla kaydedilen "Bardak ekle" bir kez kapanır, diğer karoların seçimi kalır.
+        let new = read(r#"{"looks":{"water":{"form":"bardak","need":true,"act":true},"system":{"form":"halka","act":true}},"revision":2}"#);
+        assert!(!new.looks["water"].act && new.looks["water"].need && new.looks["water"].form == "bardak");
+        assert!(new.looks["system"].act);
+        // Sonradan seçilirse kalır.
+        assert!(read(r#"{"looks":{"water":{"form":"sayi","act":true}},"revision":3}"#).looks["water"].act);
+    }
+
+    #[test]
+    fn panel_look() {
+        use super::DockPrefs;
+        let read = |text: &str| serde_json::from_str::<DockPrefs>(text).unwrap().clean().migrate().panel;
+        assert_eq!(read("{}"), "filled");
+        assert_eq!(read(r#"{"panel":"cards"}"#), "cards");
+        assert_eq!(read(r#"{"panel":"cam"}"#), "filled");
+    }
+
+    #[test]
+    fn tile_panels() {
+        use super::{TILE_IDS, fits, panel_size, tile_of};
+        for id in TILE_IDS {
+            let kind = format!("w-{id}");
+            assert_eq!(tile_of(&kind), Some(id));
+            assert_eq!(panel_size(&kind).map(|(w, _)| w), Some(320.0));
+            assert_eq!(fits(&kind), Some(true));
+        }
+        // Dock takvimi ile Ajanda karosunun paneli ayrı türdür.
+        assert_eq!(tile_of("calendar"), None);
+        assert_eq!((fits("calendar"), fits("menu"), fits("tray")), (Some(false), Some(true), None));
+        assert_eq!((panel_size("w-x"), panel_size("w-"), panel_size("")), (None, None, None));
+    }
+
+    #[test]
+    fn only_a_press_outside_closes_the_settings_panel() {
+        use super::press_closes;
+        assert!(press_closes(true, false, false), "başka yere basıldı");
+        assert!(!press_closes(true, true, false), "panelde ya da Dock'ta (karo seçmek, sürüklemek)");
+        assert!(!press_closes(true, false, true), "ekran alıntısı alınıyor");
+        assert!(!press_closes(false, false, false), "panel kapalı");
+    }
+
+    #[test]
+    fn corner_tile_panel_stays_inside() {
+        // Ekranın sol alt köşesindeki karo: panel kenardan en az 12 CSS px içeride kalır, büyüme noktası karoda durur.
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let px = |v: f64| (v * scale) as i32;
+            let strip = Rect { left: px(-1920.0), top: px(1000.0), right: 0, bottom: px(1080.0) };
+            let center = strip.left + px(30.0);
+            let r = flyout_rect(strip, center, px(320.0), px(380.0), 0, px(16.0));
+            assert!(r.left - strip.left >= px(12.0) && r.right <= strip.right - px(12.0));
+            assert!((origin_in(r, center, scale) - 14.0).abs() < 1.5);
+            // Sağ köşedeki güç düğmesi (Köşeler): aynı pay sağda.
+            let center = strip.right - px(48.0);
+            let r = flyout_rect(strip, center, px(332.0), px(210.0), 0, px(16.0));
+            assert!(r.left - strip.left >= px(12.0) && r.right <= strip.right - px(12.0));
+            assert!((origin_in(r, center, scale) - 300.0).abs() < 1.5);
+        }
+    }
+
+    #[test]
     fn style_modes() {
         use super::{DockPrefs, DockStyle, hide::AutoHide, mode_of};
         let on = |style, auto_hide| DockPrefs { enabled: true, style, auto_hide, ..DockPrefs::default() };
-        // Üç ada kapsül gibi saklanır; çubuk hep görünür.
-        assert_eq!(mode_of(&on(DockStyle::Islands, AutoHide::Off)), AutoHide::Maximized);
-        assert_eq!(mode_of(&on(DockStyle::Islands, AutoHide::Always)), AutoHide::Always);
+        // Üç ada ve Köşeler kapsül gibi saklanır; çubuk hep görünür.
+        for style in [DockStyle::Islands, DockStyle::Corners] {
+            assert_eq!(mode_of(&on(style, AutoHide::Off)), AutoHide::Maximized);
+            assert_eq!(mode_of(&on(style, AutoHide::Always)), AutoHide::Always);
+        }
         assert_eq!(mode_of(&on(DockStyle::Bar, AutoHide::Always)), AutoHide::Off);
         let saved: DockPrefs = serde_json::from_str(r#"{"style":"islands"}"#).unwrap();
         assert_eq!(saved.style, DockStyle::Islands);
+        let saved: DockPrefs = serde_json::from_str(r#"{"style":"corners"}"#).unwrap();
+        assert_eq!(saved.style, DockStyle::Corners);
+        assert_eq!(serde_json::to_value(&saved).unwrap()["style"], "corners");
+        assert_eq!(serde_json::from_str::<DockPrefs>("{}").unwrap().style, DockStyle::Pill);
         // Dock ilk kurulumda kapalı gelir.
         assert!(!DockPrefs::default().enabled);
     }

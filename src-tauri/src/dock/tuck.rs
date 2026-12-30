@@ -461,6 +461,17 @@ impl After {
     }
 }
 
+/// Öndeki pencere ekran alıntısı ya da Alt+Tab gibi geçici bir örtü mü.
+pub(super) fn overlay_in_front() -> bool {
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.is_invalid() {
+        return false;
+    }
+    let root = unsafe { GetAncestor(fg, GA_ROOT) };
+    let root = if root.is_invalid() { fg } else { root };
+    hide::is_overlay(&exe_of(root), &class_of(root))
+}
+
 pub(super) fn class_of_foreground() -> String {
     let fg = unsafe { GetForegroundWindow() };
     class_of(unsafe { GetAncestor(fg, GA_ROOT) })

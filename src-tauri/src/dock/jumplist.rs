@@ -28,6 +28,7 @@ use windows::Win32::UI::Shell::{
     ShellLink,
 };
 use windows::core::{GUID, HSTRING, Interface};
+use crate::lang::key;
 
 /// System.Title.
 const PKEY_TITLE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9), pid: 2 };
@@ -94,7 +95,7 @@ pub fn custom(aumid: &str) -> Vec<Section> {
     sections
 }
 
-pub const TASKS: &str = "Görevler";
+pub const TASKS: &str = key("Görevler");
 
 struct Reader<'a> {
     bytes: &'a [u8],

@@ -2,7 +2,7 @@
 // veri akışı data.svelte.ts'te. Kart hesapları Karşılama Ekranı kartlarıyla (lib/home.ts) ortaktır: iki yerde
 // iki ayrı kural olmasın.
 import { addDays, isoDay, minuteOf, monthGrid, nextPlan, occursOn, plansOn } from '../lib/agenda';
-import { since } from '../lib/format';
+import { fixed, since } from '../lib/format';
 import { aiCard, nextCard, type HomeCard, type HomeTone } from '../lib/home';
 import { agoLabel, cardView, leftLabel, limitTone, STALE_MS, type CardView, type LimitTone } from '../lib/limits';
 import { liveAgent } from '../lib/mood';
@@ -405,7 +405,7 @@ export const HOT_PCT = 90;
 export const GPU_ROWS = 2;
 
 const pct = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
-const gb = (n: number) => n.toFixed(1).replace('.', ',');
+const gb = (n: number) => fixed(n, 1);
 
 /** "NVIDIA GeForce RTX 4060 Laptop GPU" → "GeForce RTX 4060 Laptop", "Intel(R) UHD Graphics" → "Intel UHD" (satıra sığsın). */
 export function gpuLabel(name: string): string {

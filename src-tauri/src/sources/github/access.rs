@@ -16,6 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use crate::lang::tr;
 
 /// Salt okuma tokenının Kimlik Bilgisi Yöneticisi anahtarı (bildirim kaynağınınkinden ayrı).
 pub const READONLY_KEY: &str = "github-readonly";
@@ -103,11 +104,11 @@ pub fn parse_login(status_output: &str) -> Option<String> {
 pub fn readonly_token_problem(token: &str) -> Option<&'static str> {
     let t = token.trim();
     if t.is_empty() || t.chars().any(|c| c.is_whitespace() || c.is_control()) || t.len() > 255 {
-        Some("Token geçersiz görünüyor.")
+        Some(tr("Token geçersiz görünüyor."))
     } else if t.starts_with("ghp_") {
-        Some("Bu klasik token; Zody için fine-grained (github_pat_ ile başlayan), salt okuma token gerekli.")
+        Some(tr("Bu klasik token; Zody için fine-grained (github_pat_ ile başlayan), salt okuma token gerekli."))
     } else if !t.starts_with("github_pat_") {
-        Some("Fine-grained token github_pat_ ile başlar.")
+        Some(tr("Fine-grained token github_pat_ ile başlar."))
     } else {
         None
     }
@@ -141,7 +142,7 @@ fn run_gh(gh: &Path, args: &[&str]) -> Result<(bool, Vec<u8>), String> {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000);
     }
-    let mut child = c.spawn().map_err(|_| "GitHub CLI başlatılamadı.".to_string())?;
+    let mut child = c.spawn().map_err(|_| tr("GitHub CLI başlatılamadı.").to_string())?;
     let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -168,10 +169,10 @@ fn run_gh(gh: &Path, args: &[&str]) -> Result<(bool, Vec<u8>), String> {
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("GitHub CLI zamanında bitmedi.".into());
+                return Err(tr("GitHub CLI zamanında bitmedi.").into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-            Err(_) => return Err("GitHub CLI beklenirken hata oldu.".into()),
+            Err(_) => return Err(tr("GitHub CLI beklenirken hata oldu.").into()),
         }
     };
     let mut stdout = reader.join().unwrap_or_default();
@@ -235,11 +236,11 @@ fn via_gh(gh: &Path, path: &str, etag: Option<&str>) -> Result<Resp, String> {
         args.extend(["-H", h]);
     }
     let (_, out) = run_gh(gh, &args)?;
-    parse_include(&out).ok_or_else(|| "GitHub CLI isteği başarısız (giriş yapılmamış olabilir: gh auth login).".into())
+    parse_include(&out).ok_or_else(|| tr("GitHub CLI isteği başarısız (giriş yapılmamış olabilir: gh auth login).").into())
 }
 
 fn via_token(path: &str, etag: Option<&str>) -> Result<Resp, String> {
-    let token = crate::secrets::read(READONLY_KEY).ok_or("Salt okuma token okunamadı.")?;
+    let token = crate::secrets::read(READONLY_KEY).ok_or(tr("Salt okuma token okunamadı."))?;
     let r = super::http::Client::new()?.get_if_none_match(path, &token, etag.filter(|e| valid_etag(e)));
     drop(token);
     let r = r?;
@@ -250,7 +251,7 @@ fn via_token(path: &str, etag: Option<&str>) -> Result<Resp, String> {
 /// dışındaki durumlar da döner (çağıran karar verir).
 pub fn get_cached(path: &str, etag: Option<&str>) -> Result<Resp, String> {
     if !valid_api_path(path) {
-        return Err("Geçersiz GitHub yolu.".into());
+        return Err(tr("Geçersiz GitHub yolu.").into());
     }
     match current() {
         Access::Gh(gh) => match via_gh(&gh, path, etag) {
@@ -259,7 +260,7 @@ pub fn get_cached(path: &str, etag: Option<&str>) -> Result<Resp, String> {
             other => other,
         },
         Access::ReadonlyToken => via_token(path, etag),
-        Access::None => Err("GitHub erişimi yok: gh auth login ya da salt okuma token gerekli.".into()),
+        Access::None => Err(tr("GitHub erişimi yok: gh auth login ya da salt okuma token gerekli.").into()),
     }
 }
 
@@ -269,7 +270,7 @@ pub fn readonly_token_login() -> Result<String, String> {
     if r.status != 200 {
         return Err(super::api::status_error(r.status));
     }
-    let v: serde_json::Value = serde_json::from_slice(&r.body).map_err(|_| "GitHub yanıtı okunamadı.".to_owned())?;
+    let v: serde_json::Value = serde_json::from_slice(&r.body).map_err(|_| tr("GitHub yanıtı okunamadı.").to_owned())?;
     let login: String = v["login"].as_str().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(39).collect();
     Ok(login)
 }

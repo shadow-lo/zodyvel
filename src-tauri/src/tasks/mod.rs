@@ -17,6 +17,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::lang::tr;
 use crate::agents::AgentHub;
 
 /// Boştaki (tur bitmiş) başlatılmış sürecin girdisi bu kadar sonra kapanır.
@@ -79,11 +80,11 @@ pub fn init(app: &AppHandle) {
 
 fn enabled(app: &AppHandle) -> Result<(), String> {
     if !crate::settings::current(app).features.new_task {
-        return Err("Yeni görev kapalı (Ayarlar → Özellikler).".into());
+        return Err(tr("Yeni görev kapalı (Ayarlar → Özellikler).").into());
     }
     let agents = app.state::<Arc<AgentHub>>();
     if !agents.enabled() {
-        return Err("AI modülü kapalı (Ayarlar → Modüller).".into());
+        return Err(tr("AI modülü kapalı (Ayarlar → Modüller).").into());
     }
     Ok(())
 }
@@ -148,10 +149,10 @@ fn new_uuid() -> String {
 fn clean_prompt(prompt: &str) -> Result<String, String> {
     let prompt = prompt.trim();
     if prompt.is_empty() {
-        return Err("Görevi yaz.".into());
+        return Err(tr("Görevi yaz.").into());
     }
     if prompt.chars().count() > MAX_PROMPT {
-        return Err("Görev çok uzun.".into());
+        return Err(tr("Görev çok uzun.").into());
     }
     Ok(prompt.to_owned())
 }
@@ -159,14 +160,14 @@ fn clean_prompt(prompt: &str) -> Result<String, String> {
 fn folder(cwd: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(cwd.trim());
     if cwd.trim().is_empty() || !path.is_absolute() || !path.is_dir() {
-        return Err("Klasör bulunamadı.".into());
+        return Err(tr("Klasör bulunamadı.").into());
     }
     Ok(path)
 }
 
 /// AI aracını klasörde başlatır, ilk isteği girdiye yazar, çıktıyı ve bitişi izleyen iş parçacığını kurar.
 fn spawn(app: &AppHandle, cwd: &Path, args: &[&str], session: &str, no: Option<u32>, prompt: &str) -> Result<(), String> {
-    let exe = claude_exe().ok_or("Claude Code bulunamadı (claude komutu PATH'te yok).")?;
+    let exe = claude_exe().ok_or(tr("Claude Code bulunamadı (claude komutu PATH'te yok)."))?;
     let mut command = Command::new(exe);
     command
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
@@ -188,7 +189,7 @@ fn spawn(app: &AppHandle, cwd: &Path, args: &[&str], session: &str, no: Option<u
         Ok(child) => child,
         Err(_) => {
             agents.launch_ended(session);
-            return Err("Claude Code başlatılamadı.".into());
+            return Err(tr("Claude Code başlatılamadı.").into());
         }
     };
     let mut stdin = child.stdin.take();
@@ -197,7 +198,7 @@ fn spawn(app: &AppHandle, cwd: &Path, args: &[&str], session: &str, no: Option<u
         let _ = child.kill();
         let _ = child.wait();
         agents.launch_ended(session);
-        return Err("Görev Claude Code'a iletilemedi.".into());
+        return Err(tr("Görev Claude Code'a iletilemedi.").into());
     }
     let hub = app.state::<Arc<TaskHub>>().inner().clone();
     let pid = child.id();
@@ -233,7 +234,7 @@ fn spawn(app: &AppHandle, cwd: &Path, args: &[&str], session: &str, no: Option<u
                         }
                         if value.get("is_error").and_then(Value::as_bool) == Some(true) {
                             let text = value.get("result").and_then(Value::as_str).unwrap_or_default();
-                            fail(&app, &session, no, &short(if text.is_empty() { "Görev hatayla bitti." } else { text }));
+                            fail(&app, &session, no, &short(if text.is_empty() { tr("Görev hatayla bitti.") } else { text }));
                             reported = true;
                         }
                     }
@@ -259,9 +260,9 @@ fn spawn(app: &AppHandle, cwd: &Path, args: &[&str], session: &str, no: Option<u
             let message = if !err.is_empty() {
                 short(&err)
             } else if started {
-                "Claude Code beklenmedik biçimde kapandı.".into()
+                tr("Claude Code beklenmedik biçimde kapandı.").into()
             } else {
-                "Claude Code başlayamadı.".into()
+                tr("Claude Code başlayamadı.").into()
             };
             fail(&app, &session, no, &message);
         }
@@ -318,12 +319,12 @@ pub fn send_content(app: &AppHandle, session: &str, content: Value) -> Result<()
 fn write_line(app: &AppHandle, session: &str, line: &str) -> Result<(), String> {
     let hub = app.state::<Arc<TaskHub>>();
     let mut inner = hub.lock();
-    let running = inner.running.iter_mut().find(|r| r.session == session).ok_or("Bu oturum artık açık değil.")?;
-    let stdin = running.stdin.as_mut().ok_or("Bu oturum artık açık değil.")?;
+    let running = inner.running.iter_mut().find(|r| r.session == session).ok_or(tr("Bu oturum artık açık değil."))?;
+    let stdin = running.stdin.as_mut().ok_or(tr("Bu oturum artık açık değil."))?;
     stdin
         .write_all(line.as_bytes())
         .and_then(|_| stdin.flush())
-        .map_err(|_| "Görev iletilemedi; oturum kapanmış olabilir.".to_owned())?;
+        .map_err(|_| tr("Görev iletilemedi; oturum kapanmış olabilir.").to_owned())?;
     running.busy = true;
     running.last = Instant::now();
     Ok(())
@@ -336,7 +337,7 @@ pub fn task_stop(hub: State<'_, Arc<TaskHub>>, session: String) -> Result<(), St
     let session = session.strip_prefix("claude:").unwrap_or(&session).to_owned();
     let pid = {
         let mut inner = hub.lock();
-        let running = inner.running.iter_mut().find(|r| r.session == session).ok_or("Bu görev artık çalışmıyor.")?;
+        let running = inner.running.iter_mut().find(|r| r.session == session).ok_or(tr("Bu görev artık çalışmıyor."))?;
         running.stopped = true;
         running.stdin = None;
         running.pid
@@ -354,14 +355,14 @@ pub(crate) fn kill_tree(pid: u32) -> Result<(), String> {
         .stderr(Stdio::null())
         .creation_flags(0x0800_0000)
         .status()
-        .map_err(|_| "Görev durdurulamadı.".to_owned())?;
-    if status.success() { Ok(()) } else { Err("Görev durdurulamadı.".into()) }
+        .map_err(|_| tr("Görev durdurulamadı.").to_owned())?;
+    if status.success() { Ok(()) } else { Err(tr("Görev durdurulamadı.").into()) }
 }
 
 #[cfg(not(windows))]
 pub(crate) fn kill_tree(pid: u32) -> Result<(), String> {
-    let status = Command::new("kill").arg(pid.to_string()).status().map_err(|_| "Görev durdurulamadı.".to_owned())?;
-    if status.success() { Ok(()) } else { Err("Görev durdurulamadı.".into()) }
+    let status = Command::new("kill").arg(pid.to_string()).status().map_err(|_| tr("Görev durdurulamadı.").to_owned())?;
+    if status.success() { Ok(()) } else { Err(tr("Görev durdurulamadı.").into()) }
 }
 
 /// "+ Yeni görev" klasör listesi: son kullanılan proje klasörleri (en çok 8).
@@ -385,7 +386,7 @@ pub async fn list_closed_sessions(app: AppHandle, hub: State<'_, Arc<AgentHub>>,
 pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     enabled(&app)?;
     let owner = app.get_webview_window("island").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
-    tauri::async_runtime::spawn_blocking(move || crate::win::pick_folder(owner, "Görev için klasör seç")).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || crate::win::pick_folder(owner, tr("Görev için klasör seç"))).await.map_err(|e| e.to_string())
 }
 
 /// Yeni görev: AI aracı klasörde arka planda başlar. `permission`: "default" ya da "acceptEdits".
@@ -396,7 +397,7 @@ pub fn start_task(app: AppHandle, hub: State<'_, Arc<TaskHub>>, cwd: String, pro
     let prompt = clean_prompt(&prompt)?;
     let mode = match permission.as_str() {
         "default" | "acceptEdits" => permission.as_str(),
-        _ => return Err("Geçersiz izin kipi.".into()),
+        _ => return Err(tr("Geçersiz izin kipi.").into()),
     };
     let session = new_uuid();
     let no = {
@@ -413,10 +414,10 @@ pub fn start_task(app: AppHandle, hub: State<'_, Arc<TaskHub>>, cwd: String, pro
 pub fn resume_session(app: AppHandle, agents: State<'_, Arc<AgentHub>>, session_id: String, cwd: String, prompt: String) -> Result<(), String> {
     enabled(&app)?;
     if !history::valid_session_id(&session_id) {
-        return Err("Geçersiz oturum.".into());
+        return Err(tr("Geçersiz oturum.").into());
     }
     if agents.claude_session_ids().contains(&session_id) {
-        return Err("Bu oturum zaten açık; ona adadan yaz.".into());
+        return Err(tr("Bu oturum zaten açık; ona adadan yaz.").into());
     }
     let prompt = clean_prompt(&prompt)?;
     // Klasör kaydın kendisinden alınır; arayüzden gelen yalnız kayıt bulunamazsa kullanılır.

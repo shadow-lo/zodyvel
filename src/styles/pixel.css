@@ -1,7 +1,7 @@
 /* Piksel teması (design/piksel/piksel-tema.html, 24.12.2026). Yalnız ada paketinde ve yalnız adanın içinde:
    applyTheme Ayarlar, Dock, Başlat ve widget pencerelerinde de çalışır, onlara bu dosya yüklenmez. Renkler (--px-*,
    --accent …) lib/pixel.ts tablosundan köke yazılır. Yerleşim ve boylar Sekmeler ile aynı; süren hareket yok. */
-[data-theme='pixel'] .island {
+[data-theme='pixel'] :is(.island, .call-side) {
   color: var(--text);
   --text: #f3f5ff;
   --text-2: #c9cee6;
@@ -36,7 +36,7 @@
   --ag-other: var(--tool-other);
 }
 /* Kış: yazılar ve çizgiler de buz mavisine döner; kar island/parts/PixelSnow.svelte'te. */
-[data-theme='pixel'] .island[data-tone='winter'] {
+[data-theme='pixel'] :is(.island, .call-side)[data-tone='winter'] {
   --text: #f2faff;
   --text-2: #c3dbeb;
   --text-3: #9bbbd0;
@@ -50,7 +50,7 @@
 }
 
 /* Şeker zaten pembe: uyarı kırmızısı karışmasın diye turuncuya yakın. */
-[data-theme='pixel'] .island[data-tone='candy'] {
+[data-theme='pixel'] :is(.island, .call-side)[data-tone='candy'] {
   --risk: #ff5f52;
 }
 
@@ -169,14 +169,14 @@
 }
 
 /* ---- Piksel rakam (lib/pixel.ts led): yazı saydam durur, kareler maskeyle çizilir; --lp bir karenin boyu ---- */
-[data-theme='pixel'] .island.island [data-led] {
+[data-theme='pixel'] :is(.island.island, .call-side.sq) [data-led] {
   color: transparent;
 }
 [data-theme='pixel'] .island .hm[data-led],
 [data-theme='pixel'] .island b[data-led] {
   position: relative;
 }
-[data-theme='pixel'] .island [data-led]::after {
+[data-theme='pixel'] :is(.island, .call-side) [data-led]::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -446,4 +446,24 @@
 }
 [data-theme='pixel'] .island .vol[role='status']:not(.mute) .bar i {
   background: linear-gradient(90deg, var(--accent), var(--accent-soft));
+}
+
+/* ---- Arama yan hapı ve kartı (parts/CallPill.svelte): .island'ın kardeşidir, renkleri yukarıdaki ortak bloktan alır ---- */
+[data-theme='pixel'] .call-side {
+  --call-card: var(--px-sky);
+}
+[data-theme='pixel'] .call-side .card {
+  background:
+    radial-gradient(120px 70px at 0 100%, rgb(var(--px-glow) / 0.34), transparent),
+    linear-gradient(var(--px-card) 0 0),
+    var(--px-sky);
+  box-shadow: inset 0 0 0 1.5px rgb(var(--px-glow) / 0.42);
+}
+[data-theme='pixel'] .call-side time[data-led] {
+  --lp: 2px;
+  position: relative;
+  min-width: calc(var(--lw) * var(--lp));
+}
+[data-theme='pixel'] .call-side .card time[data-led] {
+  --lp: 2.5px;
 }

@@ -18,6 +18,7 @@
   import { bar, barReach, IND_BASE } from '../bar';
   import { WINDOW } from '../levels';
   import BarApps from './BarApps.svelte';
+  import BarPrivacy from './BarPrivacy.svelte';
 
   interface Props {
     ctx: IslandContext;
@@ -177,7 +178,7 @@
         {#if g.id === 'zody'}
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="4.2" /><path class="eye" d="M9.4 10.4v3.2M14.6 10.4v3.2" /></svg>
         {/if}
-        {g.title}
+        <span class="name">{g.title}</span>
         {#if g.id === 'inbox' && unread}<span class="cnt" aria-label="{unread} okunmamış">{unread}</span>{:else if g.id === 'todo' && todoLeft}<span class="cnt soft" aria-label="{todoLeft} açık iş">{todoLeft}</span>{:else if groupBusy(g.id)}<span class="dot" aria-label="yeni"></span>{/if}
       </button>
     {/each}
@@ -190,6 +191,7 @@
       <BarApps {apps} {onlaunch} {onmanage} />
       <span class="sep" aria-hidden="true"></span>
     {/if}
+    <BarPrivacy />
     <button class="ico" title="Ayarlar" aria-label="Ayarlar" onclick={openSettings}>
       <svg viewBox="0 0 24 24" aria-hidden="true"
         ><circle cx="12" cy="12" r="3" /><path
@@ -210,6 +212,8 @@
 <style>
   .top {
     position: relative;
+    /* Mikrofon/kamera kartı alttaki ekranın üstünde kalır. */
+    z-index: 3;
     height: 36px;
     display: flex;
     align-items: center;
@@ -231,6 +235,20 @@
     gap: 6px;
     font-size: var(--fs-13);
     font-weight: 600;
+  }
+  /* Uzun dillerde grup adları kısalır, sağdaki uygulamalar ve Ayarlar yerinde kalır. Seçili grup tam yazılır. */
+  :global(html:not([lang='tr'])) .grp:not(.on) {
+    flex: 0 1 auto;
+    min-width: 30px;
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .grp svg,
+  .grp .cnt {
+    flex: none;
   }
   .grp:hover,
   .sub:hover {

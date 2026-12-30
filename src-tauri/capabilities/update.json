@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:default",
     "core:app:default",
+    "allow-lang-get",
     "allow-update-dismiss",
     "allow-update-download",
     "allow-update-install",

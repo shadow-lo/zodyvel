@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
+use crate::lang::trf;
 
 /// Son sözden en çok bu kadar karakter.
 pub const MAX_TEXT: usize = 160;
@@ -146,7 +147,7 @@ pub fn recall_put(app: AppHandle, entry: Recall) -> Result<(), String> {
     }
     let now = super::now_ms();
     let Some(entry) = clean(entry, now) else { return Ok(()) };
-    write(&merge(read(), entry, now)).map_err(|e| format!("Kayıt yazılamadı: {e}"))
+    write(&merge(read(), entry, now)).map_err(|e| trf!("Kayıt yazılamadı: {0}", e))
 }
 
 #[cfg(test)]

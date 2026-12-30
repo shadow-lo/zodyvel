@@ -14,6 +14,10 @@
 <Px name={tab.icon} color={px?.tone.colorTabs ? tab.color : undefined}><svg viewBox="0 0 24 24" aria-hidden="true">
   {#if name === 'ai'}
     <rect x="3.5" y="5" width="17" height="14" rx="4.2" /><path class="eye" d="M9.4 10.4v3.2M14.6 10.4v3.2" />
+  {:else if name === 'home'}
+    <path d="M4.5 11 12 4.8 19.5 11v7.5a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5Z" /><path class="eye" d="M9.8 13v2.4M14.2 13v2.4" />
+  {:else if name === 'battery'}
+    <rect x="3" y="7.5" width="15.5" height="9" rx="2.6" /><path d="M21.2 10.8v2.4M6.6 11v2M9.8 11v2" />
   {:else if name === 'music'}
     <path d="M9 17.5V6.2l10-2.2v11.3" /><circle cx="6.5" cy="17.5" r="2.5" /><circle cx="16.5" cy="15.3" r="2.5" />
   {:else if name === 'today'}

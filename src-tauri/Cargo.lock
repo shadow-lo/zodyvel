@@ -3411,6 +3411,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ring-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rsa"
 version = "0.9.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5938,11 +5946,12 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zodyvel"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "base64 0.23.1",
  "png 0.17.16",
  "rand",
+ "ring-core",
  "serde",
  "serde_json",
  "tauri",

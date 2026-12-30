@@ -49,6 +49,15 @@ export function headline(state: SourceState): { text: string; tone: 'red' | 'amb
   return null;
 }
 
+/** İki satırlı satırın altı (Sade): durum ve ne olduğu; bildirimde yalnız konu. */
+export function rowText(i: Pick<SourceItem, 'tag' | 'summary'>): string {
+  if (i.tag === null) return 'Derleme düzeldi';
+  if (i.tag === 'notif') return i.summary || 'Bildirim';
+  const what = i.summary.trim();
+  if (i.tag === 'review') return what ? `İnceleme bekliyor: ${what}` : 'İnceleme bekliyor';
+  return what ? `Derleme kırıldı: ${what}` : 'Derleme kırıldı';
+}
+
 /** Satır altı düğmeleri (Row'un `actions`'ı); onay isteyenler `confirm`. */
 export interface RowButton {
   action: Exclude<ItemAction, 'preview' | 'open_repo'>;

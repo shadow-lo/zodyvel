@@ -29,6 +29,12 @@ describe('kapaktan renk', () => {
     expect(hue(coverTone(pixels(i => (i % 5 === 0 ? [242, 200, 75, 255] : [29, 111, 216, 255])))!.color)).toBe('blue');
   });
 
+  it('ikinci belirgin rengi de bulur; tek renkli kapakta yok', () => {
+    const two = coverTone(pixels(i => (i % 3 === 0 ? [220, 40, 50, 255] : [29, 111, 216, 255])))!;
+    expect([hue(two.color), hue(two.second!)]).toEqual(['blue', 'red']);
+    expect(coverTone(pixels(() => [30, 90, 200, 255]))!.second).toBeNull();
+  });
+
   it('renksiz, saydam ya da tümüyle koyu kapak kartı boyamaz', () => {
     expect(coverTone(pixels(() => [128, 128, 128, 255]))).toBeNull();
     expect(coverTone(pixels(() => [255, 0, 0, 0]))).toBeNull();
@@ -62,5 +68,19 @@ describe('kapaktan renk açılıp kapanır', () => {
     expect(image).not.toHaveBeenCalled();
     expect(style.setProperty).not.toHaveBeenCalled();
     expect(style.removeProperty).toHaveBeenCalledWith('--cover');
+  });
+
+  it('aynı kapak bir kez okunur; okunamayan kapakta renk silinir', async () => {
+    const decode = vi.fn(async () => {});
+    const px = pixels(i => (i % 3 === 0 ? [220, 40, 50, 255] : [29, 111, 216, 255]));
+    const ctx = { drawImage: vi.fn(), getImageData: () => ({ data: px }) };
+    vi.stubGlobal('document', { documentElement: { style }, createElement: () => ({ getContext: () => ctx }) });
+    vi.stubGlobal('Image', class { decode = decode; });
+    for (const url of ['a', 'b', 'a', 'b']) await applyCoverTone(url, true);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(style.setProperty.mock.calls.filter(([k]) => k === '--cover-2')).toHaveLength(4);
+    decode.mockRejectedValueOnce(new Error('bozuk'));
+    await applyCoverTone('c', true);
+    expect(style.removeProperty).toHaveBeenCalledWith('--cover-2');
   });
 });

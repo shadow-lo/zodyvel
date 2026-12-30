@@ -8,6 +8,7 @@
 //!   üstündeyse korumalı iş başlamaz, pencere yenilenince başlar. Veri yoksa (özellik kapalı) koruma da yok.
 //! - İki hesap varsa iş başına hesap; otomatikte daha boş olan.
 
+use crate::lang::{key, tr};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
@@ -94,11 +95,11 @@ impl Clock {
 
     /// "14:30" ya da gün farklıysa "Sal 09:00" (şerit alt yazısı).
     pub fn label(&self, utc: u64) -> String {
-        const DAYS: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+        const DAYS: [&str; 7] = [key("Pzt"), key("Sal"), key("Çar"), key("Per"), key("Cum"), key("Cmt"), key("Paz")];
         let at = self.local(utc);
         let mins = at.rem_euclid(DAY) / MIN;
         let hm = format!("{:02}:{:02}", mins / 60, mins % 60);
-        if at.div_euclid(DAY) == self.local(self.now).div_euclid(DAY) { hm } else { format!("{} {hm}", DAYS[weekday(at.div_euclid(DAY))]) }
+        if at.div_euclid(DAY) == self.local(self.now).div_euclid(DAY) { hm } else { format!("{} {hm}", tr(DAYS[weekday(at.div_euclid(DAY))])) }
     }
 }
 

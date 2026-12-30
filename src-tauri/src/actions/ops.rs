@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use tauri::AppHandle;
 
+use crate::lang::{tr, trf};
 use crate::{apps, settings, win};
 
 /// Adrese konan metin üst sınırı ve adres üst sınırı.
@@ -49,20 +50,20 @@ pub fn adres_gecerli(url: &str) -> bool {
 /// "şu videoyu aç" gibi isteklerin adresi. `motor`: "youtube" | "google".
 pub fn arama_adresi(motor: &str, sorgu: &str) -> Result<String, String> {
     if denetim_var(sorgu) {
-        return Err("Arama metninde denetim karakteri olamaz.".into());
+        return Err(tr("Arama metninde denetim karakteri olamaz.").into());
     }
     let q = yuzde(sorgu.trim());
     match motor {
         "youtube" => Ok(format!("https://www.youtube.com/results?search_query={q}")),
         "google" => Ok(format!("https://www.google.com/search?q={q}")),
-        _ => Err("Bilinmeyen arama motoru.".into()),
+        _ => Err(tr("Bilinmeyen arama motoru.").into()),
     }
 }
 
 /// Yeni AI aracı sohbeti: sohbet sitesini sohbet metni hazır yazılı açar; gönder tuşuna kullanıcı basar.
 pub fn claude_sohbet_adresi(metin: &str) -> Result<String, String> {
     if metin.chars().any(|c| c.is_control() && c != '\n') {
-        return Err("Sohbet metninde denetim karakteri olamaz.".into());
+        return Err(tr("Sohbet metninde denetim karakteri olamaz.").into());
     }
     Ok(format!("https://claude.ai/new?q={}", yuzde(metin.trim())))
 }
@@ -70,19 +71,19 @@ pub fn claude_sohbet_adresi(metin: &str) -> Result<String, String> {
 /// Mail taslağı (`mailto:`). Gönderilmez: varsayılan mail uygulaması taslak olarak açar.
 pub fn mailto_adresi(kime: Option<&str>, konu: &str, govde: &str) -> Result<String, String> {
     if denetim_var(konu) {
-        return Err("Konuda denetim karakteri olamaz.".into());
+        return Err(tr("Konuda denetim karakteri olamaz.").into());
     }
     if govde.chars().any(|c| c.is_control() && c != '\n') {
-        return Err("Gövdede denetim karakteri olamaz.".into());
+        return Err(tr("Gövdede denetim karakteri olamaz.").into());
     }
     let alici = match kime {
         None => String::new(),
         Some(k) => {
             let k = k.trim();
-            let (yerel, alan) = k.split_once('@').ok_or("Alıcı adresi geçersiz.")?;
+            let (yerel, alan) = k.split_once('@').ok_or(tr("Alıcı adresi geçersiz."))?;
             let temiz = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'));
             if !temiz(yerel) || !temiz(alan) || !alan.contains('.') {
-                return Err("Alıcı adresi geçersiz.".into());
+                return Err(tr("Alıcı adresi geçersiz.").into());
             }
             k.to_owned()
         }
@@ -90,7 +91,7 @@ pub fn mailto_adresi(kime: Option<&str>, konu: &str, govde: &str) -> Result<Stri
     // Gövdedeki satır sonları mailto'da CRLF (%0D%0A) olmalı.
     let govde = govde.replace("\r\n", "\n").replace('\n', "\r\n");
     let url = format!("mailto:{alici}?subject={}&body={}", yuzde(konu.trim()), yuzde(&govde));
-    if url.len() > MAILTO_EN_UZUN { Err("Taslak çok uzun; kısaltılmalı.".into()) } else { Ok(url) }
+    if url.len() > MAILTO_EN_UZUN { Err(tr("Taslak çok uzun; kısaltılmalı.").into()) } else { Ok(url) }
 }
 
 /// `yol` (kanonik), izinli klasörlerden (kanonik) birinin içinde mi. Bileşen bileşen karşılaştırılır; `C:\izin2`,
@@ -121,23 +122,28 @@ fn kucuk(s: &str) -> String {
     s.trim().to_lowercase()
 }
 
+/// Hiç eşleşme yok; çağıran bunu diğer hatalardan ayırmak için de kullanır.
+fn yok_mesaji(istenen: &str) -> String {
+    trf!("\"{0}\" Başlat menüsünde bulunamadı.", istenen)
+}
+
 /// "Discord", "discord.exe", "Spotify" gibi bir adı Başlat menüsü kısayolları arasında bulur: önce tam eşleşme, sonra
 /// tek bir kısmi eşleşme. Birden çok kısmi eşleşme belirsizdir; seçmek yerine reddedilir.
 pub fn uygulama_bul<'a>(liste: &'a [(String, PathBuf)], istenen: &str) -> Result<&'a PathBuf, String> {
     let ist = kucuk(istenen.trim_end_matches(".exe").trim_end_matches(".lnk"));
     if ist.chars().count() < 2 {
-        return Err("Uygulama adı çok kısa.".into());
+        return Err(tr("Uygulama adı çok kısa.").into());
     }
     if let Some((_, yol)) = liste.iter().find(|(ad, _)| kucuk(ad) == ist) {
         return Ok(yol);
     }
     let kismi: Vec<&(String, PathBuf)> = liste.iter().filter(|(ad, _)| kucuk(ad).contains(&ist)).collect();
     match kismi.as_slice() {
-        [] => Err(format!("\"{istenen}\" Başlat menüsünde bulunamadı.")),
+        [] => Err(yok_mesaji(istenen)),
         [(_, yol)] => Ok(yol),
         coklu => {
             let adlar: Vec<&str> = coklu.iter().take(4).map(|(a, _)| a.as_str()).collect();
-            Err(format!("\"{istenen}\" birden çok uygulamayla eşleşti ({}); tam adı söyle.", adlar.join(", ")))
+            Err(trf!("\"{0}\" birden çok uygulamayla eşleşti ({1}); tam adı söyle.", istenen, adlar.join(", ")))
         }
     }
 }
@@ -214,7 +220,7 @@ pub fn izinli_klasorleri_ayikla(liste: Vec<String>) -> Vec<String> {
 pub async fn brain_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     use tauri::Manager;
     let owner = app.get_webview_window("settings").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
-    tauri::async_runtime::spawn_blocking(move || win::pick_folder(owner, "Zody'nin dosya işleyebileceği klasör")).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || win::pick_folder(owner, tr("Zody'nin dosya işleyebileceği klasör"))).await.map_err(|e| e.to_string())
 }
 
 /// Yazılacak metin: denetim karakteri yok (Enter, sekme, kaçış dizisi ile komut çalıştırılamaz).
@@ -225,7 +231,7 @@ pub fn yazi_gecerli(metin: &str) -> bool {
 // ───────────────────────────── Windows kısmı ─────────────────────────────
 
 fn ac(adres: &str) -> Result<(), String> {
-    if win::shell_open(adres) { Ok(()) } else { Err("Açılamadı.".into()) }
+    if win::shell_open(adres) { Ok(()) } else { Err(tr("Açılamadı.").into()) }
 }
 
 fn izinli_klasorler(app: &AppHandle) -> Vec<PathBuf> {
@@ -236,24 +242,24 @@ fn izinli_klasorler(app: &AppHandle) -> Vec<PathBuf> {
 fn dosya_yollari(app: &AppHandle, kaynak: &str, hedef: &str) -> Result<(PathBuf, PathBuf), String> {
     let izinli = izinli_klasorler(app);
     if izinli.is_empty() {
-        return Err("İzinli klasör yok (Ayarlar › Zody asistanı › İzinli klasörler).".into());
+        return Err(tr("İzinli klasör yok (Ayarlar › Zody asistanı › İzinli klasörler).").into());
     }
-    let kaynak = Path::new(kaynak).canonicalize().map_err(|_| "Kaynak dosya bulunamadı.".to_owned())?;
-    let hedef = Path::new(hedef).canonicalize().map_err(|_| "Hedef klasör bulunamadı.".to_owned())?;
+    let kaynak = Path::new(kaynak).canonicalize().map_err(|_| tr("Kaynak dosya bulunamadı.").to_owned())?;
+    let hedef = Path::new(hedef).canonicalize().map_err(|_| tr("Hedef klasör bulunamadı.").to_owned())?;
     if !kaynak.is_file() {
-        return Err("Kaynak bir dosya olmalı (klasör kopyalanmaz).".into());
+        return Err(tr("Kaynak bir dosya olmalı (klasör kopyalanmaz).").into());
     }
     if !hedef.is_dir() {
-        return Err("Hedef bir klasör olmalı.".into());
+        return Err(tr("Hedef bir klasör olmalı.").into());
     }
     if !yol_izinli(&izinli, &kaynak) || !yol_izinli(&izinli, &hedef) {
-        return Err("Kaynak ve hedef izinli klasörlerde olmalı.".into());
+        return Err(tr("Kaynak ve hedef izinli klasörlerde olmalı.").into());
     }
     Ok((kaynak, hedef))
 }
 
 fn hedef_yolu(kaynak: &Path, hedef: &Path) -> Result<PathBuf, String> {
-    let ad = kaynak.file_name().and_then(|n| n.to_str()).ok_or("Dosya adı okunamadı.")?;
+    let ad = kaynak.file_name().and_then(|n| n.to_str()).ok_or(tr("Dosya adı okunamadı."))?;
     // Yer tutucu `create_new` ile açılır: "yok" denetimi ile yazma arasında başka bir dosya gelse de
     // üstüne yazılmaz (yarış güvenli). Kopyalama/taşıma yalnız bu kendi yer tutucumuzun yerini alır.
     let ayrilan = std::cell::RefCell::new(None);
@@ -267,7 +273,7 @@ fn hedef_yolu(kaynak: &Path, hedef: &Path) -> Result<PathBuf, String> {
         Err(_) => false,
     });
     if ayrilan.into_inner().as_deref() != Some(secilen.as_str()) {
-        return Err("Hedef klasöre yazılamadı.".into());
+        return Err(tr("Hedef klasöre yazılamadı.").into());
     }
     Ok(hedef.join(secilen))
 }
@@ -275,7 +281,7 @@ fn hedef_yolu(kaynak: &Path, hedef: &Path) -> Result<PathBuf, String> {
 /// Tarayıcıda adres aç.
 pub fn web_open(url: String) -> Result<(), String> {
     if !adres_gecerli(&url) {
-        return Err("Geçerli bir http(s) adresi değil.".into());
+        return Err(tr("Geçerli bir http(s) adresi değil.").into());
     }
     ac(&url)
 }
@@ -326,7 +332,7 @@ pub fn app_open(name: String) -> Result<String, String> {
             ac(&yol.to_string_lossy())?;
             return Ok(ad);
         }
-        Err(e) if !e.contains("bulunamadı") => return Err(e),
+        Err(e) if e != yok_mesaji(&name) => return Err(e),
         Err(_) => {}
     }
     // Windows 11'in Not Defteri, Hesap Makinesi gibi paketli (MSIX) uygulamalarının Başlat menüsünde .lnk kısayolu yoktur:
@@ -334,6 +340,9 @@ pub fn app_open(name: String) -> Result<String, String> {
     let paketli = paketli_uygulamalar();
     let (ad, kimlik) = paketli_bul(&paketli, &name)?;
     acma_denetimi(&ad)?;
+    if kimlik_yasak(&kimlik) {
+        return Err(trf!("\"{0}\" Zody tarafından açılmaz (kabuk ve sistem araçları).", ad));
+    }
     ac(&format!("shell:AppsFolder\\{kimlik}"))?;
     Ok(ad)
 }
@@ -345,14 +354,32 @@ pub fn acma_yasak(ad: &str) -> bool {
     [
         "powershell", "komut istemi", "command prompt", "terminal", "kayıt defteri", "registry", "regedit", "pwsh", "wsl", "görev yöneticisi",
         "task manager", "git bash", "ubuntu", "visual studio", "developer", "python", "node.js", "denetim masası", "control panel",
+        // Paketli uygulama listesindeki adlar Windows'un dilinde gelir (lang::LANGS sırasıyla): komut istemi, kayıt defteri,
+        // görev yöneticisi, denetim masası; "terminal" yazılışı farklı olanlar.
+        "eingabeaufforderung", "registrierungs-editor", "task-manager", "systemsteuerung",
+        "invite de commandes", "éditeur du registre", "gestionnaire des tâches", "panneau de configuration",
+        "símbolo del sistema", "editor del registro", "administrador de tareas", "panel de control",
+        "prompt de comando", "editor do registro", "gerenciador de tarefas", "painel de controle",
+        "prompt dei comandi", "gestione attività", "pannello di controllo",
+        "wiersz polecenia", "edytor rejestru", "menedżer zadań", "panel sterowania",
+        "командная строка", "редактор реестра", "диспетчер задач", "панель управления", "терминал",
+        "コマンド プロンプト", "レジストリ エディター", "タスク マネージャー", "コントロール パネル", "ターミナル",
+        "명령 프롬프트", "레지스트리 편집기", "작업 관리자", "제어판", "터미널",
+        "命令提示符", "注册表编辑器", "任务管理器", "控制面板", "终端",
     ]
         .iter()
         .any(|y| k.contains(y))
         || k == "cmd"
 }
 
+/// Paketli uygulamanın kimliği dile bağlı değildir: adı tanınmayan dilde de kabuk ve sistem aracı açılmaz.
+pub fn kimlik_yasak(kimlik: &str) -> bool {
+    let k = kimlik.to_lowercase();
+    ["cmd.exe", "powershell", "pwsh", "windowsterminal", "regedit", "taskmgr", "mmc.exe", "microsoft.windows.controlpanel"].iter().any(|y| k.contains(y))
+}
+
 fn acma_denetimi(ad: &str) -> Result<(), String> {
-    if acma_yasak(ad) { Err(format!("\"{ad}\" Zody tarafından açılmaz (kabuk ve sistem araçları).")) } else { Ok(()) }
+    if acma_yasak(ad) { Err(trf!("\"{0}\" Zody tarafından açılmaz (kabuk ve sistem araçları).", ad)) } else { Ok(()) }
 }
 
 /// Başlat'ın uygulama listesi: (görünen ad, uygulama kimliği). İstek anında bir kez okunur (PowerShell, ~1 sn).
@@ -387,18 +414,18 @@ pub fn paketli_ayristir(metin: &str) -> Vec<(String, String)> {
 pub fn paketli_bul(liste: &[(String, String)], istenen: &str) -> Result<(String, String), String> {
     let ist = kucuk(istenen.trim_end_matches(".exe"));
     if ist.chars().count() < 2 {
-        return Err("Uygulama adı çok kısa.".into());
+        return Err(tr("Uygulama adı çok kısa.").into());
     }
     if let Some((a, k)) = liste.iter().find(|(a, _)| kucuk(a) == ist) {
         return Ok((a.clone(), k.clone()));
     }
     let kismi: Vec<&(String, String)> = liste.iter().filter(|(a, k)| kucuk(a).contains(&ist) || kucuk(k).contains(&ist)).collect();
     match kismi.as_slice() {
-        [] => Err(format!("\"{istenen}\" Başlat menüsünde bulunamadı.")),
+        [] => Err(yok_mesaji(istenen)),
         [(a, k)] => Ok((a.clone(), k.clone())),
         coklu => {
             let adlar: Vec<&str> = coklu.iter().take(4).map(|(a, _)| a.as_str()).collect();
-            Err(format!("\"{istenen}\" birden çok uygulamayla eşleşti ({}); tam adı söyle.", adlar.join(", ")))
+            Err(trf!("\"{0}\" birden çok uygulamayla eşleşti ({1}); tam adı söyle.", istenen, adlar.join(", ")))
         }
     }
 }
@@ -407,13 +434,13 @@ pub fn paketli_bul(liste: &[(String, String)], istenen: &str) -> Result<(String,
 pub fn app_close(name: String) -> Result<usize, String> {
     let ist = kucuk(name.trim().trim_end_matches(".exe"));
     if ist.chars().count() < 2 {
-        return Err("Uygulama adı çok kısa.".into());
+        return Err(tr("Uygulama adı çok kısa.").into());
     }
     if kapatma_yasak(&ist) {
-        return Err("Bu uygulamayı Zody kapatamaz.".into());
+        return Err(tr("Bu uygulamayı Zody kapatamaz.").into());
     }
     let n = pencere::kapat(&ist);
-    if n == 0 { Err(format!("\"{name}\" için açık pencere bulunamadı.")) } else { Ok(n) }
+    if n == 0 { Err(trf!("\"{0}\" için açık pencere bulunamadı.", name)) } else { Ok(n) }
 }
 
 /// İzinli klasörde dosya kopyala (hedefte aynı ad varsa yeni ad alır; hiçbir şey ezilmez).
@@ -422,7 +449,7 @@ pub fn files_copy(app: AppHandle, source: String, target_dir: String) -> Result<
     let yol = hedef_yolu(&kaynak, &hedef)?;
     if let Err(e) = std::fs::copy(&kaynak, &yol) {
         let _ = std::fs::remove_file(&yol);
-        return Err(format!("Kopyalanamadı: {e}"));
+        return Err(trf!("Kopyalanamadı: {0}", e));
     }
     Ok(yol.to_string_lossy().into_owned())
 }
@@ -435,12 +462,12 @@ pub fn files_move(app: AppHandle, source: String, target_dir: String) -> Result<
     if std::fs::rename(&kaynak, &yol).is_err() {
         let boyut = std::fs::copy(&kaynak, &yol).map_err(|e| {
             let _ = std::fs::remove_file(&yol);
-            format!("Taşınamadı: {e}")
+            trf!("Taşınamadı: {0}", e)
         })?;
         if std::fs::metadata(&kaynak).map(|m| m.len()).ok() != Some(boyut) {
-            return Err("Taşıma doğrulanamadı; kaynak yerinde bırakıldı.".into());
+            return Err(tr("Taşıma doğrulanamadı; kaynak yerinde bırakıldı.").into());
         }
-        std::fs::remove_file(&kaynak).map_err(|e| format!("Kopyalandı ama kaynak kaldırılamadı: {e}"))?;
+        std::fs::remove_file(&kaynak).map_err(|e| trf!("Kopyalandı ama kaynak kaldırılamadı: {0}", e))?;
     }
     Ok(yol.to_string_lossy().into_owned())
 }
@@ -448,14 +475,14 @@ pub fn files_move(app: AppHandle, source: String, target_dir: String) -> Result<
 /// Etkin pencereye metin yaz (Unicode tuş vuruşları; Enter/sekme yok, kabuk ve şifre yöneticisi pencereleri hariç).
 pub fn window_type(text: String) -> Result<String, String> {
     if !yazi_gecerli(&text) || text.chars().count() > 1000 {
-        return Err("Metin boş, çok uzun ya da denetim karakteri içeriyor.".into());
+        return Err(tr("Metin boş, çok uzun ya da denetim karakteri içeriyor.").into());
     }
-    let exe = pencere::etkin_exe().ok_or("Etkin pencere bulunamadı.")?;
+    let exe = pencere::etkin_exe().ok_or(tr("Etkin pencere bulunamadı."))?;
     if exe.eq_ignore_ascii_case("zodyvel") {
-        return Err("Etkin pencere Zodyvel; yazılacak başka bir pencere seç, sonra onayla (ör. Ctrl+Alt+Enter).".into());
+        return Err(tr("Etkin pencere Zodyvel; yazılacak başka bir pencere seç, sonra onayla (ör. Ctrl+Alt+Enter).").into());
     }
     if yazma_yasak(&exe) {
-        return Err(format!("{exe} penceresine yazılmaz."));
+        return Err(trf!("{0} penceresine yazılmaz.", exe));
     }
     pencere::yaz(&text)?;
     Ok(exe)
@@ -584,7 +611,7 @@ mod pencere {
             }
         }
         let gonderilen = unsafe { SendInput(&girdiler, size_of::<INPUT>() as i32) } as usize;
-        if gonderilen == girdiler.len() { Ok(()) } else { Err("Metin eksik yazıldı (pencere girişi engelledi).".into()) }
+        if gonderilen == girdiler.len() { Ok(()) } else { Err(crate::lang::tr("Metin eksik yazıldı (pencere girişi engelledi).").into()) }
     }
 }
 

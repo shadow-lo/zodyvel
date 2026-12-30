@@ -547,6 +547,9 @@
     gap: 8px;
   }
   .start {
+    flex: none;
+    max-width: 70%;
+    white-space: nowrap;
     border: 0;
     border-radius: 13px;
     padding: 8px 18px;

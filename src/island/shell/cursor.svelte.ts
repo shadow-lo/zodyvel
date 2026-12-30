@@ -139,7 +139,7 @@ export class Cursor {
     if (this.miniShut === key) return;
     if (data.settings.island.reveal === 'click' || n.prefs.hover === 'click') return;
     // Küçültülmüş onay ve engellenen işlemler tıklayınca kart olur; üstünden geçmek adayı açmaz.
-    if (target === 'notice' && (n.view.notice?.finish || ((n.view.notice?.small || n.view.notice?.denied) && !n.minimal))) return;
+    if (target === 'notice' && (n.view.notice?.finish || ((n.view.notice?.small || n.view.notice?.denied) && !n.plain))) return;
     const delay = data.settings.island.hoverDelayMs;
     const widen = n.prefs.hover === 'peek' || n.prefs.hover === 'mini';
     if (miniFor(target, n.prefs, n.view.notice) || (widen && peekable(target, n.view.notice))) {
@@ -161,6 +161,15 @@ export class Cursor {
       if (typeof target === 'string') this.#s.router.openNotch(target);
       else this.#s.router.openItem(target);
     }, delay);
+  };
+
+  /** Fare hapın içindeki mikrofon/kamera noktasında: yalnız kartı açar, hapın kendi açılışını bekletmez, iptal eder. */
+  privacyHover = (inside: boolean) => {
+    const n = this.#s.notch;
+    clearTimeout(this.#hoverTimer);
+    this.#notchPending = null;
+    if (!inside) return void (n.privacyOpen = false);
+    this.#hoverTimer = setTimeout(() => (n.privacyOpen = true), data.settings.island.hoverDelayMs);
   };
 
   /** İmleç adanın alanındaysa 150 ms'de bir yeniden bakar (yalnız hap açıkken); çıkınca hap hâline döner.
@@ -197,7 +206,7 @@ export class Cursor {
         return;
       }
       if (leaving()) s.send({ type: 'leave' });
-    }, leaveDelay(s.island.level));
+    }, leaveDelay(s.compact ? 2 : s.island.level));
   }
 
   // Dosya rafı: adaya dosya sürüklenince raf açılır (OLE sürüklemesi sürerken fare olayı gelmez, adayı
@@ -268,7 +277,7 @@ export class Cursor {
       void call('island_prewarm');
       clearTimeout(this.#hoverTimer);
       // Bildirim kartı üstüne gelince ada açılmaz: kart bekler, düğmelerine basılabilsin (tıklayınca açılır).
-      if (s.stage.on || s.tree.on || s.winter.on) return;
+      if (s.stage.on || s.winter.on) return;
       // Dock'taki ada yalnız Zody'ye tıklayınca açılır; ekrandaki hap ya da gösterge üstüne gelinince ada açmaz.
       if (s.dock) return;
       const delay = data.settings.island.hoverDelayMs;
@@ -286,6 +295,7 @@ export class Cursor {
   onmouseleave = () => {
     this.stripHover = false;
     this.#s.stage.leave();
+    this.#s.notch.privacyOpen = false;
     this.notchHover(null);
     clearTimeout(this.#hoverTimer);
     this.#s.greeter.cancel();

@@ -4,6 +4,8 @@
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::lang::{tr, trf};
+
 /// Bir eylemin ne kadar dikkat istediği. Zody'nin onaysız çalıştırabildikleri `Read` ve `Safe`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -183,6 +185,7 @@ pub const ACTIONS: &[Action] = &[
     act("settings.read", "get_settings", "Ayarları oku", Read, &[]),
     act("settings.open", "open_settings", "Ayarlar penceresini aç", Safe, &[]),
     act("settings.data_folder", "open_data_folder", "Veri klasörünü aç", Safe, &[]),
+    act("lang.read", "lang_get", "Arayüz dilini oku", Read, &[]),
     act("startup.read", "autostart_get", "Windows ile başlama durumunu oku", Read, &[]),
     act("startup.set", "autostart_set", "Windows ile başlamayı aç/kapat", Confirm, &[arg("enabled", "Açık", Kind::Bool)]),
     // Faz 13b. Düşük: tarayıcı ve AI aracı sohbeti (geri alınabilir, yalnız bir sayfa açar). Orta: kapsamlı işler, her biri kartlı.
@@ -241,6 +244,8 @@ pub const ACTIONS: &[Action] = &[
     internal("start_icon", "Başlat menüsü: uygulama simgesi"),
     internal("start_pins_seed", "Başlat menüsü: ilk sabitler"),
     internal("start_pins_set", "Başlat menüsü: sabitleri sırala"),
+    internal("start_settings", "Başlat menüsü: Windows ayarları"),
+    internal("start_setting_open", "Başlat menüsü: Windows ayarını aç"),
     internal("start_web", "Başlat menüsü: tarayıcıda ara"),
     internal("start_url", "Başlat menüsü: adresi aç"),
     internal("start_island", "Başlat menüsü: adada göster"),
@@ -251,7 +256,7 @@ pub const ACTIONS: &[Action] = &[
     internal("start_project_set", "Başlat menüsü: projenin uygulamaları"),
     internal("start_project_open", "Başlat menüsü: projenin uygulamalarını aç"),
     internal("start_project_folder", "Başlat menüsü: projenin klasörünü aç"),
-    internal("start_power", "Başlat menüsü: güç menüsündeki seçim (kilitle, uyku, yeniden başlat, kapat)"),
+    internal("start_power", "Başlat menüsü: güç menüsündeki seçim (kilitle, uyku, yeniden başlat, kapat, Dock'u kapat)"),
     internal("start_widgets_set", "Başlat menüsü: widget'ların yeri ve boyu"),
     internal("start_todo", "Başlat menüsü: yapılacak işi işaretle"),
     internal("start_timer", "Başlat menüsü: sayacı başlat ya da duraklat"),
@@ -302,6 +307,11 @@ pub const ACTIONS: &[Action] = &[
     internal("notifs_open", "Dock: bildirimin uygulamasını aç"),
     internal("notifs_icon", "Dock: bildirim uygulamasının simgesi"),
     internal("win_notes_apps", "Ayarlar: bildirim gönderen uygulamalar (Ada'da göstermek için seçim listesi)"),
+    internal("privacy_now", "Ada: mikrofonu ya da kamerayı kullanan uygulamalar"),
+    internal("calls_now", "Ada: süren Discord ve WhatsApp aramaları"),
+    internal("calls_action", "Ada: aramada sustur, sağırlaştır, ayrıl ya da pencereyi aç"),
+    internal("messages_open", "Ada: mesaj kartındaki uygulamayı öne getir"),
+    internal("calls_icon", "Ada: aramadaki uygulamanın simgesi"),
     internal("mixer_list", "Dock: uygulama seslerini listele"),
     internal("mixer_level", "Dock: uygulamanın ses düzeyi"),
     internal("mixer_mute", "Dock: uygulamayı sessize al"),
@@ -312,9 +322,25 @@ pub const ACTIONS: &[Action] = &[
     internal("dock_tray_list", "Dock: tepsi simgeleri"),
     internal("dock_tray_click", "Dock: tepsi simgesine tıkla"),
     internal("dock_tray_quit", "Dock: tepsi uygulamasını kapat"),
+    internal("dock_end_task", "Dock: uygulamanın görevini sonlandır"),
     internal("dock_badges", "Dock: bildirim rozetleri"),
     internal("island_glass", "Ada: buzlu cam açık mı"),
     internal("island_shot", "Ada: cam için arkadaki ekranın küçük örneği"),
+    internal("cember_content", "Çember menünün listesi"),
+    internal("cember_opening", "Çember menünün yeri"),
+    internal("cember_close", "Çember menüyü kapat"),
+    internal("cember_frame", "Çember menünün ilk karesi"),
+    internal("cember_icon", "Çember menü öğesinin simgesi"),
+    internal("cember_pick", "Çember menüden seçim"),
+    internal("cember_live", "Çember menü: oturum, proje ve istem adları"),
+    internal("cember_edit_open", "Çember menü ayarı: listeyi düzenlemeye aç"),
+    internal("cember_edit_apps", "Çember menü ayarı: eklenebilecek uygulamalar"),
+    internal("cember_edit_icon", "Çember menü ayarı: uygulama simgesi"),
+    internal("cember_edit_pick", "Çember menü ayarı: dosya ya da klasör seçici"),
+    internal("cember_edit_web", "Çember menü ayarı: web adresini denetle"),
+    internal("cember_edit_first", "Çember menü ayarı: önerilen düzen"),
+    internal("cember_edit_save", "Çember menü ayarı: listeyi kaydet"),
+    internal("cember_edit_close", "Çember menü ayarı: düzenlemeyi bitir"),
     internal("ask_hide", "Sor çubuğunu gizle"),
     internal("ask_size", "Sor çubuğu boyu"),
     internal("ask_send", "Sor çubuğundan soru gönder"),
@@ -329,6 +355,8 @@ pub const ACTIONS: &[Action] = &[
     internal("dock_editing", "Dock: karo düzenleme kipi açık mı"),
     internal("dock_tiles", "Dock: karoların sırası ve ayarları"),
     internal("dock_ai_focus", "Dock: ilgi isteyen AI oturumunun penceresini öne getir"),
+    internal("dock_ai_rows", "Dock: Zody panelinin adsız oturum satırları"),
+    internal("dock_ai_go", "Dock: panelde seçilen oturumun penceresini öne getir"),
     internal("widgets_agents", "Widget: AI durumu özeti"),
     internal("widgets_drawer_hidden", "Widget çekmecesi kapandı"),
     internal("widgets_drawer_view", "Widget çekmecesi: hangi kenarda ve hangi widget'la açık"),
@@ -367,6 +395,8 @@ pub const ACTIONS: &[Action] = &[
     internal("launcher_apps", "Arama çubuğu: Başlat menüsü uygulamaları"),
     internal("launcher_open", "Arama çubuğu: uygulamayı aç"),
     internal("launcher_icon", "Arama çubuğu: uygulama simgesi"),
+    internal("launcher_settings", "Arama çubuğu: Windows ayarları"),
+    internal("launcher_setting_open", "Arama çubuğu: Windows ayarını aç"),
     internal("launcher_release", "Arama çubuğu: dizini bırak"),
     internal("launcher_web", "Arama çubuğu: tarayıcıda ara"),
     internal("launcher_url", "Arama çubuğu: adresi aç"),
@@ -484,7 +514,7 @@ fn valid_time(s: &str) -> bool {
 }
 
 fn check(arg: &Arg, value: &Value) -> Result<Value, String> {
-    let bad = || format!("{}: geçersiz değer.", arg.label);
+    let bad = || trf!("{0}: geçersiz değer.", tr(arg.label));
     match arg.kind {
         Kind::Bool => value.as_bool().map(Value::from).ok_or_else(bad),
         Kind::Int { min, max } => value.as_i64().filter(|n| (min..=max).contains(n)).map(Value::from).ok_or_else(bad),
@@ -505,16 +535,16 @@ pub fn validate(action: &Action, args: &Value) -> Result<Map<String, Value>, Str
     let given = match args {
         Value::Null => &empty,
         Value::Object(map) => map,
-        _ => return Err("Argümanlar nesne olmalı.".into()),
+        _ => return Err(tr("Argümanlar nesne olmalı.").into()),
     };
     if let Some(unknown) = given.keys().find(|k| !action.args.iter().any(|a| a.name == k.as_str())) {
-        return Err(format!("Bilinmeyen argüman: {unknown}"));
+        return Err(trf!("Bilinmeyen argüman: {0}", unknown));
     }
     let mut clean = Map::new();
     for arg in action.args {
         match given.get(arg.name) {
             None | Some(Value::Null) if arg.optional => {}
-            None | Some(Value::Null) => return Err(format!("{} eksik.", arg.label)),
+            None | Some(Value::Null) => return Err(trf!("{0} eksik.", tr(arg.label))),
             Some(value) => {
                 clean.insert(arg.name.into(), check(arg, value)?);
             }
@@ -530,15 +560,15 @@ pub fn describe(action: &Action, args: &Map<String, Value>) -> String {
         .iter()
         .filter_map(|arg| {
             let value = match args.get(arg.name)? {
-                Value::Bool(true) => "evet".to_owned(),
-                Value::Bool(false) => "hayır".to_owned(),
+                Value::Bool(true) => tr("evet").to_owned(),
+                Value::Bool(false) => tr("hayır").to_owned(),
                 Value::String(s) => s.chars().take(300).collect(),
                 other => other.to_string(),
             };
-            Some(format!("{}: {value}", arg.label))
+            Some(format!("{}: {value}", tr(arg.label)))
         })
         .collect();
-    if parts.is_empty() { action.title.to_owned() } else { format!("{} · {}", action.title, parts.join(", ")) }
+    if parts.is_empty() { tr(action.title).to_owned() } else { format!("{} · {}", tr(action.title), parts.join(", ")) }
 }
 
 /// Denetlenmiş bir eylemin hangi komutla, hangi argümanla çağrılacağı. Komutun kendisi `mod.rs`'te.
@@ -553,12 +583,12 @@ pub enum Call {
 /// Denetlenmiş argümanlardan çağrıyı kurar. `Internal` eylem burada da reddedilir.
 pub fn plan(action: &Action, args: Map<String, Value>) -> Result<Call, String> {
     if action.risk == Risk::Internal {
-        return Err("Bu eylem Zody'ye kapalı.".into());
+        return Err(tr("Bu eylem Zody'ye kapalı.").into());
     }
     if action.command == "source_action" {
         // "sources.mark_read" → source_action(action: "mark_read")
         let mut args = args;
-        let verb = action.name.strip_prefix("sources.").ok_or("Bilinmeyen eylem.")?;
+        let verb = action.name.strip_prefix("sources.").ok_or(tr("Bilinmeyen eylem."))?;
         args.insert("action".into(), json!(verb));
         return Ok(Call::Direct { command: action.command, args });
     }
@@ -577,7 +607,7 @@ pub fn plan(action: &Action, args: Map<String, Value>) -> Result<Call, String> {
         "today.timer_reset" => "timerReset",
         "today.focus_start" => "focusStart",
         "today.focus_stop" => "focusStop",
-        _ => return Err("Bilinmeyen eylem.".into()),
+        _ => return Err(tr("Bilinmeyen eylem.").into()),
     };
     let mut body = args;
     body.insert("op".into(), json!(op));

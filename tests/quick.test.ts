@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { asUrl, MAX_ITEMS, quickResults, score, type QuickSources } from '../src/lib/quick';
+import { asUrl, MAX_ITEMS, MAX_WINDOWS, quickResults, score, windowsHits, windowsScore, type QuickSources, type WinSetting } from '../src/lib/quick';
 
 const src: QuickSources = {
   apps: [
-    { id: 'a1', name: 'Notepad++', folder: '' },
-    { id: 'a2', name: 'Visual Studio Code', folder: 'Visual Studio Code' },
-    { id: 'a3', name: 'Discord', folder: 'Discord Inc' },
-    { id: 'a4', name: 'Google Chrome', folder: '' },
-    { id: 'a5', name: 'Görev Zamanlayıcı', folder: 'Windows Araçları' },
+    { id: 'a1', name: 'Notepad++', note: '' },
+    { id: 'a2', name: 'Visual Studio Code', note: '' },
+    { id: 'a3', name: 'Discord', note: '' },
+    { id: 'a4', name: 'Google Chrome', note: '' },
+    { id: 'a5', name: 'Görev Zamanlayıcı', note: '' },
   ],
   shortcuts: [{ id: 's1', name: 'Notlar' }],
   settings: [
@@ -53,12 +53,35 @@ describe('arama çubuğu: sonuçlar', () => {
 
   it('adres önce gelir; satır sayısı sınırlı', () => {
     expect(quickResults('github.com', src).items[0]).toMatchObject({ kind: 'url', id: 'https://github.com' });
-    const many: QuickSources = { ...src, apps: Array.from({ length: 30 }, (_, i) => ({ id: `x${i}`, name: `App ${i}`, folder: '' })) };
+    const many: QuickSources = { ...src, apps: Array.from({ length: 30 }, (_, i) => ({ id: `x${i}`, name: `App ${i}`, note: '' })) };
     expect(quickResults('app', many).items.length).toBe(MAX_ITEMS);
   });
 
   it('boş sorgu boş', () => {
     expect(quickResults('   ', src)).toEqual({ calc: null, items: [] });
+  });
+});
+
+describe('arama: Windows ayarları', () => {
+  const win = (name: string, hint = 'Windows ayarı', words = ''): WinSetting => ({ id: name, name, hint, words });
+  const list = [win('Güç planı seçin', 'Güç Seçenekleri', 'plan;dengeli;tasarruf;power'), win('Güç, uyku ve pil ayarları'), win('Fare ayarlarını değiştir', 'Fare', 'işaretçi;mouse'), win('Discord bildirimleri')];
+
+  it('"güç" yazınca güç planı çıkar, tarayıcı sonda', () => {
+    const r = quickResults('güç', { ...src, windows: list });
+    expect(r.items.map(i => `${i.kind}:${i.title}`)).toEqual(['winset:Güç planı seçin', 'winset:Güç, uyku ve pil ayarları', 'web:Tarayıcıda ara']);
+    expect(r.items[0]).toMatchObject({ id: 'Güç planı seçin', hint: 'Güç Seçenekleri' });
+  });
+  it('ad, sonra adındaki sözcükler, sonra Windows’un sözcükleri', () => {
+    expect(windowsScore(list[0]!, 'guc plani')).toBe(78);
+    expect(windowsScore(list[0]!, 'seçin güç')).toBe(40);
+    expect(windowsScore(list[0]!, 'power')).toBe(20);
+    expect(windowsScore(list[2]!, 'mouse ayar')).toBe(20);
+    expect(windowsScore(list[0]!, 'fare')).toBe(0);
+    expect(windowsScore(list[0]!, 'g')).toBe(0);
+  });
+  it('uygulama eşit puanda önce, ayar sayısı sınırlı', () => {
+    expect(quickResults('disc', { ...src, windows: list }).items.map(i => i.kind)).toEqual(['app', 'winset', 'web']);
+    expect(windowsHits(Array.from({ length: 30 }, (_, i) => win(`Ses ${i}`)), 'ses')).toHaveLength(MAX_WINDOWS);
   });
 });
 

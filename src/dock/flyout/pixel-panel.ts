@@ -89,6 +89,7 @@ export const MENU_PIXELS: Readonly<Record<string, PixelIcon>> = {
   open: 'ne',
   file: 'file',
   close: 'x',
+  end: 'bang',
 };
 
 /** Widget panelindeki satırların simgeleri. */

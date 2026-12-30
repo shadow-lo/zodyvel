@@ -1,5 +1,6 @@
 // Dosya rafı (Özellikler → "Dosya rafı"): saf yardımcılar. Sürükle-bırak işini Rust yapar (src-tauri/src/shelf.rs).
 
+import { fixed } from './format';
 import type { AgentSession, PhoneXfer, ShelfItem, ShelfSent } from './types';
 
 /** Raftan dışarı sürükleme bu kadar piksel kımıldayınca başlar (tıklama sürükleme sayılmaz). */
@@ -78,7 +79,7 @@ export function sizeText(bytes: number): string {
     value /= 1024;
     i++;
   }
-  return `${value.toFixed(value >= 100 ? 0 : 1).replace('.', ',')} ${units[i]}`;
+  return `${fixed(value, value >= 100 ? 0 : 1)} ${units[i]}`;
 }
 
 /** 0–100; boyut bilinmiyorsa 0. */

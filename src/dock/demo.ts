@@ -1,5 +1,6 @@
 // Yalnız tarayıcı önizlemesi (pnpm dev, /dock.html): örnek uygulamalar ve tepsi. Uygulama derlemesine girmez.
 import { pixelToneById } from '../lib/pixel';
+import type { AiRow } from './panel-view';
 import { defaultSettings, type Settings } from '../lib/types';
 
 /** Adresteki `tema`, `zemin` ve `piksel` ile örnek ayarlar (panel ve menü). */
@@ -26,6 +27,14 @@ export const demoItems = [
   { key: 'uc', pinId: null, name: 'Terminal', windows: [6], active: false, flashing: false },
 ];
 
+/** Zody panelinin adsız satırları: `?ai=bos` oturumsuz, `?ai=cok` altı oturum. */
+export function demoAiRows(): AiRow[] {
+  const now = Date.now();
+  const mode = new URLSearchParams(location.search).get('ai');
+  const all = (['waiting_approval', 'running', 'done', 'error', 'waiting_input', 'running'] as const).map((status, i) => ({ key: i + 1, no: i + 1, status, statusSince: now - (i * 4 + 2) * 60_000, lastSeen: now, holding: false, busy: true }));
+  return mode === 'bos' ? [] : mode === 'cok' ? all : all.slice(0, 3);
+}
+
 export const demoTray = [{ id: 'x', label: 'Örnek', promoted: false, icon: null }];
 
 const row = (id: string, icon: string, label: string, danger = false) => ({ id, icon, label, danger });
@@ -43,6 +52,7 @@ export const demoMenu = {
     { title: 'Görevler', rows: [row('jump|0', 'open', 'Yeni gizli pencere')] },
     { title: 'Son kullanılanlar', rows: [row('doc|0', 'file', 'rapor.pdf'), row('doc|1', 'file', 'plan.html')] },
     { title: null, rows: [row('close|a', 'close', 'Bütün pencereleri kapat', true)] },
+    { title: null, rows: [row('end|a', 'end', 'Görevi sonlandır', true)] },
   ],
 };
 

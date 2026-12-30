@@ -351,6 +351,7 @@
     gap: 6px;
   }
   .seg {
+    min-width: 0;
     display: inline-flex;
     padding: 2px;
     border-radius: 10px;
@@ -358,6 +359,10 @@
   }
   .seg button {
     padding: 3px 10px;
+    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     border-radius: 8px;
     font-size: var(--fs-12);
     color: var(--text-3);
@@ -367,6 +372,7 @@
     color: var(--text);
   }
   .dn {
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -387,7 +393,22 @@
     min-width: 64px;
     white-space: nowrap;
   }
+  /* Uzun gün/ay adlarında (Türkçe dışında) iki seçenek de tam okunsun: boşluklar kısılır. */
+  :global(html:not([lang='tr'])) .seg button {
+    padding: 3px 5px;
+  }
+  :global(html:not([lang='tr'])) .dn .dt {
+    min-width: 0;
+  }
+  :global(html:not([lang='tr'])) .dn button {
+    padding: 2px 2px;
+  }
+  :global(html:not([lang='tr'])) .row .grow {
+    margin-left: -12px;
+  }
   .add {
+    flex: none;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     gap: 4px;

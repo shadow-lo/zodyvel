@@ -1,13 +1,13 @@
 [package]
 name = "zodyvel"
-version = "0.13.3"
+version = "0.13.4"
 description = "Zodyvel: AI ajanları, müzik ve sistem yükü için hafif Windows adası"
 edition = "2024"
 publish = false
 default-run = "zodyvel"
 
 [workspace]
-members = ["hook", "phone-proto"]
+members = ["hook", "phone-proto", "ring-core"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -23,6 +23,8 @@ serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 zodyvel-hook = { path = "hook" }
 # Telefon köprüsü (Plan 3 · T2): Noise kanalı, eşleştirme, imzalı eylemler (kendi sınamaları kutuda).
 zodyvel-phone-proto = { path = "phone-proto" }
+# Çember menünün veri biçimi ve ekran yerleşimi; işletim sistemine ve Zodyvel'e bağlı değil.
+ring-core = { path = "ring-core" }
 # Tauri zaten derliyor; kapak resmini data: adresine çevirmek için.
 base64 = "0.23"
 # Uzaktan Kontrol ekran görüntüsü (Faz 14a): PNG kodlama. Cargo.lock'ta zaten var (Tauri kullanıyor).
@@ -56,17 +58,24 @@ windows = { version = "0.62", features = [
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Dwm",
   # W5: GPU kartları ve VRAM (DXGI).
   "Win32_Graphics_Dxgi",
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  # Kamera noktası: hangi süreç görüntü alıyor (privacy.rs).
+  "Win32_Media_MediaFoundation",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Security_Credentials",
   # Yapılacaklar dosyası DPAPI ile şifreli (Z6).
   "Win32_Security_Cryptography",
+  # Aramalar: Discord sürecinin imzası (calls/uia.rs).
+  "Win32_Security_WinTrust",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
   "Win32_Storage_FileSystem",
   # Dock: paketli uygulamanın AUMID'si (GetApplicationUserModelId).
   "Win32_Storage_Packaging_Appx",

@@ -7,9 +7,12 @@
 //! Paket kimliği konusu: sonuç `real_listener` (ignore) testinde gerçekten denendi; ayrıntı rapor/devir notunda.
 //! Tauri komutları `widgets.rs`'te (Dock takvim paneli). Bildirim metni log'a yazılmaz (sert kural 6).
 
+use std::sync::{Arc, Mutex, Once};
+
 use serde::Serialize;
 use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
+use crate::lang::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,7 +107,7 @@ fn read_one(n: &UserNotification) -> windows::core::Result<Notif> {
 fn allowed_listener() -> Result<UserNotificationListener, String> {
     let l = listener()?;
     if l.GetAccessStatus().map(map_access).map_err(|e| describe_error(&e))? != Access::Allowed {
-        return Err("Bildirimlere erişim izni yok.".into());
+        return Err(tr("Bildirimlere erişim izni yok.").into());
     }
     Ok(l)
 }
@@ -128,31 +131,72 @@ pub fn list() -> Result<Vec<Notif>, String> {
     Ok(out)
 }
 
-/// `NotificationChanged` aboneliği (Dock rozetleri, yalnız dock açıkken). Bırakılınca abonelik kaldırılır.
-/// Paketsiz exe'de Windows aboneliği reddedebilir; o zaman `start` hata döner, çağıran seyrek yoklamaya geçer.
-pub struct Watch {
+type OnChange = Arc<dyn Fn() + Send + Sync>;
+
+/// Windows'taki tek `NotificationChanged` aboneliği; tüketicisi kalmayınca kaldırılır.
+struct Hub {
     listener: UserNotificationListener,
     token: i64,
+}
+
+/// Abonelik ve sıradaki tüketici numarası. Windows'un çağrısı bu kilidi almaz (`SUBS` yeter): kaldırırken beklenmez.
+static HUB: Mutex<(Option<Hub>, u64)> = Mutex::new((None, 0));
+static SUBS: Mutex<Vec<(u64, OnChange)>> = Mutex::new(Vec::new());
+
+/// Bildirim değişikliği dinleyicisi. İki tüketicisi var (Dock rozetleri ve adadaki bildirimler), Windows'ta tek
+/// abonelik kullanırlar; bırakılınca dinleyici, sonuncusu bırakılınca abonelik kalkar.
+/// Paketsiz exe'de Windows aboneliği reddedebilir; o zaman `start` hata döner, çağıran seyrek yoklamaya geçer.
+pub struct Watch {
+    id: u64,
 }
 
 impl Watch {
     /// İzin varsa abone olur; `changed` her bildirim eklenip kaldırılınca (Windows iş parçacığında) çağrılır.
     pub fn start(changed: impl Fn() + Send + Sync + 'static) -> Result<Watch, String> {
-        use windows::Foundation::TypedEventHandler;
+        let mut hub = HUB.lock().unwrap_or_else(|p| p.into_inner());
+        // İzin geri alınmış olabilir: abonelik dursa da yeniden bakılır.
         let listener = allowed_listener()?;
-        let handler = TypedEventHandler::new(move |_, _| {
-            changed();
-            Ok(())
-        });
-        let token = listener.NotificationChanged(&handler).map_err(|e| describe_error(&e))?;
-        Ok(Watch { listener, token })
+        if hub.0.is_none() {
+            hub.0 = Some(subscribe(listener)?);
+        }
+        hub.1 += 1;
+        let id = hub.1;
+        SUBS.lock().unwrap_or_else(|p| p.into_inner()).push((id, Arc::new(changed)));
+        Ok(Watch { id })
     }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        let _ = self.listener.RemoveNotificationChanged(self.token);
+        let mut hub = HUB.lock().unwrap_or_else(|p| p.into_inner());
+        let empty = {
+            let mut subs = SUBS.lock().unwrap_or_else(|p| p.into_inner());
+            subs.retain(|(id, _)| *id != self.id);
+            subs.is_empty()
+        };
+        if empty && let Some(h) = hub.0.take() {
+            let _ = h.listener.RemoveNotificationChanged(h.token);
+        }
     }
+}
+
+fn subscribe(listener: UserNotificationListener) -> Result<Hub, String> {
+    use windows::Foundation::TypedEventHandler;
+    // Abonelik, onu kuran iş parçacığından uzun yaşayabilir: COM alanı o bitince kapanmasın (bir kez, uygulama boyunca).
+    static MTA: Once = Once::new();
+    MTA.call_once(|| {
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+    });
+    let handler = TypedEventHandler::new(|_, _| {
+        // Kilit altında çağrılmaz: tüketici bu sırada kendini bırakabilir.
+        let subs: Vec<OnChange> = SUBS.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(_, f)| f.clone()).collect();
+        for changed in subs {
+            changed();
+        }
+        Ok(())
+    });
+    let token = listener.NotificationChanged(&handler).map_err(|e| describe_error(&e))?;
+    Ok(Hub { listener, token })
 }
 
 #[cfg(test)]

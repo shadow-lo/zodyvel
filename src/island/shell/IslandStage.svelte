@@ -21,7 +21,12 @@
   });
 </script>
 
-{#if scene === 'search'}
+{#if s.compact && scene !== 'write' && (scene === 'search' || level === 1)}
+  <!-- Sade: kısa çubuk ve tek küçük ekran (views/sade/). Her ekran kabuğu alır, yalnız kendi verisini okur. -->
+  {@render compactBar(scene === 'search' ? 'search' : t)}
+  {@const Small = lazy(scene === 'search' ? 'sadeSearch' : s.compactView(t))}
+  {#if Small}<Small {s} {ctx} />{/if}
+{:else if scene === 'search'}
   <!-- Arama çubuğu (F6): simge çubuğu ve mini AI'nın yerini alır. -->
   {@const Search = lazy('search')}
   {#if Search}<Search onclose={s.back} onsize={(h: number) => (s.searchH = h)} />{/if}
@@ -31,7 +36,9 @@
   {#if Write}<Write {ctx} onback={s.back} />{/if}
 {:else}
   <!-- Sade B Ü1: üst çubuk her açık ekranda; uygulamalar sağında, alt sayfalar yalnız ayrıntıda ikinci satırda. -->
-  {#if s.flat}
+  {#if s.compact}
+    {@render compactBar(t)}
+  {:else if s.flat}
     <!-- T2 Sekmeler teması: tek sıra simge, grup ve alt sayfa yok. -->
     <TabsBar
       {ctx}
@@ -119,7 +126,7 @@
       {@const Detail = lazy('detailAI')}
       {#if Detail}<Detail {ctx} onwrite={s.writeOn ? r.write : undefined} />{/if}
     {/if}
-  {:else}
+  {:else if t !== 'github' && t !== 'more'}
     <!-- K11: sabit sekmeler tek ekrandır; hepsi ayrıntı kipinde çizilir. -->
     {@const Screen = lazy(t)}
     {#if Screen}
@@ -149,3 +156,7 @@
     {/if}
   {/if}
 {/if}
+
+{#snippet compactBar(here: Tab | 'search')}
+  <TabsBar {ctx} tab={t} compact={{ bar: s.sade.bar, here, home: s.atHome }} onsub={r.goSub} onmore={() => s.pick('more')} oncycle={r.cycle} onlaunch={() => s.send({ type: 'outside' })} onmanage={() => s.pick('apps')} />
+{/snippet}

@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use tauri::AppHandle;
 
 use super::tools::{self, Yanit};
+use crate::lang::tr;
 use crate::actions::rules::Tur;
 use crate::actions::spec::{self, Erisim};
 use crate::actions::{self, Outcome, access};
@@ -73,8 +74,8 @@ fn rastgele_jeton() -> String {
 
 impl Sunucu {
     pub fn baslat(app: &AppHandle) -> Result<Self, String> {
-        let dinleyici = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| "Yerel araç sunucusu açılamadı.".to_owned())?;
-        let adres = dinleyici.local_addr().map_err(|_| "Yerel araç sunucusu adresi okunamadı.".to_owned())?;
+        let dinleyici = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| tr("Yerel araç sunucusu açılamadı.").to_owned())?;
+        let adres = dinleyici.local_addr().map_err(|_| tr("Yerel araç sunucusu adresi okunamadı.").to_owned())?;
         let (jeton, dur, tur) = (rastgele_jeton(), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Tur::default())));
         let (app2, jeton2, dur2, tur2) = (app.clone(), jeton.clone(), dur.clone(), tur.clone());
         let acik = Arc::new(AtomicUsize::new(0));
@@ -101,7 +102,7 @@ impl Sunucu {
                     }
                 }
             })
-            .map_err(|_| "Yerel araç sunucusu başlatılamadı.".to_owned())?;
+            .map_err(|_| tr("Yerel araç sunucusu başlatılamadı.").to_owned())?;
         Ok(Self { adres, jeton, dur, tur })
     }
 

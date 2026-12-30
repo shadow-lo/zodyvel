@@ -59,6 +59,8 @@
     outline-offset: 2px;
   }
   .grid button {
+    text-align: center;
+    overflow-wrap: anywhere;
     height: 74px;
     display: grid;
     place-content: center;

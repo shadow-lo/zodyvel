@@ -18,11 +18,13 @@
   import { sessionDots } from '../../lib/cockpit';
   import type { AppShortcut } from '../../lib/types';
   import BarApps from './BarApps.svelte';
+  import BarPrivacy from './BarPrivacy.svelte';
+  import { privacyTone } from '../../lib/privacy.svelte';
   import { tabDef, type Tab } from '../../lib/tabs';
   import { wheelStep } from '../../lib/groups';
   import { data, openSettings, unfoldApprovals, type IslandContext } from '../../lib/store.svelte';
   import { hub, hubOn } from '../../lib/sources.svelte';
-  import { barSource } from '../bar';
+  import { bar, barSource } from '../bar';
   import { usePixel } from '../../lib/pixel-look';
   import { pixelPop } from '../pixel-pop';
   import TabIcon from './TabIcon.svelte';
@@ -40,12 +42,18 @@
     apps?: AppShortcut[];
     onlaunch: () => void;
     onmanage: () => void;
+    /** Sade: çubuktaki sekmeler ve açık ekran; çubukta olmayan ekranın simgesi ve adı "…" yerinde yazar.
+     *  `home`: ilk sekme şu an Ana sayfa (lib/sade.ts firstIsHome). */
+    compact?: { bar: Tab[]; here: Tab | 'search'; home?: boolean };
+    onmore?: () => void;
   }
-  let { ctx, tab, onsub, onsearch, oncycle, apps = [], onlaunch, onmanage }: Props = $props();
+  let { ctx, tab, onsub, onsearch, oncycle, apps = [], onlaunch, onmanage, compact, onmore }: Props = $props();
 
   const github = $derived(hubOn() && data.settings.features.sourceGithub);
-  const items = $derived(barItems(data.settings.modules.order, ctx.tabs, github));
-  const here = $derived(currentItem(tab, barSource(tab)));
+  const items = $derived<BarItem[]>(compact ? compact.bar : barItems(data.settings.modules.order, ctx.tabs, github));
+  const here = $derived<BarItem | 'search'>(compact?.here ?? currentItem(tab, barSource(tab)));
+  /** Sade: açık ekran ızgaradan geldi (ya da ızgaranın kendisi). */
+  const inMore = $derived(compact !== undefined && !items.includes(here as BarItem));
 
   /** AI sekmesindeki oturum noktaları. */
   const MAX_TAB_DOTS = 4;
@@ -55,11 +63,13 @@
   // sayısı oynamasın). Kalan yere sabit uygulamalar, sekmelere de onlardan artan yer.
   let wide = $state(0);
   let room = $state(0);
+  /** Simge sırasının gerçek genişliği: aralar ya da ad sonradan değişince işaret yeniden ölçülür. */
+  let span = $state(0);
   const extra = $derived(NAME_ROOM + dotsRoom(dots.length));
   /** Sağdaki ayraç ve araç simgeleri (34 px'lik kutular) ile çubuğun kenar payları. */
-  const tools = $derived(26 + 15 + 34 * (1 + (onsearch ? 1 : 0) + (ctx.folded.length ? 1 : 0)));
+  const tools = $derived(26 + 15 + 34 * (1 + (onsearch ? 1 : 0) + (ctx.folded.length ? 1 : 0)) + (privacyTone() ? 22 : 0));
   const pins = $derived(wide ? pinCount(apps.length, items.length, wide - tools - extra) : 0);
-  const lay = $derived(fit(items.length, room ? room - extra : 9999));
+  const lay = $derived(compact ? { shown: items.length, more: false, gap: 4 } : fit(items.length, room ? room - extra : 9999));
   const shown = $derived(items.slice(0, lay.shown));
   const hidden = $derived(items.slice(lay.shown));
 
@@ -89,7 +99,7 @@
   });
   // İşaret seçili düğmenin yerini ve genişliğini alır (seçili görünmüyorsa "…" düğmesinin); genişlik canlanmaz.
   $effect(() => {
-    void [here, shown.length, lay.gap, dots.length];
+    void [here, shown.length, lay.gap, dots.length, span];
     if (!room) return;
     let raf = 0;
     let dead = false;
@@ -114,7 +124,14 @@
   let menu = $state(false);
   function go(item: BarItem) {
     menu = false;
-    if (item !== here) onsub(item);
+    if (item === here) return;
+    if (compact) bar.dir = !inMore && items.indexOf(item) > items.indexOf(here as BarItem) ? 1 : -1;
+    onsub(item);
+  }
+  function more() {
+    if (here === 'more') return;
+    bar.dir = inMore ? -1 : 1;
+    onmore?.();
   }
 
   // Dikkat isteyen simge: küçük gri nokta; onay bekleyen AI'da sarı (durum rengi).
@@ -127,8 +144,10 @@
     modes: Boolean(ctx.modeDone),
     shelf: data.shelfDrag !== null,
   });
-  const title = (item: BarItem) => itemTitle(item, item === 'github' ? 'GitHub' : tabDef(item).title);
-  const name = (item: BarItem) => itemName(item, title(item));
+  const atHome = (item: BarItem | 'search') => item === 'ai' && compact?.home === true;
+  const title = (item: BarItem) => (atHome(item) ? 'Ana sayfa' : itemTitle(item, item === 'github' ? 'GitHub' : tabDef(item).title));
+  const name = (item: BarItem) => (atHome(item) ? 'Ana sayfa' : itemName(item, title(item)));
+  const moreName = $derived(here === 'search' ? 'Ara' : name(here));
   const label = (item: BarItem) =>
     title(item) + (item === 'ai' && dots.length ? `, ${ctx.agents.length} oturum` : '') + (item === 'ai' && waiting ? ', onay bekliyor' : busy[item] ? ', yeni' : '');
 
@@ -158,16 +177,16 @@
 <svelte:window {onkeydown} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<nav class="tbar" aria-label="Ada bölümleri" bind:this={nav} bind:clientWidth={wide} onwheel={oncycle ? onwheel : undefined}>
+<nav class="tbar" class:small={compact} aria-label="Ada bölümleri" bind:this={nav} bind:clientWidth={wide} onwheel={oncycle ? onwheel : undefined}>
   <div class="row" bind:clientWidth={room}>
-    <div class="items" style:--gap="{lay.gap}px" bind:this={row}>
+    <div class="items" style:--gap="{lay.gap}px" bind:this={row} bind:clientWidth={span}>
       {#if ind !== null}
         <span class="ind" class:glide style:width="{indW}px" style:transform="translateX({ind}px)" aria-hidden="true"></span>
       {/if}
       {#each shown as item (item)}
         {@const on = here === item}
         <button class="ic" class:on class:named={on} aria-pressed={on} aria-label={label(item)} onclick={() => go(item)}>
-          <TabIcon name={item} />
+          <TabIcon name={atHome(item) ? 'home' : item} />
           {#if on}<span class="nm once">{name(item)}</span>{/if}
           {#if item === 'ai' && dots.length}
             <span class="ss" aria-hidden="true">{#each dots as c, i (i)}<i style:--d={c}></i>{/each}</span>
@@ -179,8 +198,14 @@
           {#if !on}<span class="tip" aria-hidden="true">{title(item)}</span>{/if}
         </button>
       {/each}
+      {#if compact}
+        <button class="ic" class:on={inMore} class:named={inMore} aria-pressed={here === 'more'} aria-label={inMore && here !== 'more' ? `${moreName}, diğer sekmelere dön` : 'Diğer sekmeler'} onclick={more}>
+          <TabIcon name={inMore ? here : 'more'} />
+          {#if inMore}<span class="nm once">{moreName}</span>{:else}<span class="tip" aria-hidden="true">Diğer sekmeler</span>{/if}
+        </button>
+      {/if}
       {#if lay.more}
-        <button class="ic" class:on={hidden.includes(here)} title="Diğer sekmeler" aria-label="Diğer sekmeler" aria-expanded={menu} onclick={() => (menu = !menu)}>
+        <button class="ic" class:on={hidden.includes(here as BarItem)} title="Diğer sekmeler" aria-label="Diğer sekmeler" aria-expanded={menu} onclick={() => (menu = !menu)}>
           <TabIcon name="more" />
           {#if hidden.some(i => busy[i] || (i === 'ai' && waiting))}<span class="dot" aria-label="yeni"></span>{/if}
         </button>
@@ -188,16 +213,17 @@
     </div>
   </div>
   {#if pins}<BarApps {apps} {onlaunch} {onmanage} max={pins} />{/if}
-  <span class="sep" aria-hidden="true"></span>
+  {#if !compact || ctx.folded.length}<span class="sep" aria-hidden="true"></span>{/if}
   {#if ctx.folded.length}
     <button class="ic" title="Katlanan onay kartını geri aç ({ctx.folded.length})" aria-label="Katlanan onay kartını geri aç" onclick={() => (unfoldApprovals(), onsub('ai'))}>
       <TabIcon name="ai" /><span class="dot wait"></span>
     </button>
   {/if}
+  <BarPrivacy />
   {#if onsearch}
     <button class="ic" title="Ara" aria-label="Ara" onclick={onsearch}><TabIcon name="search" /></button>
   {/if}
-  <button class="ic" title="Ayarlar" aria-label="Ayarlar" onclick={openSettings}><TabIcon name="settings" /></button>
+  {#if !compact}<button class="ic" title="Ayarlar" aria-label="Ayarlar" onclick={openSettings}><TabIcon name="settings" /></button>{/if}
   {#if menu && hidden.length}
     <div class="menu" role="menu">
       {#each hidden as item (item)}
@@ -256,6 +282,18 @@
     font-size: var(--fs-13);
     font-weight: 600;
     animation: name 160ms var(--ease) 60ms both;
+  }
+  /* Sade'nin 420 px çubuğu: uzun ad (Almanca, Rusça) kısalır, simge düşmez. */
+  .small .items {
+    min-width: 0;
+  }
+  .small .named {
+    flex: 0 1 auto;
+  }
+  .small .nm {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   @keyframes name {
     from {

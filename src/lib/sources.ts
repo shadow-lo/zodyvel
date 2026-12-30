@@ -257,6 +257,12 @@ export function ago(timeMs: number, now: number): string {
   return d === 1 ? 'dün' : `${d} g`;
 }
 
+/** Cümle içinde: "şimdi", "dün", "9 dk önce". */
+export function agoText(timeMs: number, now: number): string {
+  const a = ago(timeMs, now);
+  return a === 'şimdi' || a === 'dün' ? a : `${a} önce`;
+}
+
 /** Satırda hangi hesaptan geldiği: yalnız birden çok hesap bağlıyken, adresin "@" öncesi ("is", "kisisel").
  *  Aynı ön ada sahip iki hesap varsa (ad@gmail.com, ad@okul.edu) tam adres. */
 export function accountLabel(state: SourceState, item: SourceItem): string | null {

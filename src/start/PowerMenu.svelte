@@ -1,22 +1,23 @@
 <script lang="ts">
-  // Güç menüsü: Kilitle, Uyku, Yeniden başlat, Kapat. Son ikisi ikinci tıklama ister (model.ts pressPower); çift tıklama
-  // ve basılı tutulan Enter onay sayılmaz. Dışarı tıklama ve Esc kapatır.
+  // Güç menüsü: Kilitle, Uyku, Yeniden başlat, Kapat; Dock açıksa üstte "Dock’u kapat". Bir şey kapatanlar ikinci tıklama
+  // ister (model.ts pressPower); çift tıklama ve basılı tutulan Enter onay sayılmaz. Dışarı tıklama ve Esc kapatır.
   import { onMount } from 'svelte';
   import { play } from '../dock/flip';
   import type { MotionLevel } from '../lib/motion';
-  import { POWER, pressPower, type Armed, type PowerId } from './model';
+  import { powerItems, pressPower, type Armed, type PowerId } from './model';
   import StartIcon from './StartIcon.svelte';
 
-  let { motion, onrun, onclose }: { motion: MotionLevel; onrun: (id: PowerId) => void; onclose: () => void } = $props();
+  let { motion, dockOn, onrun, onclose }: { motion: MotionLevel; dockOn: boolean; onrun: (id: PowerId) => void; onclose: () => void } = $props();
 
-  const ICON = { lock: 'lock', sleep: 'sleep', restart: 'restart', shutdown: 'power' } as const;
+  const ICON = { dock: 'dock', lock: 'lock', sleep: 'sleep', restart: 'restart', shutdown: 'power' } as const;
   let el = $state<HTMLElement>();
   let armed = $state<Armed>(null);
 
   onMount(() => {
     if (!el) return;
     play(el, [{ transform: 'translateY(6px) scale(0.97)', opacity: 0 }, { transform: 'none', opacity: 1 }], 140, motion);
-    el.querySelector('button')?.focus({ preventScroll: true });
+    // Odak eskisi gibi Kilitle'de başlar; Dock düğmesine yukarı okla çıkılır.
+    el.querySelector<HTMLElement>('button:not(.dock)')?.focus({ preventScroll: true });
   });
 
   function press(id: PowerId) {
@@ -51,10 +52,17 @@
 <svelte:window onpointerdown={outside} />
 
 <div class="menu" bind:this={el} role="menu" tabindex="-1" aria-label="Güç" {onkeydown}>
-  {#each POWER as p (p.id)}
-    <button role="menuitem" class:armed={armed?.id === p.id} onclick={() => press(p.id)}>
-      <StartIcon name={ICON[p.id]} /><span>{p.name}</span>{#if armed?.id === p.id}<em role="status">Yine tıkla</em>{/if}
+  {#each powerItems(dockOn) as p (p.id)}
+    {@const ready = armed?.id === p.id}
+    <button role="menuitem" class:dock={p.id === 'dock'} class:armed={ready} onclick={() => press(p.id)}>
+      <StartIcon name={ICON[p.id]} />
+      {#if p.id === 'dock'}
+        <span>{p.name}{#if ready}<small role="status">Yine tıkla. Geri açmak için: Ayarlar › Widget ve Dock</small>{/if}</span>
+      {:else}
+        <span>{p.name}</span>{#if ready}<em role="status">Yine tıkla</em>{/if}
+      {/if}
     </button>
+    {#if p.id === 'dock'}<hr />{/if}
   {/each}
 </div>
 
@@ -85,6 +93,24 @@
     text-align: left;
     color: var(--text);
     font-size: 13.5px;
+  }
+  /* Hazırken alta yazı girer: menü yukarı uzar, ötekiler kıpırdamaz. */
+  .dock {
+    height: auto;
+    min-height: 40px;
+    padding-block: 8px;
+  }
+  small {
+    display: block;
+    margin-top: 2px;
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+  hr {
+    height: 1px;
+    margin: 5px 11px;
+    border: 0;
+    background: var(--wa-9);
   }
   button:hover,
   button:focus-visible {

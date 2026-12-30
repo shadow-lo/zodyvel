@@ -4,7 +4,7 @@
 // durur: kırpma ve Rust bölgesi kartı taşma payıyla baştan kapsar.
 import { tick, untrack } from 'svelte';
 import { call, inTauri } from '../../lib/ipc';
-import { FINISH_SIZE, IDLE_H, NOTCH_H, NOTCH_MIN_W, notchShown, notchWidth } from '../../lib/live';
+import { FINISH_SIZE, IDLE_H, IDLE_PV_W, NOTCH_H, NOTCH_MIN_W, notchShown, notchWidth } from '../../lib/live';
 import type { MotionLevel } from '../../lib/motion';
 import type { Notice } from '../../lib/notice';
 import type { ApprovalRequest } from '../../lib/types';
@@ -47,8 +47,8 @@ export class Stage {
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
   #blinkTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Çentiğin yerini başka bir şey aldı (ses göstergesi, şarj, uzaktan kontrol, tanıtım, Noel ağacı, kış daveti): bildirim bekler. */
-  covered = $derived.by(() => this.#s.notch.osdOn || this.#s.notch.chargeOn || this.#s.notch.remoteOn || this.#s.tour || this.#s.tree.holds || this.#s.winter.holds);
+  /** Çentiğin yerini başka bir şey aldı (ses göstergesi, şarj, uzaktan kontrol, tanıtım, kış daveti): bildirim bekler. */
+  covered = $derived.by(() => this.#s.notch.osdOn || this.#s.notch.chargeOn || this.#s.notch.remoteOn || this.#s.tour || this.#s.winter.holds);
   want = $derived.by(() => {
     if (this.#s.island.level > 0 || !this.#ready || !this.#s.visible || this.covered) return null;
     return this.mode === 'write' && this.card ? this.card : this.#s.notices.large;
@@ -104,7 +104,7 @@ export class Stage {
   get rest(): Size {
     const { view, width } = this.#s.notch;
     if (!notchShown(view)) return this.#s.dock ? HIDDEN : NOTCH;
-    if (!view.lead && !view.notice?.held && !view.notice?.small && !view.notice?.denied && !view.bubbles.length && !this.#s.notices.parked) return { w: NOTCH_MIN_W, h: IDLE_H };
+    if (!view.lead && !view.notice?.held && !view.notice?.small && !view.notice?.denied && !view.bubbles.length && !this.#s.notices.parked) return { w: this.#s.privacy ? IDLE_PV_W : NOTCH_MIN_W, h: IDLE_H };
     return { w: notchWidth(width || 120), h: NOTCH_H };
   }
 

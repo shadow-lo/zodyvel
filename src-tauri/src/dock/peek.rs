@@ -159,7 +159,7 @@ pub(super) fn ensure(app: &AppHandle) -> Result<WebviewWindow, String> {
     }
     let (w, h) = panel_size(1, CARD_W);
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("preview.html".into()))
-        .title("Zodyvel Dock önizleme")
+        .title(crate::lang::tr("Zodyvel Dock önizleme"))
         .inner_size(w, h)
         .decorations(false)
         .transparent(true)
@@ -366,7 +366,7 @@ pub fn dock_preview_focus(app: AppHandle, hwnd: u64) {
         return;
     }
     hide(&app);
-    win::bring_to_front(hwnd);
+    win::bring_to_front_soon(hwnd);
     super::winwatch::poke();
 }
 

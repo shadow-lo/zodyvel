@@ -52,6 +52,8 @@ export type IslandInput =
   | { type: 'write' }
   /** Sahnedeki ‹ ya da gönderimden sonra: mini AI'ya dönüş. */
   | { type: 'back' }
+  /** Küçük tema (Sade): büyük ekran gereği değişti (sığmayan istek geldi ya da cevaplandı); yalnız seviye yeniden bulunur. */
+  | { type: 'fit' }
   /** Arama çubuğu kısayolu: çubuğu açar; açıkken adayı kapatır. */
   | { type: 'search' };
 
@@ -61,9 +63,15 @@ const plain = ({ level, tab }: IslandState): IslandState => ({ level, tab });
 const closed = (state: IslandState): IslandState => ({ ...plain(state), level: 0 });
 
 /** T2 Sekmeler teması (`flat`): mini seviye yok; her sekme (AI dahil) açılınca doğrudan panel (seviye 2). Yazma
- *  sahnesi ve arama çubuğu kendi seviyelerinde kalır. `welcome` açıksa yalnız AI sekmesi mini (karşılama) kalır. */
-export function step(state: IslandState, input: IslandInput, flat = false, welcome = false): IslandState {
+ *  sahnesi ve arama çubuğu kendi seviyelerinde kalır. `welcome` açıksa yalnız AI sekmesi mini (karşılama) kalır.
+ *  `compact` (Sade): bütün sekmeler seviye 1'de; yalnız isteği küçük ekrana sığmayan bölüm (`big`: AI ya da Zody) seviye 2. */
+export function step(state: IslandState, input: IslandInput, flat = false, welcome = false, compact: { big: readonly Tab[] } | null = null): IslandState {
   const next = stepOnce(state, input);
+  if (compact) {
+    if (next.level === 0 || next.write || next.search) return next;
+    const level: Level = compact.big.includes(next.tab) ? 2 : 1;
+    return next.level === level ? next : { ...next, level };
+  }
   // `welcome` (Sekmeler › Açılış ekranı "Karşılama Ekranı"): ilk sekme (AI) mini kalır; karşılama ekranıdır, tıklayınca
   // AI ayrıntısı (seviye 2) açılır. Diğer sekmeler zaten sabit (seviye 2).
   if (flat && welcome && next.tab === 'ai') return next;
@@ -103,6 +111,7 @@ function stepOnce(state: IslandState, input: IslandInput): IslandState {
     case 'write':
       return { level: 1, tab: 'ai', write: true };
     case 'back':
+    case 'fit':
       return state;
   }
 }
@@ -113,6 +122,7 @@ function writing(state: IslandState, input: IslandInput): IslandState {
     case 'hover':
     case 'shrink':
     case 'attention':
+    case 'fit':
       return state;
     case 'escape':
     case 'back':
@@ -140,6 +150,7 @@ function searching(state: IslandState, input: IslandInput): IslandState {
     case 'shrink':
     case 'attention':
     case 'open':
+    case 'fit':
       return state;
     case 'write':
       return { level: 1, tab: 'ai', write: true };

@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Dock (D1 + D2): ekranın altında app bar olarak yer ayıran şerit (eskiz: design/secilen-dock-widget-ada.html).
-  // Zody · Başlat · arama | sabitler + açık uygulamalar | widget karoları | tepsi · ses · saat · güç. Üç görünüm:
-  // Kapsül (tek yüzen parça), Üç ada (üç yüzen parça), Çubuk (soldan sağa bant). İki boy: büyük (76 px) ve küçük
-  // (48 px, karolar dar). Bütün renkler temadan (lib/theme.ts, base.css --dock-*). Sabitler ortak liste
-  // (src/lib/pins.ts). Hareket yalnız transform/opacity ve yalnız bir şey değişince (flip.ts, kural 2).
-  // Ortak store.svelte.ts içe alınmaz: dock penceresinin izinleri (scripts/capabilities.mjs) yalnız burada ve widget
-  // verisinde (src/widgets/data.svelte.ts) geçen komutlarla sınırlı kalsın.
+  // Dock (D1 + D2): ekranın altında app bar olarak yer ayıran şerit (eskiz: design/secilen-dock-widget-ada.html). Zody
+  // · Başlat · arama | sabitler + açık uygulamalar | widget karoları | tepsi · ses · saat · güç. Dört görünüm: Kapsül
+  // (tek yüzen parça), Üç ada (üç yüzen parça), Köşeler (üç yüzen parça; karolar solda, Başlat ve sistem sağda,
+  // corners.ts), Çubuk (soldan sağa bant). İki boy: büyük (76 px) ve küçük (48 px, karolar dar). Bütün renkler temadan
+  // (lib/theme.ts, base.css --dock-*). Sabitler ortak liste (src/lib/pins.ts). Hareket yalnız transform/opacity ve
+  // yalnız bir şey değişince (flip.ts, kural 2). Ortak store.svelte.ts içe alınmaz: dock penceresinin izinleri
+  // (scripts/capabilities.mjs) yalnız burada ve widget verisinde (src/widgets/data.svelte.ts) geçen komutlarla sınırlı
+  // kalsın.
   import { onMount, tick, untrack } from 'svelte';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { call, callOrThrow, inTauri, on, send } from '../lib/ipc';
@@ -18,12 +19,14 @@
   import { defaultSettings, type Settings } from '../lib/types';
   import Zody from '../mascot/Zody.svelte';
   import type { ZodyMood } from '../lib/types';
-  import { drink, musicControl, openPlayer, openTab, todayOp, watchLimits, wd } from '../widgets/data.svelte';
+  import { drink, musicControl, todayOp, watchLimits, wd } from '../widgets/data.svelte';
   import { timerWidget, todosWidget } from '../widgets/model';
   import { useStreams } from '../widgets/streams.svelte';
   import { SnowShow } from './dock-snow';
   import DockSnow from './DockSnow.svelte';
   import DockTile from './DockTile.svelte';
+  import { layoutCorners } from './corners';
+  import { panelKind, panelTile, pressOf } from './panel-kind';
   import { dockLook, paintStrip, TILE_SNOW, type DockTheme, type Side } from './pixel-dock';
   import { CPU_KEEP, isHot, needed, type TileAct, type TileData } from './tile-view';
   import { cleanTiles, layoutTiles, lookOf, reorder, TILE_IDS, TILES, type Looks, type TileId } from './tiles';
@@ -89,9 +92,9 @@
     }
     shape = next;
   }
-  // Görünüm (D5): Kapsül ve Üç ada yüzer (uygulama büyütülünce alta gizlenir), Çubuk soldan sağa düz bant. Zemin düz
-  // ve opak: ekran örneği, bulanıklık ve katman yok. Eski Windows bulanıklığı açılışta kapatılır.
-  type Style = 'pill' | 'islands' | 'bar';
+  // Görünüm (D5): Kapsül, Üç ada ve Köşeler yüzer (uygulama büyütülünce alta gizlenir), Çubuk soldan sağa düz bant.
+  // Zemin düz ve opak: ekran örneği, bulanıklık ve katman yok. Eski Windows bulanıklığı açılışta kapatılır.
+  type Style = 'pill' | 'islands' | 'corners' | 'bar';
   let style = $state<Style>('pill');
   // Boy ve widget karoları; dock çekilince ya da sayfa gizlenince verileri de durur.
   type Prefs = { style?: Style; size?: 'large' | 'compact'; widgets?: string[]; looks?: Looks; searchButton?: boolean; theme?: DockTheme };
@@ -101,6 +104,8 @@
   let chosen = $state<TileId[]>([]);
   let looks = $state<Looks>({});
   let room = $state(0);
+  /** Köşeler'de uygulamalar iki yanın arasına sığmayınca düğmenin küçülen boyu; yoksa null. */
+  let tight = $state<number | null>(null);
   function prefs(p: Prefs) {
     style = p.style ?? 'pill';
     large = p.size !== 'compact';
@@ -210,29 +215,28 @@
     if (panelOpen && me === 'dock') send('dock://placed', Object.fromEntries(placed.map(t => [t.id, t.form])));
   });
 
-  const TABS = { ai: 'ai', music: 'music', weather: 'today', water: 'today', system: 'pc', todos: 'todos', timer: 'meters', github: 'zody', calendar: 'agenda' } as const;
-  /** Karoya tıklandı: ayarına göre ada ya da widget'ın kendi işi. Küçük düğmeler her zaman kendi işini yapar. */
+  /** Paneli açık karo (bu ekranın dock'unda); çerçevesi vurgulu durur. */
+  let openTile = $state<TileId | null>(null);
+  /** Karonun kendi paneli, karonun üstünde; aynı karoya tekrar basınca kapanır (Rust). */
+  const openPanel = (id: TileId) => openFlyout(`[data-tile="${id}"]`, panelKind(id));
+  /** Karoya tıklandı: ayarına göre paneli ya da widget'ın kendi işi. Küçük düğmeler her zaman kendi işini yapar;
+   *  yapılacak iş yoksa panel açılır. */
   function act(id: TileId, what: TileAct) {
-    if (what === 'press') {
-      const own = lookOf(looks, id).act;
-      if (own && id === 'ai') return void callOrThrow('dock_ai_focus').catch(() => openTab('ai'));
-      if (own && id === 'music' && wd.music?.canToggle) return musicControl('toggle');
-      if (own && id === 'system') return void call('open_task_manager');
-      if (own && id === 'todos') return act(id, 'todo');
-      if (own && id === 'timer') return act(id, 'timer');
-      if (own && id === 'calendar') return openFlyout(`[data-tile="${id}"]`, 'calendar');
-      return openTab(TABS[id]);
-    }
-    if (what === 'drink' || what === 'undo') void drink(what === 'drink' ? 1 : -1);
-    else if (what === 'todo') {
+    const todo = what === 'press' ? pressOf(id, lookOf(looks, id), !!wd.music?.canToggle) : what;
+    if (todo === 'panel') openPanel(id);
+    else if (todo === 'session') void callOrThrow('dock_ai_focus').catch(() => openPanel(id));
+    else if (todo === 'taskmgr') void call('open_task_manager');
+    else if (todo === 'calendar') openFlyout(`[data-tile="${id}"]`, 'calendar');
+    else if (todo === 'drink' || todo === 'undo') void drink(todo === 'drink' ? 1 : -1);
+    else if (todo === 'todo') {
       const next = todosWidget(wd.today?.todos ?? [], 1).rows[0];
       if (next && !next.done) void todayOp({ op: 'toggleTodo', id: next.id });
-      else openTab('todos');
-    } else if (what === 'timer') {
+      else openPanel(id);
+    } else if (todo === 'timer') {
       const t = timerWidget(wd.today?.meters ?? [], Date.now());
       if (t) void todayOp({ op: t.running ? 'timerPause' : 'timerStart', id: t.id });
-      else openTab('meters');
-    } else musicControl(what);
+      else openPanel(id);
+    } else musicControl(todo);
   }
   function saveTiles(widgets: TileId[]) {
     chosen = widgets;
@@ -276,6 +280,8 @@
   /** Karolara kalan yer: ekran genişliği eksi dock'un geri kalanı (uygulamalar doğal genişliğiyle sayılır). */
   function measure() {
     if (!dk) return;
+    if (style === 'corners') return measureCorners(dk);
+    tight = null;
     let used = 28;
     for (const row of dk.querySelectorAll<HTMLElement>('.row')) {
       const rs = getComputedStyle(row);
@@ -293,6 +299,29 @@
     }
     // Panel kapalıyken düzenlenirse "Ayarla" ve "Bitti" için pay.
     room = window.innerWidth - used - SEP_W - (editing && !panelOpen ? 150 : 0);
+  }
+  /** Köşeler: karolar uygulamalarla sol köşe arasına, uygulamalar iki köşenin arasına sığar. */
+  function measureCorners(root: HTMLElement) {
+    const zodyEl = root.querySelector<HTMLElement>('[data-k="zody"]');
+    const right = root.querySelector<HTMLElement>('[data-k="bar-r"]');
+    if (!zodyEl || !right) return;
+    const row = getComputedStyle(zodyEl.parentElement!);
+    const pad = 2 * parseFloat(row.paddingLeft);
+    const gap = parseFloat(row.columnGap) || 0;
+    // Yalnız parçanın içindekiler: kaybolurken çizilen kopyalar (flip.ts `leave`) yer tutmaz.
+    const edits = [...root.querySelectorAll<HTMLElement>('.row > .edit')].reduce((n, e) => n + e.offsetWidth + gap, 0);
+    const button = large ? 50 : 36;
+    const next = layoutCorners({
+      screen: window.innerWidth,
+      face: pad + zodyEl.offsetWidth + edits,
+      system: right.offsetWidth,
+      pad,
+      apps: items.length,
+      button,
+      empty: items.length ? 0 : root.querySelector<HTMLElement>('.apps')?.offsetWidth,
+    });
+    room = next.room;
+    tight = next.button < button ? next.button : null;
   }
   $effect(() => {
     if (inTauri) void call('dock_backdrop', { on: false, pill: null, tint: null });
@@ -376,7 +405,7 @@
   let settled = false;
   let lastStyle: Style | null = null;
   const layout = $derived(
-    [style, large, searchButton, editing, panelOpen, items.map(i => i.key).join(), placed.map(t => t.id + t.form).join(), trayParts.shown.map(t => t.id).join(), trayParts.hidden.length > 0, held === null, !drag?.moved].join('|'),
+    [style, large, searchButton, editing, panelOpen, tight, items.map(i => i.key).join(), placed.map(t => t.id + t.form).join(), trayParts.shown.map(t => t.id).join(), trayParts.hidden.length > 0, held === null, !drag?.moved].join('|'),
   );
   $effect.pre(() => {
     void layout;
@@ -407,8 +436,8 @@
     window.clearTimeout(edgeTimer);
   }
 
-  /** Saat ya da ses düğmesinin üstünde açılır panel (aynı düğmeye tekrar basınca kapanır). */
-  function openFlyout(at: string, kind: 'calendar') {
+  /** Saatin ya da karonun üstünde açılır panel (aynı düğmeye tekrar basınca kapanır). */
+  function openFlyout(at: string, kind: string) {
     const r = dk?.querySelector(at)?.getBoundingClientRect();
     if (r) void call('dock_flyout', { kind, left: r.left, width: r.width });
   }
@@ -661,7 +690,7 @@
   // ölçülmez.
   const layoutSig = $derived(
     [
-      large, style, searchButton, editing, panelOpen, volume === null,
+      large, style, searchButton, editing, panelOpen, tight, volume === null,
       trayParts.hidden.length > 0, trayParts.shown.map(t => t.id).join(),
       placed.map(t => t.id + t.form).join(),
       items.map(i => i.key).join(),
@@ -709,12 +738,13 @@
         appearance = { ...defaultSettings.appearance, theme: q.get('tema') ?? 'gece', surface: q.get('zemin') ?? 'siyah', layout: tone ? 'pixel' : 'tabs', pixelTone: pixelToneById(tone ?? undefined).id };
         if (q.has('acik')) document.documentElement.style.setProperty('background', '#eef0f4', 'important');
         else document.documentElement.style.setProperty('background', '#1d2030', 'important');
-        prefs({ style: q.has('cubuk') ? 'bar' : q.has('uc-ada') ? 'islands' : 'pill', size: q.has('ince') ? 'compact' : 'large', searchButton: !q.has('aramasiz'), theme: q.has('sade') ? 'plain' : 'same', widgets: q.get('karo')?.split(',') ?? [...TILE_IDS], looks: Object.fromEntries((q.get('bicim')?.split(',') ?? []).map(x => x.split(':')).map(([id, form]) => [id, { form, need: false, act: false }])) });
+        prefs({ style: q.has('cubuk') ? 'bar' : q.has('uc-ada') ? 'islands' : q.has('koseler') ? 'corners' : 'pill', size: q.has('ince') ? 'compact' : 'large', searchButton: !q.has('aramasiz'), theme: q.has('sade') ? 'plain' : 'same', widgets: q.get('karo')?.split(',') ?? [...TILE_IDS], looks: Object.fromEntries((q.get('bicim')?.split(',') ?? []).map(x => x.split(':')).map(([id, form]) => [id, { form, need: false, act: false }])) });
         zody = { dots: ['waiting_approval', 'running', 'running'], sessions: 3, approvals: 1, music: false, state: 'approval', next: null };
         cpu = [22, 26, 21, 34, 41, 37, 30, 28, 45, 58, 49, 38, 33, 30, 36, 42, 37, 31, 29, 34];
         editing = q.has('duzenle');
         pick = editing ? 'system' : null;
         panelOpen = q.get('duzenle') === 'panel';
+        openTile = TILE_IDS.find(id => id === q.get('acikkaro')) ?? null;
         // Denemede görünüm konsoldan değiştirilebilsin.
         Object.assign(window, { dockPrefs: prefs, dockItems: setItems });
       });
@@ -737,9 +767,12 @@
         if (!e) pick = null;
       }),
       // Hangi panel açık: tepsi ("^" düğmesinin görünümü) ve karo ayarı.
-      on<{ kind: string; open: boolean }>('dock://flyout', m => {
+      on<{ kind: string; open: boolean; dock: string }>('dock://flyout', m => {
         trayOpen = m.kind === 'tray' && m.open;
         panelOpen = m.kind === 'tiles' && m.open;
+        const tile = panelTile(m.kind);
+        if (m.open) openTile = m.dock === me ? tile : null;
+        else if (tile === openTile) openTile = null;
       }),
       // Panelde başka widget seçildi; panel açılınca hangisinin seçili olduğunu sorar.
       on<TileId | null>('dock://pick', id => (pick = id)),
@@ -748,7 +781,10 @@
         if (me === 'dock') send('dock://placed', Object.fromEntries(placed.map(t => [t.id, t.form])));
       }),
       // Ayarlar › Dock › Düzenle: panel ana ekranın dock'unda açılır.
-      on('dock://adjust', () => me === 'dock' && void adjust(null)),
+      // Karo panelindeki "ayarla": panelin açıldığı ekranın dock'unda, o widget seçili.
+      on<TileId | null>('dock://adjust', id => (id ? openTile === id : me === 'dock') && void adjust(id)),
+      // Sistem paneli açılınca grafiği karonun topladığı son dakikayla başlar.
+      on('dock://cpu-ask', () => openTile === 'system' && send('dock://cpu', $state.snapshot(cpu))),
       // Pencere önizleme kartı açıldı/kapandı (açıkken simgeden simgeye geçiş beklemesiz).
       on<boolean>('dock://preview', open => (peekOpen = open)),
     ];
@@ -781,7 +817,7 @@
 
 <svelte:window oncontextmenu={e => e.preventDefault()} />
 
-{#snippet start()}
+{#snippet face()}
   <!-- Zody modülü (D7): yalnız yüz; durum yüz ifadesinde ve açıklamada, tıklayınca ada. -->
   <button class="zody" class:held={zodyOpen} data-k="zody" data-state={zody.state} title={zodyText} aria-label={zodyText} onclick={() => void call('dock_zody_open')}>
     <span class="face" aria-hidden="true"><Zody {mood} size={large ? 40 : 28} /></span>
@@ -790,6 +826,9 @@
       <span class="zt" aria-hidden="true"><b>Zody</b><small>{zodyLine(zody, now.getHours())}</small></span>
     {/if}
   </button>
+{/snippet}
+
+{#snippet launch()}
   <!-- Başlat (D6): Windows'un kendi Başlat menüsünü açar/kapatır; simgesi temanın renginde. -->
   <button class="btn" data-k="start" title="Başlat" aria-label="Başlat" onclick={() => void call('dock_start_menu')}>
     <Px name="start" size={large ? 22 : 18}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" /></svg></Px>
@@ -802,7 +841,7 @@
 {/snippet}
 
 {#snippet apps()}
-  <div class="apps" class:sorting={drag?.moved && !drag.drop} role="toolbar" aria-label="Uygulamalar">
+  <div class="apps" class:sorting={drag?.moved && !drag.drop} style:--b={tight && `${tight}px`} style:--ic={tight && `${Math.round(tight * 0.72)}px`} role="toolbar" aria-label="Uygulamalar">
     {#if items.length === 0}
       <span class="empty">Sabitlemek için bir programı buraya bırak</span>
     {/if}
@@ -840,7 +879,7 @@
   </div>
 {/snippet}
 
-{#snippet end()}
+{#snippet cells()}
   {#each placed as { id, form } (id)}
     <div
       class="cell"
@@ -859,7 +898,7 @@
       onpointercancel={() => (held = null)}
       oncontextmenu={() => void adjust(id)}
     >
-      <div class="in"><DockTile {id} {form} small={!large} data={tileData} act={lookOf(looks, id).act} onact={what => act(id, what)} onart={openPlayer} /></div>
+      <div class="in"><DockTile {id} {form} small={!large} data={tileData} act={lookOf(looks, id).act} open={openTile === id} onact={what => act(id, what)} onart={() => openPanel(id)} /></div>
       {#if editing}
         <button class="mini x" title="Kaldır" aria-label="{TILES[id].name}: kaldır" onpointerdown={e => e.stopPropagation()} onclick={() => saveTiles(chosen.filter(t => t !== id))}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
@@ -871,7 +910,9 @@
     <button class="edit" data-k="edit-add" data-tile="" onclick={() => void adjust(null)}>Ayarla</button>
     <button class="edit done" data-k="edit-done" data-tile="" onclick={() => edit(false)}>Bitti</button>
   {/if}
-  {#if tiles.length > 0 || editing}<span class="sep" data-k="g3"></span>{/if}
+{/snippet}
+
+{#snippet system()}
   {#if tray.length > 0}
     <!-- Tepsi (D6): "^" gizli simgeleri panelde açar; görünür simgeler Windows'ta görev çubuğunda tutulanlar. -->
     <div class="tray" role="group" aria-label="Bildirim alanı">
@@ -911,6 +952,11 @@
   </button>
 {/snippet}
 
+<!-- Karolarla sistem arasındaki ayraç (Köşeler'de ikisi ayrı parçada). -->
+{#snippet split()}
+  {#if tiles.length > 0 || editing}<span class="sep" data-k="g3"></span>{/if}
+{/snippet}
+
 {#snippet cornerSnow(side: Side)}
   {#if snowy}{#key large}<DockSnow {side} {large} show={snow} />{/key}{/if}
 {/snippet}
@@ -921,24 +967,31 @@
 {/if}
 <nav class="dk {style === 'bar' ? 'band' : style}" class:large class:pixel class:snowy class:colors={pixel && tone.colorTabs} data-tone={pixel ? tone.id : undefined} style:--px-l={pixel ? stripL : null} style:--px-r={pixel ? stripR : null} style:--px-cap-l={snowy ? TILE_SNOW[0] : null} style:--px-cap-r={snowy ? TILE_SNOW[1] : null} class:still={motion === 'off'} class:away={shape !== 'out' || entering} class:instant={entering} aria-label="Dock" bind:this={dk}>
   {#if style === 'islands'}
-    <div class="bar" data-k="bar-l"><i class="l">{@render cornerSnow('left')}</i><i class="r"></i><div class="row">{@render start()}</div></div>
+    <div class="bar" data-k="bar-l"><i class="l">{@render cornerSnow('left')}</i><i class="r"></i><div class="row">{@render face()}{@render launch()}</div></div>
     <div class="bar" data-k="bar-m"><i class="l"></i><i class="r"></i><div class="row">{@render apps()}</div></div>
-    <div class="bar" data-k="bar-r"><i class="l"></i><i class="r">{@render cornerSnow('right')}</i><div class="row">{@render end()}</div></div>
+    <div class="bar" data-k="bar-r"><i class="l"></i><i class="r">{@render cornerSnow('right')}</i><div class="row">{@render cells()}{@render split()}{@render system()}</div></div>
+  {:else if style === 'corners'}
+    <div class="bar" data-k="bar-l"><i class="l">{@render cornerSnow('left')}</i><i class="r"></i><div class="row">{@render face()}{@render cells()}</div></div>
+    <div class="bar" data-k="bar-m"><i class="l"></i><i class="r"></i><div class="row">{@render apps()}</div></div>
+    <div class="bar" data-k="bar-r"><i class="l"></i><i class="r">{@render cornerSnow('right')}</i><div class="row">{@render launch()}<span class="sep" data-k="g1"></span>{@render system()}</div></div>
   {:else}
     <div class="bar" data-k="bar-m">
       <i class="l">{@render cornerSnow('left')}{#if style === 'bar'}{@render cornerSnow('right')}{/if}</i><i class="r">{#if style !== 'bar'}{@render cornerSnow('right')}{/if}</i>
       <div class="row">
-        {@render start()}
+        {@render face()}
+        {@render launch()}
         <span class="sep" data-k="g1"></span>
         {@render apps()}
         <span class="sep" data-k="g2"></span>
-        {@render end()}
+        {@render cells()}
+        {@render split()}
+        {@render system()}
       </div>
     </div>
   {/if}
   {#if drag?.moved}
     {@const src = icon(drag.key)}
-    <div class="ghost" class:off={drag.off} bind:this={ghost} aria-hidden="true" style:left="{drag.box.left}px" style:top="{drag.box.top}px" style:transform="translate({drag.dx}px, {drag.dy}px) scale(1.12)">
+    <div class="ghost" class:off={drag.off} bind:this={ghost} aria-hidden="true" style:--b={tight && `${tight}px`} style:--ic={tight && `${Math.round(tight * 0.72)}px`} style:left="{drag.box.left}px" style:top="{drag.box.top}px" style:transform="translate({drag.dx}px, {drag.dy}px) scale(1.12)">
       {#if src}<img src={src} alt="" />{:else}<b>{pinLetter(items.find(i => i.key === drag?.key)?.name ?? '')}</b>{/if}
     </div>
   {/if}
@@ -987,6 +1040,21 @@
   }
   .dk.instant {
     transition: none;
+  }
+  /* Köşeler: yan parçalar ekranın köşelerinde, uygulamalar tam ortada. Bir yan ortaya değerse ızgara ortayı öbür yana
+     iter (ölçüler corners.ts `EDGE`, `APART`). */
+  .dk.corners {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    align-content: start;
+    gap: 12px;
+    padding: 0 12px;
+  }
+  .corners > [data-k='bar-l'] {
+    justify-self: start;
+  }
+  .corners > [data-k='bar-r'] {
+    justify-self: end;
   }
   .bar {
     position: relative;
@@ -1219,8 +1287,8 @@
   .ghost.off {
     opacity: 0.55;
   }
-  /* Üç ada: öndeki uygulama çizgi yerine vurgu renginde zeminle belli olur. */
-  .islands .app::before {
+  /* Üç ada ve Köşeler: öndeki uygulama çizgi yerine vurgu renginde zeminle belli olur. */
+  :is(.islands, .corners) .app::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -1230,7 +1298,7 @@
     opacity: 0;
     transition: opacity 160ms ease;
   }
-  .islands .app.act::before {
+  :is(.islands, .corners) .app.act::before {
     opacity: 1;
   }
   /* Dikkat isteyen uygulama: zemin birkaç kez belirip söner, sonra sabit kalır (yalnız opacity). */
@@ -1272,7 +1340,7 @@
   .large .run {
     bottom: -3px;
   }
-  .islands .run {
+  :is(.islands, .corners) .run {
     bottom: 1px;
     width: 4px;
     height: 4px;
@@ -1280,7 +1348,7 @@
     border-radius: 50%;
     transform: none;
   }
-  .islands .run.on {
+  :is(.islands, .corners) .run.on {
     opacity: 0;
   }
   /* Bildirim rozeti (D6): sağ üst köşe, yazı koyu; hareket etmez. */

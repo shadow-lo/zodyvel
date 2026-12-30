@@ -1,6 +1,7 @@
 //! Araç olaylarını adada gösterilecek kısa Türkçe metinlere çevirir.
 
 use serde_json::Value;
+use crate::lang::{key, tr, trf};
 
 const SHORT: usize = 72;
 
@@ -12,17 +13,17 @@ pub fn short(text: &str, limit: usize) -> String {
 /// Hatayla duran turun nedeni (`StopFailure` olayının `error` kodu). Tanınmayan kod genel metinde kalır.
 pub fn stop_reason(code: Option<&str>) -> &'static str {
     match code.unwrap_or("") {
-        "rate_limit" => "Plan limitine takıldı",
-        "authentication_failed" => "Giriş gerekiyor",
-        "oauth_org_not_allowed" => "Kuruluş bu girişe izin vermiyor",
-        "account_on_hold" => "Hesap askıda",
-        "billing_error" => "Ödeme sorunu",
-        "server_error" | "overloaded" => "Sunucu hatası",
-        "max_output_tokens" => "Yanıt uzunluk sınırına takıldı",
-        "model_not_found" => "Model bulunamadı",
-        "invalid_request" => "İstek reddedildi",
-        "cloud_credential_error" => "Bulut kimliği geçersiz",
-        _ => "Tur hatayla durdu",
+        "rate_limit" => tr("Plan limitine takıldı"),
+        "authentication_failed" => tr("Giriş gerekiyor"),
+        "oauth_org_not_allowed" => tr("Kuruluş bu girişe izin vermiyor"),
+        "account_on_hold" => tr("Hesap askıda"),
+        "billing_error" => tr("Ödeme sorunu"),
+        "server_error" | "overloaded" => tr("Sunucu hatası"),
+        "max_output_tokens" => tr("Yanıt uzunluk sınırına takıldı"),
+        "model_not_found" => tr("Model bulunamadı"),
+        "invalid_request" => tr("İstek reddedildi"),
+        "cloud_credential_error" => tr("Bulut kimliği geçersiz"),
+        _ => tr("Tur hatayla durdu"),
     }
 }
 
@@ -38,25 +39,25 @@ fn field<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
 pub fn step(tool: &str, input: &Value) -> String {
     match tool {
         "Bash" | "PowerShell" | "shell" | "exec_command" => match field(input, &["command"]) {
-            Some(cmd) => format!("Komut · {}", short(cmd, SHORT)),
-            None => "Komut çalıştırıyor".into(),
+            Some(cmd) => trf!("Komut · {0}", short(cmd, SHORT)),
+            None => tr("Komut çalıştırıyor").into(),
         },
         "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => match field(input, &["file_path", "notebook_path"]) {
-            Some(path) => format!("Düzenliyor · {}", file_name(path)),
-            None => "Dosya düzenliyor".into(),
+            Some(path) => trf!("Düzenliyor · {0}", file_name(path)),
+            None => tr("Dosya düzenliyor").into(),
         },
-        "apply_patch" => "Yama uyguluyor".into(),
+        "apply_patch" => tr("Yama uyguluyor").into(),
         "Read" => match field(input, &["file_path"]) {
-            Some(path) => format!("Okuyor · {}", file_name(path)),
-            None => "Dosya okuyor".into(),
+            Some(path) => trf!("Okuyor · {0}", file_name(path)),
+            None => tr("Dosya okuyor").into(),
         },
-        "Grep" | "Glob" => "Kodda arıyor".into(),
-        "WebFetch" | "WebSearch" | "web_search" => "Web'de arıyor".into(),
-        "Task" | "Agent" => "Alt ajan çalıştırıyor".into(),
-        "TodoWrite" => "Planı güncelliyor".into(),
-        "ExitPlanMode" => "Planını sunuyor".into(),
-        other if other.starts_with("mcp__") => format!("{} kullanıyor", other.trim_start_matches("mcp__").replace("__", " · ")),
-        other => format!("{other} kullanıyor"),
+        "Grep" | "Glob" => tr("Kodda arıyor").into(),
+        "WebFetch" | "WebSearch" | "web_search" => tr("Web'de arıyor").into(),
+        "Task" | "Agent" => tr("Alt ajan çalıştırıyor").into(),
+        "TodoWrite" => tr("Planı güncelliyor").into(),
+        "ExitPlanMode" => tr("Planını sunuyor").into(),
+        other if other.starts_with("mcp__") => trf!("{0} kullanıyor", other.trim_start_matches("mcp__").replace("__", " · ")),
+        other => trf!("{0} kullanıyor", other),
     }
 }
 
@@ -142,8 +143,8 @@ fn text_of(value: &Value, key: &str) -> String {
 pub fn approval(tool: &str, input: &Value, text: &str) -> (String, String) {
     let detail = first_line(text, 160);
     match tool {
-        "Bash" | "PowerShell" | "shell" | "exec_command" => ("Komut çalıştırmak istiyor".into(), detail),
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => ("Dosya değiştirmek istiyor".into(), detail),
+        "Bash" | "PowerShell" | "shell" | "exec_command" => (tr("Komut çalıştırmak istiyor").into(), detail),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => (tr("Dosya değiştirmek istiyor").into(), detail),
         "apply_patch" => {
             let files: Vec<&str> = field(input, &["command", "input", "patch"])
                 .unwrap_or("")
@@ -151,11 +152,11 @@ pub fn approval(tool: &str, input: &Value, text: &str) -> (String, String) {
                 .filter_map(|l| ["*** Update File: ", "*** Add File: ", "*** Delete File: "].iter().find_map(|p| l.strip_prefix(p)))
                 .map(|path| file_name(path.trim()))
                 .collect();
-            ("Yama uygulamak istiyor".into(), short(&files.join(", "), 160))
+            (tr("Yama uygulamak istiyor").into(), short(&files.join(", "), 160))
         }
-        "WebFetch" => ("Web sayfası açmak istiyor".into(), detail),
-        "WebSearch" | "web_search" => ("Web'de aramak istiyor".into(), detail),
-        other => (format!("{other} kullanmak istiyor"), detail),
+        "WebFetch" => (tr("Web sayfası açmak istiyor").into(), detail),
+        "WebSearch" | "web_search" => (tr("Web'de aramak istiyor").into(), detail),
+        other => (trf!("{0} kullanmak istiyor", other), detail),
     }
 }
 
@@ -173,7 +174,7 @@ pub fn plan_title(plan: &str) -> String {
     let heading = lines().find(|l| l.starts_with('#')).map(|l| l.trim_start_matches('#').trim());
     let line = heading.or_else(|| lines().next()).unwrap_or("");
     let clean: String = line.trim_start_matches(['-', '*', '>', ' ']).replace("**", "").replace('`', "");
-    if clean.is_empty() { "Plan".into() } else { short(&clean, 80) }
+    if clean.is_empty() { tr("Plan").into() } else { short(&clean, 80) }
 }
 
 /// "Her zaman izin ver" önerisinin kullanıcıya gösterilen hâli: ne izinli olacak ve nereye yazılacak.
@@ -190,7 +191,7 @@ pub fn always_label(entry: &Value) -> Option<String> {
                     let tool = rule.get("toolName")?.as_str()?;
                     Some(match rule.get("ruleContent").and_then(Value::as_str).filter(|c| !c.is_empty()) {
                         Some(content) => format!("{tool}({content})"),
-                        None => format!("tüm {tool} istekleri"),
+                        None => trf!("tüm {0} istekleri", tool),
                     })
                 })
                 .collect();
@@ -201,16 +202,16 @@ pub fn always_label(entry: &Value) -> Option<String> {
         }
         "addDirectories" => {
             let dirs: Vec<&str> = entry.get("directories")?.as_array()?.iter().filter_map(Value::as_str).collect();
-            format!("{} klasörüne erişim", whole(dirs.join(", "))?)
+            trf!("{0} klasörüne erişim", whole(dirs.join(", "))?)
         }
-        "setMode" if s("mode") == "acceptEdits" => "dosya düzenlemelerini sormadan kabul et".into(),
+        "setMode" if s("mode") == "acceptEdits" => tr("dosya düzenlemelerini sormadan kabul et").into(),
         _ => return None,
     };
     let place = match s("destination") {
-        "session" => "bu oturum boyunca",
-        "localSettings" => "bu projede, yalnız sende",
-        "projectSettings" => "bu projede, proje ayarına yazılır",
-        "userSettings" => "tüm projelerde",
+        "session" => tr("bu oturum boyunca"),
+        "localSettings" => tr("bu projede, yalnız sende"),
+        "projectSettings" => tr("bu projede, proje ayarına yazılır"),
+        "userSettings" => tr("tüm projelerde"),
         _ => "",
     };
     Some(if place.is_empty() { what } else { format!("{what} · {place}") })
@@ -221,7 +222,7 @@ fn whole(text: String) -> Option<String> {
     (text.chars().count() <= 300 && !text.contains(['\n', '\r'])).then_some(text)
 }
 
-pub const TEMP_NAME: &str = "Geçici klasör";
+pub const TEMP_NAME: &str = key("Geçici klasör");
 
 /// Proje adı: çalışma klasörünün son parçası. Araçların açtığı geçici klasörler
 /// ("scratch-2026-10-14-…", Temp altı) anlamsız bir ad yerine "Geçici klasör" olur.
@@ -229,11 +230,11 @@ pub fn project(cwd: &str) -> String {
     let path = cwd.trim_end_matches(['\\', '/']);
     let name = file_name(path);
     if name.is_empty() {
-        return "Proje".into();
+        return tr("Proje").into();
     }
     let lower = path.to_lowercase().replace('\\', "/");
     let temp = name.to_lowercase().starts_with("scratch-") || lower.contains("/appdata/local/temp/") || lower.starts_with("/tmp/");
-    if temp { TEMP_NAME.into() } else { name.to_owned() }
+    if temp { tr(TEMP_NAME).into() } else { name.to_owned() }
 }
 
 #[cfg(test)]

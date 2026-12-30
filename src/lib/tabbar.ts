@@ -6,8 +6,8 @@
 import { orderedTabs, ordered } from './modules';
 import type { Tab } from './tabs';
 
-/** Çubuktaki bir simge: bir sekme ya da GitHub kaynağı. */
-export type BarItem = Tab | 'github';
+/** Çubuktaki bir simge: bir sekme ya da (Sekmeler'de AI ekranında açılan) GitHub kaynağı. */
+export type BarItem = Tab;
 
 /** Uzun adlar (ipucu ve ekran okuyucu). */
 const TITLES: Partial<Record<BarItem, string>> = {

@@ -12,9 +12,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::lang::tr;
 use crate::settings::BROWSER_ARGS;
 
-const LABEL: &str = "update";
+pub const LABEL: &str = "update";
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
@@ -66,7 +67,7 @@ async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
     let found = updater.check().await.map_err(|e| e.to_string())?;
     let state: State<Pending> = app.state();
-    let mut inner = state.0.lock().map_err(|_| "kilit hatası".to_string())?;
+    let mut inner = state.0.lock().map_err(|_| tr("kilit hatası").to_string())?;
     match found {
         Some(update) => {
             // Aynı sürüm zaten indirilmişse onu bozma.
@@ -90,7 +91,7 @@ fn open_window(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("update.html".into()))
-        .title("Zodyvel · Güncelleme")
+        .title(tr("Zodyvel · Güncelleme"))
         .inner_size(520.0, 560.0)
         .resizable(false)
         .maximizable(false)
@@ -143,12 +144,12 @@ pub fn update_state(state: State<Pending>) -> Option<UpdateInfo> {
 pub async fn update_download(app: AppHandle) -> Result<(), String> {
     let update = {
         let state: State<Pending> = app.state();
-        let mut inner = state.0.lock().map_err(|_| "kilit hatası".to_string())?;
+        let mut inner = state.0.lock().map_err(|_| tr("kilit hatası").to_string())?;
         if inner.downloading || inner.bytes.is_some() {
             return Ok(());
         }
         let Some(update) = inner.update.clone() else {
-            return Err("Bekleyen güncelleme yok.".into());
+            return Err(tr("Bekleyen güncelleme yok.").into());
         };
         inner.downloading = true;
         update
@@ -171,7 +172,7 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
         )
         .await;
     let state: State<Pending> = app.state();
-    let mut inner = state.0.lock().map_err(|_| "kilit hatası".to_string())?;
+    let mut inner = state.0.lock().map_err(|_| tr("kilit hatası").to_string())?;
     inner.downloading = false;
     match result {
         Ok(bytes) => {
@@ -188,10 +189,10 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
 pub fn update_install(app: AppHandle) -> Result<(), String> {
     let (update, bytes) = {
         let state: State<Pending> = app.state();
-        let mut inner = state.0.lock().map_err(|_| "kilit hatası".to_string())?;
+        let mut inner = state.0.lock().map_err(|_| tr("kilit hatası").to_string())?;
         match (inner.update.clone(), inner.bytes.take()) {
             (Some(update), Some(bytes)) => (update, bytes),
-            _ => return Err("Önce güncellemeyi indirmelisin.".into()),
+            _ => return Err(tr("Önce güncellemeyi indirmelisin.").into()),
         }
     };
     crate::dock::before_update(&app);

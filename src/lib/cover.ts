@@ -1,14 +1,18 @@
 // Kapaktan renk (Yeni görünüm, "Kapaktan renk" özelliği): kapak değişince bir kez 8×8'e küçültülüp
-// baskın renk bulunur ve kökte `--cover` / `--cover-ink` olarak verilir. Sürekli iş yok: aynı kapak için
+// baskın renk bulunur ve kökte `--cover` / `--cover-ink` / `--cover-2` olarak verilir. Sürekli iş yok: aynı kapak için
 // yeniden hesaplanmaz; özellik kapalıysa ya da Klasik görünümde hiçbir şey okunmaz ve değişkenler silinir.
 
 /** Kapağın baskın rengi: koyu adada okunur, açık bir ton (#rrggbb) ve üstündeki koyu yazı rengi. */
 export interface CoverTone {
   color: string;
   ink: string;
+  /** Kapaktaki ikinci belirgin renk (Sade'nin müzik ışığı); yoksa null. */
+  second: string | null;
 }
 
 const SIDE = 8;
+/** İkinci renk, baskın olanın en az bu kadarı ağırlıktaysa sayılır. */
+const SECOND = 0.12;
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const max = Math.max(r, g, b);
@@ -62,10 +66,16 @@ export function coverTone(pixels: ArrayLike<number>): CoverTone | null {
   if (s < 0.12) return null;
   // Ada koyu: ton açık ve canlı tutulur, üstündeki yazı aynı tonun çok koyusu (karşıtlık ≥ 7).
   const sat = Math.min(0.85, Math.max(0.55, s));
-  return { color: hslToHex(h, sat, 0.7), ink: hslToHex(h, 0.45, 0.07) };
+  const at = bins.indexOf(top);
+  // Komşu dilim aynı rengin öbür tonudur, ikinci renk sayılmaz.
+  const next = bins.reduce<(typeof bins)[number] | null>((m, b, i) => (Math.min(Math.abs(i - at), 12 - Math.abs(i - at)) > 1 && b.w > (m?.w ?? top.w * SECOND) ? b : m), null);
+  const other = next && rgbToHsl(next.r / next.w, next.g / next.w, next.b / next.w);
+  return { color: hslToHex(h, sat, 0.7), ink: hslToHex(h, 0.45, 0.07), second: other && hslToHex(other[0], Math.min(0.85, Math.max(0.55, other[1])), 0.7) };
 }
 
-let last: { url: string; tone: CoverTone | null } | null = null;
+/** Son şarkıların tonu: aynı kapak yeniden okunmaz. */
+const tones = new Map<string, CoverTone | null>();
+const KEEP = 12;
 
 async function measure(url: string): Promise<CoverTone | null> {
   const img = new Image();
@@ -84,7 +94,7 @@ async function measure(url: string): Promise<CoverTone | null> {
 
 let pending = 0;
 
-/** Kapağın tonunu köke yazar (`--cover`, `--cover-ink`); `enabled` değilse ya da kapak yoksa siler. */
+/** Kapağın tonunu köke yazar (`--cover`, `--cover-ink`, `--cover-2`); `enabled` değilse ya da kapak yoksa siler. */
 export async function applyCoverTone(url: string | null, enabled: boolean): Promise<void> {
   const ticket = ++pending;
   const root = document.documentElement;
@@ -93,20 +103,19 @@ export async function applyCoverTone(url: string | null, enabled: boolean): Prom
     if (tone) {
       root.style.setProperty('--cover', tone.color);
       root.style.setProperty('--cover-ink', tone.ink);
+      root.style.setProperty('--cover-2', tone.second ?? tone.color);
     } else {
       root.style.removeProperty('--cover');
       root.style.removeProperty('--cover-ink');
+      root.style.removeProperty('--cover-2');
     }
   };
   if (!enabled || !url) return write(null);
-  if (last?.url !== url) {
-    let tone: CoverTone | null = null;
-    try {
-      tone = await measure(url);
-    } catch {
-      tone = null;
-    }
-    last = { url, tone };
+  let tone = tones.get(url);
+  if (tone === undefined) {
+    tone = await measure(url).catch(() => null);
+    tones.set(url, tone);
+    if (tones.size > KEEP) tones.delete(tones.keys().next().value!);
   }
-  write(last.tone);
+  write(tone);
 }

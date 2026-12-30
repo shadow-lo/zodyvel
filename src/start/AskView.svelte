@@ -33,7 +33,7 @@
   </div>
 {:else}
   <div class="s-card rows" role="listbox" aria-label="Örnek sorular">
-    {#each examples as text, i (text)}
+    {#each examples as text, i (i)}
       <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onpointermove={() => i !== sel && onsel(i)} onclick={() => onask(text)}><Zody size={30} /><b>{text}</b><em>Örnek</em></button>
     {/each}
   </div>

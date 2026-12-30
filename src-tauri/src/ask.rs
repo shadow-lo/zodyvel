@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::lang::tr;
 use crate::{debuglog, island, settings, win};
 
 pub const LABEL: &str = "ask";
@@ -63,8 +64,8 @@ fn place(w: &WebviewWindow) {
     let _ = w.set_position(PhysicalPosition::new(x, y));
 }
 
-fn remember_previous() {
-    *PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()) = win::foreground();
+fn remember_previous(previous: Option<win::Hwnd>) {
+    *PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()) = previous;
 }
 
 /// Kısayol: kapalıysa açar, açıksa kapanış animasyonunu başlatır (pencere kendini `ask_hide` ile gizler).
@@ -78,7 +79,7 @@ pub fn toggle(app: &AppHandle) {
             let _ = app.emit_to(LABEL, "ask://close", ());
             return;
         }
-        remember_previous();
+        remember_previous(win::foreground());
         place(&w);
         let _ = w.show();
         let _ = w.set_focus();
@@ -86,9 +87,39 @@ pub fn toggle(app: &AppHandle) {
         debuglog::line("zody'ye sor: açıldı");
         return;
     }
-    remember_previous();
+    remember_previous(win::foreground());
+    if let Some(w) = build(app) {
+        let _ = w.set_focus();
+    }
+}
+
+/// Çember menüden açılış: odak doğrudan çubuğa geçer, kapanınca `previous`a (menüden önceki pencere) döner. tao'nun
+/// `set_focus`'u kullanılmaz: sahte Alt basışı, menünün o an basılı olabilen Alt'ını bozar. Ana iş parçacığında
+/// çağrılmaz (pencere kurulabilir).
+pub fn open_from_menu(app: &AppHandle, previous: Option<win::Hwnd>) {
+    if !enabled(app) {
+        return;
+    }
+    TURN.fetch_add(1, Ordering::AcqRel);
+    remember_previous(previous);
+    let shown = match window(app) {
+        Some(w) => {
+            place(&w);
+            let _ = w.show();
+            let _ = app.emit_to(LABEL, "ask://open", ());
+            Some(w)
+        }
+        None => build(app),
+    };
+    if let Some(hwnd) = shown.and_then(|w| w.hwnd().ok()) {
+        win::set_foreground(win::Hwnd::new(hwnd));
+    }
+}
+
+/// Çubuğun penceresini kurar ve gösterir; odağı çağıran verir.
+fn build(app: &AppHandle) -> Option<WebviewWindow> {
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("ask.html".into()))
-        .title("Zody'ye sor")
+        .title(tr("Zody'ye sor"))
         .inner_size(WIDTH, MIN_H)
         .decorations(false)
         .transparent(true)
@@ -107,10 +138,16 @@ pub fn toggle(app: &AppHandle) {
             place(&w);
             // Saydam: içerik yüklenene kadar görünen bir şey yok; çubuk yüklenince kendi açılış animasyonunu oynatır.
             let _ = w.show();
-            let _ = w.set_focus();
+            if let Ok(hwnd) = w.hwnd().map(win::Hwnd::new) {
+                let _ = w.run_on_main_thread(move || win::no_alt_menu(hwnd));
+            }
             debuglog::line("zody'ye sor: pencere kuruldu");
+            Some(w)
         }
-        Err(error) => debuglog::line(format!("zody'ye sor penceresi kurulamadı: {error}")),
+        Err(error) => {
+            debuglog::line(format!("zody'ye sor penceresi kurulamadı: {error}"));
+            None
+        }
     }
 }
 
@@ -179,7 +216,7 @@ struct Say {
 #[tauri::command]
 pub fn ask_send(app: AppHandle, text: String, fresh: bool) -> Result<(), String> {
     if !enabled(&app) {
-        return Err("Zody'ye sor kapalı.".into());
+        return Err(tr("Zody'ye sor kapalı.").into());
     }
     say(&app, &text, fresh, LABEL)
 }
@@ -189,12 +226,12 @@ pub fn say(app: &AppHandle, text: &str, fresh: bool, to: &'static str) -> Result
     let text: String = text.chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect();
     let text = text.trim().to_owned();
     if text.is_empty() {
-        return Err("Boş istek.".into());
+        return Err(tr("Boş istek.").into());
     }
     if app.get_webview_window(island::LABEL).is_none() {
-        return Err("Ada hazır değil.".into());
+        return Err(tr("Ada hazır değil.").into());
     }
-    app.emit_to(island::LABEL, "ask://say", Say { text, fresh, to }).map_err(|_| "Zody'ye iletilemedi.".to_owned())
+    app.emit_to(island::LABEL, "ask://say", Say { text, fresh, to }).map_err(|_| tr("Zody'ye iletilemedi.").to_owned())
 }
 
 #[derive(Clone, Serialize)]
@@ -207,9 +244,9 @@ struct Decide {
 #[tauri::command]
 pub fn ask_decide(app: AppHandle, card: u64, allow: bool) -> Result<(), String> {
     if !enabled(&app) {
-        return Err("Zody'ye sor kapalı.".into());
+        return Err(tr("Zody'ye sor kapalı.").into());
     }
-    app.emit_to(island::LABEL, "ask://decide", Decide { card, allow }).map_err(|_| "Zody'ye iletilemedi.".to_owned())
+    app.emit_to(island::LABEL, "ask://decide", Decide { card, allow }).map_err(|_| tr("Zody'ye iletilemedi.").to_owned())
 }
 
 #[derive(Clone, Serialize)]

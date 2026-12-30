@@ -204,6 +204,12 @@
     font-weight: 600;
     font-size: var(--fs-12);
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gap ~ .btn {
+    flex-shrink: 8;
   }
   .btn:hover {
     background: var(--surface-3);
@@ -213,7 +219,10 @@
     opacity: 0.6;
     cursor: default;
   }
+  /* Uzun dillerde önce diğer düğmeler kısalır, asıl düğme tam kalır. */
   .btn.ok {
+    flex: none;
+    max-width: 60%;
     background: var(--primary-bg);
     color: var(--primary-ink);
   }

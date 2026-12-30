@@ -79,6 +79,12 @@ function windowView(w: LimitWindow | null, name: string, now: number): WindowVie
   };
 }
 
+/** Hesaplardan 5 saatlik penceresi en dolu olan; eski ya da boş veri sayılmaz. */
+export function fullestFive(accounts: readonly PlanAccount[], now: number): WindowView | null {
+  const five = accounts.map(a => cardView(a, now)).flatMap(c => (c.state === 'live' && c.five ? [c.five] : []));
+  return five.reduce<WindowView | null>((m, w) => (!m || w.left < m.left ? w : m), null);
+}
+
 /** Giriş noktasından kaynak adı. Masaüstü Code sekmesi durum satırını çalıştırıyorsa burada görünür. */
 export function sourceName(entry: string): string {
   if (!entry) return '';

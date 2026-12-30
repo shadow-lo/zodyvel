@@ -3,7 +3,7 @@
 import { untrack } from 'svelte';
 import { call, inTauri } from '../../lib/ipc';
 import { data, saveSettings } from '../../lib/store.svelte';
-import { WINTER_BYE_MS, WINTER_IDLE_MS, WINTER_REST_MS, WINTER_WAIT_MS, winterDue } from '../../lib/winter';
+import { WINTER_BYE_MS, WINTER_IDLE_MS, WINTER_WAIT_MS, winterDue } from '../../lib/winter';
 import { quiet } from './calm';
 import type { IslandShell } from './shell.svelte';
 import { CLOSE_MS } from './stage-times';
@@ -19,8 +19,6 @@ export class WinterShow {
   #asking = $state(false);
   /** Ada davetten çentiğe toplanıyor. */
   #closing = $state(false);
-  /** Davet az önce bitti: ağaç biraz bekler. */
-  #resting = $state(false);
   #busy = false;
   #idle: ReturnType<typeof setTimeout> | undefined;
 
@@ -33,15 +31,18 @@ export class WinterShow {
     void data.minute;
     return this.#ready && !this.#over && winterDue(data.settings, new Date());
   });
+  /** Bunlar davetten önce gelir. */
+  #blocked = $derived.by(() => {
+    const { notch, ctx } = this.#s;
+    return ctx.approvals.length > 0 || notch.osdOn || notch.chargeOn || notch.remoteOn;
+  });
   #room = $derived.by(() => {
     const s = this.#s;
-    return s.visible && s.island.level === 0 && !s.tree.blocked && !s.stage.on;
+    return s.visible && s.island.level === 0 && !this.#blocked && !s.stage.on;
   });
   on = $derived.by(() => this.#s.greeter.greeting === 'winter' && this.#room);
   /** Bildirim sahnesi bekler. */
   holds = $derived.by(() => this.#asking || this.#closing || this.on);
-  /** Noel ağacı bekler. */
-  first = $derived.by(() => this.due || this.#resting || this.#s.greeter.greeting === 'winter');
   #free = $derived.by(() => this.#room && data.settings.island.welcomed && this.#s.greeter.greeting === null);
 
   constructor(s: IslandShell) {
@@ -148,8 +149,6 @@ export class WinterShow {
       this.#closing = true;
       setTimeout(() => (this.#closing = false), CLOSE_MS + 20);
     }
-    this.#resting = true;
-    setTimeout(() => (this.#resting = false), WINTER_REST_MS);
     this.#s.greeter.winter(false);
   }
 }

@@ -38,6 +38,8 @@
     <path d="M12 4v10M7.5 10l4.5 4.5 4.5-4.5M5 19.5h14" />
   {:else if name === 'power'}
     <path d="M12 4v7.5M7.3 7a7.3 7.3 0 1 0 9.4 0" />
+  {:else if name === 'dock'}
+    <rect x="3.5" y="5" width="17" height="14" rx="3" /><path d="M8 15.5h8" />
   {:else if name === 'lock'}
     <rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />
   {:else if name === 'sleep'}

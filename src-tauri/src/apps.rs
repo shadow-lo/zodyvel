@@ -18,6 +18,7 @@ use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::lang::{tr, trf};
 use crate::settings;
 
 /// Aynı anda en çok bu kadar kısayol (src/lib/types.ts MAX_APPS ile aynı).
@@ -127,36 +128,36 @@ pub fn sanitize(list: Vec<AppShortcut>) -> Vec<AppShortcut> {
 }
 
 fn find(app: &AppHandle, id: &str) -> Result<AppShortcut, String> {
-    settings::current(app).apps.into_iter().find(|a| a.id == id).ok_or_else(|| "Kısayol bulunamadı.".into())
+    settings::current(app).apps.into_iter().find(|a| a.id == id).ok_or_else(|| tr("Kısayol bulunamadı.").into())
 }
 
 /// Listeye ekler; eklenen kısayolu (temizlenmiş haliyle) döndürür. Dock (sabitle, bırakınca sabitle) da kullanır.
 pub(crate) fn add(app: &AppHandle, target: String, name: String) -> Result<AppShortcut, String> {
     let target = target.trim().to_owned();
     if !is_target(&target) {
-        return Err("Yalnız .exe/.lnk dosyası, Mağaza uygulaması ya da http(s) adresi eklenebilir.".into());
+        return Err(tr("Yalnız .exe/.lnk dosyası, Mağaza uygulaması ya da http(s) adresi eklenebilir.").into());
     }
     let current = settings::current(app).apps;
     if current.iter().any(|a| a.target.eq_ignore_ascii_case(&target)) {
-        return Err("Bu kısayol zaten ekli.".into());
+        return Err(tr("Bu kısayol zaten ekli.").into());
     }
     if current.len() >= MAX_APPS {
-        return Err(format!("En çok {MAX_APPS} kısayol eklenebilir."));
+        return Err(trf!("En çok {0} kısayol eklenebilir.", MAX_APPS));
     }
     let id = new_id();
     let item = AppShortcut { id: id.clone(), name, target };
     let next = settings::modify(app, |s| s.apps.push(item))?;
-    next.apps.into_iter().find(|a| a.id == id).ok_or_else(|| "Kısayol eklenemedi.".into())
+    next.apps.into_iter().find(|a| a.id == id).ok_or_else(|| tr("Kısayol eklenemedi.").into())
 }
 
 /// Adadaki "+": dosya seçici açılır (.exe, .lnk…); seçilen uygulama listeye eklenir. Vazgeçilirse None.
 #[tauri::command]
 pub async fn apps_pick(app: AppHandle) -> Result<Option<AppShortcut>, String> {
     if settings::current(&app).apps.len() >= MAX_APPS {
-        return Err(format!("En çok {MAX_APPS} kısayol eklenebilir."));
+        return Err(trf!("En çok {0} kısayol eklenebilir.", MAX_APPS));
     }
     let owner = app.get_webview_window("island").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
-    let picked = tauri::async_runtime::spawn_blocking(move || pick_file(owner, "Kısayol için uygulama seç")).await.map_err(|e| e.to_string())?;
+    let picked = tauri::async_runtime::spawn_blocking(move || pick_file(owner, tr("Kısayol için uygulama seç"))).await.map_err(|e| e.to_string())?;
     match picked {
         Some(path) => add(&app, path, String::new()).map(Some),
         None => Ok(None),
@@ -180,9 +181,9 @@ pub fn apps_add(app: AppHandle, target: String, name: String) -> Result<AppShort
 pub fn apps_launch(app: AppHandle, id: String) -> Result<(), String> {
     let item = find(&app, &id)?;
     if !is_url(&item.target) && store_aumid(&item.target).is_none() && !Path::new(&item.target).exists() {
-        return Err(format!("{} bulunamadı; taşınmış ya da kaldırılmış olabilir.", item.name));
+        return Err(trf!("{0} bulunamadı; taşınmış ya da kaldırılmış olabilir.", item.name));
     }
-    if crate::win::shell_open(&item.target) { Ok(()) } else { Err(format!("{} açılamadı.", item.name)) }
+    if crate::win::shell_open(&item.target) { Ok(()) } else { Err(trf!("{0} açılamadı.", item.name)) }
 }
 
 /// Kısayolun simgesi (data:image/png). Adres kısayolunda ya da simge çıkarılamazsa None.
@@ -214,10 +215,10 @@ pub async fn apps_icon(app: AppHandle, id: String) -> Result<Option<String>, Str
 pub fn apps_import_windows(app: AppHandle) -> Result<usize, String> {
     let dir = std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .ok_or("APPDATA bulunamadı.")?
+        .ok_or(tr("APPDATA bulunamadı."))?
         .join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
     let mut links: Vec<String> = std::fs::read_dir(&dir)
-        .map_err(|_| "Windows görev çubuğunda sabit bulunamadı.".to_owned())?
+        .map_err(|_| tr("Windows görev çubuğunda sabit bulunamadı.").to_owned())?
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")))
@@ -272,7 +273,7 @@ pub(crate) fn icon_url(target: &str, dir: Option<&Path>, remember: bool) -> Opti
     Some(url)
 }
 
-fn fnv(text: &str) -> u64 {
+pub(crate) fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 

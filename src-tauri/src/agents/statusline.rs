@@ -16,6 +16,7 @@ use zodyvel_hook::limits::{self, CHAIN_FLAG, LIMITS_DIR, LIMITS_FILE, STATUSLINE
 
 use super::setup::{self, Plan, PreviewView, Setup};
 use super::hookbin;
+use crate::lang::{tr, trf};
 
 const KEY: &str = "statusLine";
 
@@ -47,7 +48,7 @@ fn original(root: &Map<String, Value>) -> Option<String> {
 /// Yeni dosya içeriği ve değişiklik özeti. Diskte hiçbir şey değiştirmez.
 pub fn plan(mut root: Map<String, Value>, install: bool, hook_path: &str) -> Result<Plan, String> {
     if root.get(KEY).is_some_and(|v| !v.is_object()) {
-        return Err("`statusLine` alanı beklenen biçimde değil; otomatik düzenlenmedi.".into());
+        return Err(tr("`statusLine` alanı beklenen biçimde değil; otomatik düzenlenmedi.").into());
     }
     let ours = is_ours(command_of(&root));
     let original = original(&root);
@@ -62,34 +63,32 @@ pub fn plan(mut root: Map<String, Value>, install: bool, hook_path: &str) -> Res
         object.insert("type".into(), json!("command"));
         object.insert("command".into(), json!(command));
         if ours {
-            changes.push("Zodyvel durum satırı kaydı yenilenecek.".to_owned());
+            changes.push(tr("Zodyvel durum satırı kaydı yenilenecek.").to_owned());
         }
         match &original {
-            Some(original) => changes.push(format!(
-                "Mevcut durum satırın korunur: “{original}” Zodyvel'den sonra aynı bilgiyle çalışır, çıktısı aynen görünür."
-            )),
+            Some(original) => changes.push(trf!("Mevcut durum satırın korunur: “{0}” Zodyvel'den sonra aynı bilgiyle çalışır, çıktısı aynen görünür.", original)),
             None => changes.push(
-                "Şu an durum satırın yok: Claude Code'un altında kısa bir limit yazısı çıkar (ör. “Claude %23 · hafta %41”). \
-                 Durum satırı varken Claude Code alttaki bazı kısayol ipuçlarını göstermez."
+                tr("Şu an durum satırın yok: Claude Code'un altında kısa bir limit yazısı çıkar (ör. “Claude %23 · hafta %41”). \
+                 Durum satırı varken Claude Code alttaki bazı kısayol ipuçlarını göstermez.")
                     .to_owned(),
             ),
         }
         changes.push(
-            "Claude Code her yanıttan sonra 5 saatlik ve haftalık limit yüzdesini verir; köprü bunu hesap başına %USERPROFILE%\\.zodyvel\\limits\\ klasörüne yazar. \
-             İnternete bir şey gönderilmez."
+            tr("Claude Code her yanıttan sonra 5 saatlik ve haftalık limit yüzdesini verir; köprü bunu hesap başına %USERPROFILE%\\.zodyvel\\limits\\ klasörüne yazar. \
+             İnternete bir şey gönderilmez.")
                 .to_owned(),
         );
-        changes.push("Limitler yalnız Claude Pro/Max aboneliğinde ve oturumdaki ilk yanıttan sonra gelir.".to_owned());
+        changes.push(tr("Limitler yalnız Claude Pro/Max aboneliğinde ve oturumdaki ilk yanıttan sonra gelir.").to_owned());
     } else if !ours {
-        changes.push("Kaldırılacak Zodyvel durum satırı yok.".to_owned());
+        changes.push(tr("Kaldırılacak Zodyvel durum satırı yok.").to_owned());
     } else if let Some(original) = original {
         root[KEY]["command"] = json!(original);
-        changes.push(format!("Önceki durum satırın geri gelir: “{original}”."));
+        changes.push(trf!("Önceki durum satırın geri gelir: “{0}”.", original));
     } else {
         root.remove(KEY);
-        changes.push("Zodyvel durum satırı kaldırılacak (öncesinde durum satırın yoktu).".to_owned());
+        changes.push(tr("Zodyvel durum satırı kaldırılacak (öncesinde durum satırın yoktu).").to_owned());
     }
-    changes.push("Diğer ayarların ve hook'ların değişmeden kalır.".to_owned());
+    changes.push(tr("Diğer ayarların ve hook'ların değişmeden kalır.").to_owned());
     let mut text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
     text.push('\n');
     Ok(Plan { text, changes })
@@ -114,7 +113,7 @@ fn settings_path(dir: Option<&str>) -> Result<PathBuf, String> {
         Some(dir) => {
             let dir = PathBuf::from(dir);
             if !dir.is_absolute() || !dir.is_dir() {
-                return Err("Klasör bulunamadı. Önce o hesapla Claude Code'a bu klasörde giriş yap (CLAUDE_CONFIG_DIR).".into());
+                return Err(tr("Klasör bulunamadı. Önce o hesapla Claude Code'a bu klasörde giriş yap (CLAUDE_CONFIG_DIR).").into());
             }
             Ok(dir.join("settings.json"))
         }
@@ -141,10 +140,10 @@ pub fn statusline_prepare(setup: State<'_, Setup>, action: String, dir: Option<S
     let install = match action.as_str() {
         "install" => true,
         "remove" => false,
-        _ => return Err("Geçersiz işlem.".into()),
+        _ => return Err(tr("Geçersiz işlem.").into()),
     };
     if install && !hookbin::ready() {
-        return Err("zodyvel-hook.exe bulunamadı; uygulamayı yeniden başlatmayı dene.".into());
+        return Err(tr("zodyvel-hook.exe bulunamadı; uygulamayı yeniden başlatmayı dene.").into());
     }
     let path = settings_path(dir.as_deref())?;
     let bytes = setup::read(&path)?;
@@ -327,7 +326,7 @@ pub fn plan_accounts(app: AppHandle) -> Vec<Account> {
 /// "Kullanımı aç": sohbet sitesi kullanım sayfası varsayılan tarayıcıda (sabit adres; Zodyvel'in kendisi ağa çıkmaz).
 #[tauri::command]
 pub fn plan_usage_open() -> Result<(), String> {
-    if crate::win::shell_open("https://claude.ai/settings/usage") { Ok(()) } else { Err("Tarayıcı açılamadı.".into()) }
+    if crate::win::shell_open("https://claude.ai/settings/usage") { Ok(()) } else { Err(tr("Tarayıcı açılamadı.").into()) }
 }
 
 /// Klasör izleyicisi: özellik açılınca başlar, kapanınca durur (`configure`, ayar değişince çağrılır).

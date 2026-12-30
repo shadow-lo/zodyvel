@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { THEME_DEFS } from '../src/lib/theme';
 import { defaultSettings } from '../src/lib/types';
 import { PAGES } from '../src/settings/pages';
-import { CONFIRM_AFTER, dayLine, feedsOf, fileHint, NO_FEEDS, fileIcon, letterOf, moveId, nearest, neighbour, pickRows, POWER, pressPower, progress, projectList, searchRows, SETTING_PAGES, sortApps, togglePin, whenText, withLetters, zodyLine } from '../src/start/model';
+import { CONFIRM_AFTER, dayLine, feedsOf, fileHint, NO_FEEDS, fileIcon, letterOf, moveId, nearest, neighbour, pickRows, POWER, powerItems, pressPower, progress, projectList, searchRows, SETTING_PAGES, sortApps, togglePin, whenText, withLetters, zodyLine } from '../src/start/model';
 import { readShot, startTabs, stepTab, week } from '../src/start/view';
 import type { AgentSession, TodayData } from '../src/lib/types';
 
@@ -132,6 +132,13 @@ describe('Başlat menüsünde arama', () => {
     expect(kinds('zody', { max: 8, ai: false })).toEqual(['web:zody']);
   });
 
+  it('Windows ayarı uygulamadan sonra, tarayıcıdan önce', () => {
+    const windows = [{ id: 'w', name: 'Güç planı seçin', hint: 'Güç Seçenekleri', words: '' }];
+    const rows = searchRows('güç', [app('Güçlü Uygulama')], { max: 8, ai: false, windows });
+    expect(rows.map(r => `${r.kind}:${r.title}`)).toEqual(['app:Güçlü Uygulama', 'winset:Güç planı seçin', 'web:güç']);
+    expect(rows[1]).toMatchObject({ id: 'w', hint: 'Güç Seçenekleri' });
+  });
+
   it('hesap ve adres en üstte', () => {
     expect(searchRows('12*7+5', apps, { max: 8, ai: false })[0]).toMatchObject({ kind: 'calc', id: '89' });
     expect(kinds('github.com')[0]).toBe('url:github.com');
@@ -196,6 +203,16 @@ describe('Güç menüsü', () => {
     for (const { id, ask } of POWER) expect(pressPower(null, id, 0).run).toBe(!ask);
     const first = pressPower(null, 'shutdown', 0);
     expect(pressPower(first.armed, 'shutdown', CONFIRM_AFTER)).toEqual({ run: true, armed: null });
+  });
+
+  it('Dock’u kapat yalnız Dock açıkken görünür ve ikinci tıklama ister', () => {
+    expect(powerItems(true).map(p => p.id)).toEqual(['dock', 'lock', 'sleep', 'restart', 'shutdown']);
+    expect(powerItems(false).map(p => p.id)).toEqual(['lock', 'sleep', 'restart', 'shutdown']);
+    const first = pressPower(null, 'dock', 0);
+    expect(first.run).toBe(false);
+    expect(pressPower(first.armed, 'dock', 200).run).toBe(false);
+    expect(pressPower(first.armed, 'shutdown', 5000).run).toBe(false);
+    expect(pressPower(first.armed, 'dock', CONFIRM_AFTER).run).toBe(true);
   });
 
   it('çift tıklama onay sayılmaz, başka düğme onayı taşımaz', () => {

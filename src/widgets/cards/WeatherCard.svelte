@@ -46,7 +46,7 @@
       {/if}
     </div>
     <div class="days tall">
-      {#each view.days as d (d.day)}
+      {#each view.days as d, i (i)}
         <div><span class="day">{d.day}</span><WxIcon kind={wxKind(d.code, true)} size={20} /><span class="deg">{d.min}</span><span class="bar"><i style:left="{d.from}%" style:right="{100 - d.to}%"></i></span><b class="deg">{d.max}</b></div>
       {/each}
     </div>

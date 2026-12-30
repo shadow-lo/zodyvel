@@ -13,6 +13,7 @@ use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage, HttpRespons
 use windows::core::HSTRING;
 
 use super::api::API;
+use crate::lang::{key, tr};
 
 /// Bir isteğin en uzun süresi.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -33,7 +34,7 @@ pub struct Client {
     client: HttpClient,
 }
 
-const NET_ERROR: &str = "GitHub'a ulaşılamıyor.";
+const NET_ERROR: &str = key("GitHub'a ulaşılamıyor.");
 
 impl Client {
     pub fn new() -> Result<Self, String> {
@@ -47,7 +48,7 @@ impl Client {
             cache.SetWriteBehavior(HttpCacheWriteBehavior::NoCache)?;
             HttpClient::Create(&filter)
         };
-        make().map(|client| Self { client }).map_err(|_| NET_ERROR.to_string())
+        make().map(|client| Self { client }).map_err(|_| tr(NET_ERROR).to_string())
     }
 
     /// `path` "/notifications" gibi; `body` varsa JSON gönderilir.
@@ -62,11 +63,11 @@ impl Client {
 
     fn request(&self, method: &str, path: &str, token: &str, body: Option<&str>, conditional: Option<(&str, &str)>) -> Result<Response, String> {
         if !path.starts_with('/') || path.contains("://") {
-            return Err("Geçersiz adres.".into());
+            return Err(tr("Geçersiz adres.").into());
         }
         // Başlık doğrulamasız eklendiği için satır sonu ya da boşluk içeren token hiç gönderilmez.
         if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err("Token geçersiz görünüyor.".into());
+            return Err(tr("Token geçersiz görünüyor.").into());
         }
         let run = || -> windows::core::Result<Option<Response>> {
             let method = match method {
@@ -105,7 +106,7 @@ impl Client {
         };
         match run() {
             Ok(Some(r)) => Ok(r),
-            _ => Err(NET_ERROR.into()),
+            _ => Err(tr(NET_ERROR).into()),
         }
     }
 }

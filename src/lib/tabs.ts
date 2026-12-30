@@ -55,12 +55,18 @@ export const TABS = [
   { id: 'apps', title: 'Uygulamalar', fixed: true, size: { w: 720, h: 220 } },
 ] as const satisfies readonly TabDef[];
 
-export type Tab = (typeof TABS)[number]['id'];
+/** Yalnız küçük temanın (Sade, lib/sade.ts) ekranları: grupları yok, diğer temalarda hiç görünmez. */
+export const COMPACT_TABS = [
+  { id: 'github', title: 'GitHub', fixed: true, size: { w: 420, h: 196 } },
+  { id: 'more', title: 'Diğer', fixed: true, size: { w: 420, h: 196 } },
+] as const satisfies readonly TabDef[];
+
+export type Tab = (typeof TABS)[number]['id'] | (typeof COMPACT_TABS)[number]['id'];
 
 /** Simge çubuğundaki sıra. */
 export const TAB_IDS: readonly Tab[] = TABS.map(t => t.id);
 
-const BY_ID = new Map<Tab, TabDef>(TABS.map(t => [t.id, t]));
+const BY_ID = new Map<Tab, TabDef>([...TABS, ...COMPACT_TABS].map(t => [t.id, t]));
 
 export function tabDef(id: Tab): TabDef {
   return BY_ID.get(id) ?? BY_ID.get('ai')!;

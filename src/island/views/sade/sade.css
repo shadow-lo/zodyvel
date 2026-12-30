@@ -1,0 +1,260 @@
+/* Sade temasının küçük ekranları (420 × 196). Yalnız views/sade/ bileşenleriyle yüklenir. */
+.sd {
+  height: calc(100% - var(--bar-h, 46px));
+  box-sizing: border-box;
+  padding: 2px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+/* Ekran geçişi: tek parça, 14 px kayma ve opacity (Island.svelte rise). Az ve Kapalı kendi sürelerinde kalır. */
+.island:not(.less-motion):not(.reduce-motion) .sd {
+  --t-base: 220ms;
+}
+.island .content.enter > .sd > * {
+  animation-delay: 0ms;
+}
+.sd .cut {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd b {
+  font-weight: 600;
+  color: var(--text);
+}
+.sd .t {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.sd .none {
+  margin: 0;
+  text-align: center;
+  color: var(--text-3);
+}
+.sd .err {
+  color: var(--bad);
+}
+.sd .btn {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--surface-2);
+}
+.sd .btn:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+.sd .btn:disabled {
+  opacity: 0.4;
+}
+.sd .bar {
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-3);
+}
+.sd .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--c, var(--accent));
+  transform-origin: 0 50%;
+}
+/* Yazı satırı: solda simge ya da sağda düğme alabilir. */
+.sd .write {
+  width: 100%;
+  height: 38px;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 4px 0 13px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-3);
+  background: var(--surface);
+}
+.sd .write:focus-within {
+  background: var(--surface-2);
+}
+.sd input.in {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+.sd input.in::placeholder {
+  color: var(--text-3);
+}
+/* İki satırlı satır (AI, Mail, GitHub, Ara): kutu, ad ve süre, altında tek satır metin. */
+.sd .li {
+  width: 100%;
+  height: 43px;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.sd button.li:hover {
+  background: var(--surface);
+}
+.sd .li.sel {
+  background: var(--surface-2);
+}
+.sd .box32 {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+  background: var(--surface-3);
+}
+.sd .li .tx {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.sd .li .top {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.sd .li b {
+  flex: 1;
+  font-size: 13.5px;
+  line-height: 17px;
+}
+.sd .li .t {
+  font-size: 12px;
+}
+.sd .li .sub {
+  font-size: 12.5px;
+  line-height: 16px;
+  color: var(--text-2);
+}
+/* Boş hâl: yüz, kısa başlık ve tek cümle. */
+.sd .empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.sd .empty > :first-child {
+  flex: none;
+}
+.sd .empty .tx {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sd .empty b {
+  font-size: 16px;
+  font-weight: 650;
+}
+.sd svg.pen {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Yan yana kutular. Hata yazısı gelince kutular kısalır, ekran taşmaz. */
+.sd .panes {
+  height: 124px;
+  min-height: 0;
+  flex: 0 1 auto;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.sd .pane {
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: left;
+  background: var(--surface);
+}
+.sd button.pane:hover {
+  background: var(--surface-2);
+}
+.sd .panes + .err {
+  margin-top: 6px;
+}
+/* Yan yana hücreler: Raf, Sabitler. */
+.sd .cells {
+  display: flex;
+  justify-content: center;
+}
+.sd .cell {
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.sd .cell:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+.sd .cell .cut {
+  max-width: 100%;
+}
+.sd .ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.sd .ring > span {
+  position: absolute;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.sd .round {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.sd svg.g {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}

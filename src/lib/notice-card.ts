@@ -57,6 +57,9 @@ export function leftText(until: number | null, now: number): string {
   return s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} içinde` : 'araçta bekliyor';
 }
 
+/** Yazının Latin harfi cinsinden boyu: Çince, Japonca ve Korece harfler yaklaşık 1,7 kat geniştir. */
+const span = (text: string): number => [...text].reduce((n, ch) => n + (/[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/.test(ch) ? 1.7 : 1), 0);
+
 /** Karttan cevaplanabilen soru: tek soru, tek seçim, 2–4 kısa seçenek. Gizli karakterli ya da sığmayacak kadar uzun
  *  olan adada açılır ("Cevapla"). `below`: seçenekler yazının altına iner. */
 export function quickAnswer(r: ApprovalRequest): { question: string; options: { label: string; description: string }[]; below: boolean } | null {
@@ -64,10 +67,11 @@ export function quickAnswer(r: ApprovalRequest): { question: string; options: { 
   if (r.kind !== 'question' || !r.actionable || !q || r.questions.length !== 1 || q.multiSelect) return null;
   const { options, question } = q;
   if (options.length < 2 || options.length > 4 || [question, ...options.map(o => o.label)].some(t => HIDDEN.test(t) || !t.trim())) return null;
-  const chars = options.reduce((n, o) => n + o.label.length, 0);
-  if (options.length === 2 && chars <= 18 && question.length <= 56) return { question, options, below: false };
+  const chars = options.reduce((n, o) => n + span(o.label), 0);
+  const long = span(question);
+  if (options.length === 2 && chars <= 18 && long <= 56) return { question, options, below: false };
   // Alt satır 468 px: harf başına ~7,5 px, düğme başına 32 px kenar ve ara.
-  return question.length <= 105 && chars * 7.5 + options.length * 32 <= 468 ? { question, options, below: true } : null;
+  return long <= 105 && chars * 7.5 + options.length * 32 <= 468 ? { question, options, below: true } : null;
 }
 
 /** Kartın boyu: iki düğmeli kartlar geniş, seçenekleri alta inen soru daha yüksek. */

@@ -24,13 +24,16 @@ export interface Entry {
 
 export type Hit = Entry & { score: number };
 
-/** Küçük harfe, aksansız ve ı→i yapar; eşleştirme bununla yapılır. */
+/** Küçük harfe, aksansız ve ı→i yapar (ł, ß, œ gibi ayrışmayan harfler elle); eşleştirme bununla yapılır. */
 export function fold(text: string): string {
   return text
     .toLocaleLowerCase('tr')
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .replace(/ı/g, 'i')
+    .replace(/ł/g, 'l')
+    .replace(/ß/g, 'ss')
+    .replace(/œ/g, 'oe')
     .replace(/\s+/g, ' ')
     .trim();
 }

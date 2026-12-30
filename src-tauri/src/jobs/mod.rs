@@ -30,6 +30,7 @@ use tauri::{AppHandle, Emitter, Manager, State as TState};
 
 use defter::{Defter, Detail, Meta, State};
 use level::{Effort, Level, Model};
+use crate::lang::{tr, trf};
 use crate::sources::github::zody::{self as github, Feed};
 use crate::sources::github::zody::{valid_branch, valid_repo};
 
@@ -100,7 +101,7 @@ pub fn enabled(app: &AppHandle) -> bool {
 }
 
 fn gate(app: &AppHandle) -> Result<(), String> {
-    if enabled(app) { Ok(()) } else { Err("Zody'nin işleri kapalı (Ayarlar › Özellikler › Zody sohbeti).".into()) }
+    if enabled(app) { Ok(()) } else { Err(tr("Zody'nin işleri kapalı (Ayarlar › Özellikler › Zody sohbeti).").into()) }
 }
 
 /// Ayarlardan (Zody sohbeti açıldı/kapandı). Kapanınca çalışan iş durdurulur (Defter'de "durduruldu"), sıradaki
@@ -174,12 +175,12 @@ fn chips(list: &[Meta]) -> Vec<Chip> {
         .take(CHIPS_MAX)
         .map(|(_, m)| {
             let (sub, dot) = match m.state {
-                State::Running => (format!("{} · çalışıyor", m.model.label()), "calisiyor"),
-                State::Done => ("Sonuç hazır".to_owned(), "bildirim"),
-                State::Queued => ("Sırada".to_owned(), "bekliyor"),
-                State::Waiting => (m.wait_until.map_or_else(|| "Limit açılınca".to_owned(), |at| format!("Limit açılınca · {}", sched::Clock::system().label(at))), "limit"),
-                State::Interrupted => ("Yarıda kaldı".to_owned(), "hata"),
-                _ => ("Olmadı, Defter'de bak".to_owned(), "hata"),
+                State::Running => (trf!("{0} · çalışıyor", m.model.label()), "calisiyor"),
+                State::Done => (tr("Sonuç hazır").to_owned(), "bildirim"),
+                State::Queued => (tr("Sırada").to_owned(), "bekliyor"),
+                State::Waiting => (m.wait_until.map_or_else(|| tr("Limit açılınca").to_owned(), |at| trf!("Limit açılınca · {0}", sched::Clock::system().label(at))), "limit"),
+                State::Interrupted => (tr("Yarıda kaldı").to_owned(), "hata"),
+                _ => (tr("Olmadı, Defter'de bak").to_owned(), "hata"),
             };
             Chip { id: m.id.to_string(), title: m.title.clone(), sub, dot, ready: m.state == State::Done }
         })
@@ -296,7 +297,7 @@ fn start_saved(app: &AppHandle, s: &small::Saved) {
             return;
         }
     }
-    let result = crate::tasks::claude_exe().ok_or_else(|| "Claude Code bulunamadı.".to_owned()).and_then(|_| small::request(s)).and_then(|(prompt, feed)| {
+    let result = crate::tasks::claude_exe().ok_or_else(|| tr("Claude Code bulunamadı.").to_owned()).and_then(|_| small::request(s)).and_then(|(prompt, feed)| {
         let new = NewJob {
             title: defter::title_of(&prompt),
             level: Level::Yaz,
@@ -358,29 +359,29 @@ type Outcome = (State, String, Option<String>, u32);
 fn execute(app: &AppHandle, hub: &Arc<JobHub>, id: u64) -> Result<Outcome, String> {
     let (meta, detail) = {
         let inner = hub.lock();
-        let meta = inner.list.iter().find(|m| m.id == id).cloned().ok_or("İş bulunamadı.")?;
-        (meta, defter().read_detail(id).ok_or("İşin kaydı açılamadı.")?)
+        let meta = inner.list.iter().find(|m| m.id == id).cloned().ok_or(tr("İş bulunamadı."))?;
+        (meta, defter().read_detail(id).ok_or(tr("İşin kaydı açılamadı."))?)
     };
     // J5: fork birleştirme (Çalış). git adımlarını Zody yapar; AI aracı yalnız çakışma çıkarsa worktree'de çağrılır.
     if let Some(plan) = detail.merge.clone() {
         return run_merge(hub, id, &meta, plan);
     }
     let cwd = match meta.level {
-        Level::Yaz => empty_dir().ok_or("Çalışma klasörü hazırlanamadı.")?,
+        Level::Yaz => empty_dir().ok_or(tr("Çalışma klasörü hazırlanamadı."))?,
         Level::Oku => {
             let p = PathBuf::from(detail.folder.as_deref().unwrap_or_default());
             if !p.is_absolute() || !p.is_dir() {
-                return Err("Klasör bulunamadı.".into());
+                return Err(tr("Klasör bulunamadı.").into());
             }
             p
         }
-        Level::Calis => return Err("Çalış seviyesi henüz açık değil.".into()),
+        Level::Calis => return Err(tr("Çalış seviyesi henüz açık değil.").into()),
     };
     // GitHub verisi burada (iş parçacığında) toplanır ve istemin önüne güvenilmeyen veri olarak eklenir.
     // J4: forklarda önce AI'sız ön eleme + kurallı tarama; değişen fork yoksa AI aracı hiç çağrılmaz.
     let mut fork_job: Option<forks::Prepared> = None;
     let prompt = match &detail.github {
-        Some(feed) if !github::enabled(app) => return Err(format!("Zody'nin GitHub erişimi kapalı ({}).", feed.label())),
+        Some(feed) if !github::enabled(app) => return Err(trf!("Zody'nin GitHub erişimi kapalı ({0}).", feed.label())),
         Some(feed @ (Feed::Forks { .. } | Feed::AllForks | Feed::Picked { .. })) => {
             let prep = forks::prepare(feed)?;
             if !prep.needs_ai() {
@@ -438,7 +439,7 @@ impl merge::Steps for HubSteps<'_> {
         match state {
             State::Done => Ok(text),
             State::Stopped => Err("durduruldu".into()),
-            _ => Err(error.unwrap_or_else(|| "olmadı".into())),
+            _ => Err(error.unwrap_or_else(|| tr("olmadı").into())),
         }
     }
 }
@@ -473,7 +474,7 @@ fn run_merge(hub: &Arc<JobHub>, id: u64, meta: &Meta, plan: merge::MergePlan) ->
 
 /// Kısıtlı `ai -p` sürecini çalıştırır; sınırları uygular.
 fn spawn_claude(hub: &Arc<JobHub>, id: u64, meta: &Meta, cwd: &std::path::Path, prompt: &str) -> Result<Outcome, String> {
-    let exe = crate::tasks::claude_exe().ok_or("Claude Code bulunamadı.")?;
+    let exe = crate::tasks::claude_exe().ok_or(tr("Claude Code bulunamadı."))?;
     let mut command = Command::new(exe);
     command
         .args(level::args(meta.level, meta.model, meta.effort))
@@ -490,7 +491,7 @@ fn spawn_claude(hub: &Arc<JobHub>, id: u64, meta: &Meta, cwd: &std::path::Path, 
     if let Some(dir) = hub.lock().current.as_ref().filter(|c| c.id == id).and_then(|c| c.config_dir.clone()) {
         command.env("CLAUDE_CONFIG_DIR", dir);
     }
-    let mut child = command.spawn().map_err(|_| "Claude Code başlatılamadı.".to_owned())?;
+    let mut child = command.spawn().map_err(|_| tr("Claude Code başlatılamadı.").to_owned())?;
     {
         let mut inner = hub.lock();
         match inner.current.as_mut() {
@@ -508,7 +509,7 @@ fn spawn_claude(hub: &Arc<JobHub>, id: u64, meta: &Meta, cwd: &std::path::Path, 
     {
         let _ = child.kill();
         let _ = child.wait();
-        return Err("İş Claude Code'a iletilemedi.".into());
+        return Err(tr("İş Claude Code'a iletilemedi.").into());
     }
     let limits = meta.level.limits();
     let pid = child.id();
@@ -561,16 +562,16 @@ fn spawn_claude(hub: &Arc<JobHub>, id: u64, meta: &Meta, cwd: &std::path::Path, 
         return Ok((State::Stopped, text, None, turns));
     }
     if timed_out.load(std::sync::atomic::Ordering::SeqCst) {
-        return Ok((State::Failed, text, Some(format!("Süre doldu ({} dk).", limits.secs / 60)), turns));
+        return Ok((State::Failed, text, Some(trf!("Süre doldu ({0} dk).", limits.secs / 60)), turns));
     }
     if over {
-        return Ok((State::Failed, text, Some(format!("Tur sınırı aşıldı ({}).", limits.turns)), turns));
+        return Ok((State::Failed, text, Some(trf!("Tur sınırı aşıldı ({0}).", limits.turns)), turns));
     }
     match result {
         Some((t, false)) => Ok((State::Done, if t.trim().is_empty() { text } else { t }, None, turns)),
-        Some((t, true)) => Ok((State::Failed, String::new(), Some(short(if t.is_empty() { "İş hatayla bitti." } else { &t })), turns)),
+        Some((t, true)) => Ok((State::Failed, String::new(), Some(short(if t.is_empty() { tr("İş hatayla bitti.") } else { &t })), turns)),
         None if status.is_ok_and(|s| s.success()) => Ok((State::Done, text, None, turns)),
-        None => Err(if err.is_empty() { "Claude Code beklenmedik biçimde kapandı.".into() } else { short(&err) }),
+        None => Err(if err.is_empty() { tr("Claude Code beklenmedik biçimde kapandı.").into() } else { short(&err) }),
     }
 }
 
@@ -641,39 +642,39 @@ fn voice_rule(req: &StartReq) -> Result<bool, String> {
     match req.via.as_deref() {
         None | Some("text") => Ok(false),
         Some("voice") if req.level == Level::Yaz && req.folder.is_none() && req.parent.is_none() => Ok(true),
-        Some("voice") => Err("Sesle istenen iş yalnız Yaz seviyesinde başlar.".into()),
-        Some(_) => Err("Geçersiz istek.".into()),
+        Some("voice") => Err(tr("Sesle istenen iş yalnız Yaz seviyesinde başlar.").into()),
+        Some(_) => Err(tr("Geçersiz istek.").into()),
     }
 }
 
 fn validate(req: &StartReq) -> Result<(String, Option<PathBuf>), String> {
     let prompt = req.prompt.trim();
     if prompt.is_empty() {
-        return Err("Ne yapayım? İşi yaz.".into());
+        return Err(tr("Ne yapayım? İşi yaz.").into());
     }
     if prompt.chars().count() > MAX_PROMPT {
-        return Err("İş çok uzun.".into());
+        return Err(tr("İş çok uzun.").into());
     }
     let folder = match req.level {
         Level::Yaz => None,
         Level::Oku => {
             let p = PathBuf::from(req.folder.as_deref().unwrap_or_default().trim());
             if !p.is_absolute() || !p.is_dir() {
-                return Err("Okuma için bir klasör seç.".into());
+                return Err(tr("Okuma için bir klasör seç.").into());
             }
             if too_wide(&p) {
-                return Err("Bu klasör çok geniş ya da gizli anahtarlar içeriyor; bir proje klasörü seç.".into());
+                return Err(tr("Bu klasör çok geniş ya da gizli anahtarlar içeriyor; bir proje klasörü seç.").into());
             }
             Some(p)
         }
-        Level::Calis => return Err("Çalış seviyesi yalnız fork eklemede, adadaki onay kartından açılır.".into()),
+        Level::Calis => return Err(tr("Çalış seviyesi yalnız fork eklemede, adadaki onay kartından açılır.").into()),
     };
     if let Some(feed) = &req.github {
         if req.level != Level::Yaz {
-            return Err("GitHub verisi yalnız Yaz seviyesinde eklenir.".into());
+            return Err(tr("GitHub verisi yalnız Yaz seviyesinde eklenir.").into());
         }
         if !feed.valid() {
-            return Err("Geçersiz depo adı.".into());
+            return Err(tr("Geçersiz depo adı.").into());
         }
     }
     Ok((prompt.to_owned(), folder))
@@ -698,14 +699,14 @@ fn too_wide(p: &std::path::Path) -> bool {
 #[tauri::command]
 pub fn jobs_start(app: AppHandle, hub: TState<'_, Arc<JobHub>>, req: StartReq) -> Result<u64, String> {
     gate(&app)?;
-    crate::tasks::claude_exe().ok_or("Claude Code bulunamadı (claude komutu yok).")?;
+    crate::tasks::claude_exe().ok_or(tr("Claude Code bulunamadı (claude komutu yok)."))?;
     let (prompt, folder) = validate(&req)?;
     let voice = voice_rule(&req)?;
     if req.github.is_some() && !github::enabled(&app) {
-        return Err("Önce Zody'nin GitHub erişimini aç.".into());
+        return Err(tr("Önce Zody'nin GitHub erişimini aç.").into());
     }
     if req.account > 2 {
-        return Err("Geçersiz hesap.".into());
+        return Err(tr("Geçersiz hesap.").into());
     }
     let new = NewJob {
         account: req.account,
@@ -750,7 +751,7 @@ fn enqueue(app: &AppHandle, hub: &JobHub, new: NewJob, fill: impl FnOnce(u64, &m
         let parent = parent.filter(|p| inner.list.iter().any(|m| m.id == *p));
         detail.result = String::new();
         fill(id, &mut detail);
-        defter().write_detail(id, &detail).map_err(|_| "Defter'e yazılamadı.".to_owned())?;
+        defter().write_detail(id, &detail).map_err(|_| tr("Defter'e yazılamadı.").to_owned())?;
         inner.list.push(Meta {
             id,
             title,
@@ -814,8 +815,8 @@ pub struct Opened {
 pub fn jobs_get(app: AppHandle, hub: TState<'_, Arc<JobHub>>, id: u64) -> Result<Opened, String> {
     let mut inner = hub.lock();
     ensure(&mut inner);
-    let m = inner.list.iter_mut().find(|m| m.id == id).ok_or("Bu iş Defter'de yok.")?;
-    let detail = defter().read_detail(id).ok_or("İşin kaydı açılamadı.")?;
+    let m = inner.list.iter_mut().find(|m| m.id == id).ok_or(tr("Bu iş Defter'de yok."))?;
+    let detail = defter().read_detail(id).ok_or(tr("İşin kaydı açılamadı."))?;
     let changed = !m.seen && !m.state.active();
     if changed {
         m.seen = true;
@@ -837,7 +838,7 @@ pub fn jobs_stop(app: AppHandle, hub: TState<'_, Arc<JobHub>>, id: u64) -> Resul
             c.stopped = true;
             c.pid
         } else {
-            let m = inner.list.iter_mut().find(|m| m.id == id && matches!(m.state, State::Queued | State::Waiting)).ok_or("Bu iş çalışmıyor.")?;
+            let m = inner.list.iter_mut().find(|m| m.id == id && matches!(m.state, State::Queued | State::Waiting)).ok_or(tr("Bu iş çalışmıyor."))?;
             m.state = State::Stopped;
             m.ended = Some(now_ms());
             m.seen = true;
@@ -853,7 +854,7 @@ pub fn jobs_stop(app: AppHandle, hub: TState<'_, Arc<JobHub>>, id: u64) -> Resul
 pub fn jobs_pin(app: AppHandle, hub: TState<'_, Arc<JobHub>>, id: u64, on: bool) -> Result<(), String> {
     let mut inner = hub.lock();
     ensure(&mut inner);
-    let m = inner.list.iter_mut().find(|m| m.id == id).ok_or("Bu iş Defter'de yok.")?;
+    let m = inner.list.iter_mut().find(|m| m.id == id).ok_or(tr("Bu iş Defter'de yok."))?;
     m.pinned = on;
     if on {
         m.archived = false;
@@ -867,9 +868,9 @@ pub fn jobs_pin(app: AppHandle, hub: TState<'_, Arc<JobHub>>, id: u64, on: bool)
 pub fn jobs_delete(app: AppHandle, hub: TState<'_, Arc<JobHub>>, id: u64) -> Result<(), String> {
     let mut inner = hub.lock();
     ensure(&mut inner);
-    let i = inner.list.iter().position(|m| m.id == id).ok_or("Bu iş Defter'de yok.")?;
+    let i = inner.list.iter().position(|m| m.id == id).ok_or(tr("Bu iş Defter'de yok."))?;
     if inner.list[i].state.active() {
-        return Err("Önce işi durdur.".into());
+        return Err(tr("Önce işi durdur.").into());
     }
     if inner.list[i].level == Level::Calis {
         forget_merge(id);
@@ -906,12 +907,12 @@ pub fn jobs_clear(app: AppHandle, hub: TState<'_, Arc<JobHub>>) -> usize {
 #[tauri::command]
 pub fn jobs_fork_link(id: u64, fork: String, diff: bool) -> Result<(), String> {
     if !valid_repo(&fork) {
-        return Err("Geçersiz fork adı.".into());
+        return Err(tr("Geçersiz fork adı.").into());
     }
-    let detail = defter().read_detail(id).ok_or("İşin kaydı açılamadı.")?;
-    let e = detail.forks.as_ref().and_then(|r| r.forks.iter().find(|e| e.name == fork)).ok_or("Bu fork raporda yok.")?;
-    let url = forks::link(e, diff).ok_or("Bu forkun adresi kurulamadı.")?;
-    if crate::win::shell_open(&url) { Ok(()) } else { Err("Tarayıcı açılamadı.".into()) }
+    let detail = defter().read_detail(id).ok_or(tr("İşin kaydı açılamadı."))?;
+    let e = detail.forks.as_ref().and_then(|r| r.forks.iter().find(|e| e.name == fork)).ok_or(tr("Bu fork raporda yok."))?;
+    let url = forks::link(e, diff).ok_or(tr("Bu forkun adresi kurulamadı."))?;
+    if crate::win::shell_open(&url) { Ok(()) } else { Err(tr("Tarayıcı açılamadı.").into()) }
 }
 
 // ---- J5: forkları projeye ekleme ----
@@ -919,24 +920,24 @@ pub fn jobs_fork_link(id: u64, fork: String, diff: bool) -> Result<(), String> {
 /// Seçilen forklar raporda var mı, aynı ana depoda mı; plan için fork kayıtlarını döndürür.
 fn picked_forks(source: u64, forks: &[String]) -> Result<Vec<forks::ForkEntry>, String> {
     if forks.is_empty() {
-        return Err("Önce en az bir fork seç.".into());
+        return Err(tr("Önce en az bir fork seç.").into());
     }
     if forks.len() > merge::FORKS_MAX {
-        return Err(format!("Bir seferde en çok {} fork.", merge::FORKS_MAX));
+        return Err(trf!("Bir seferde en çok {0} fork.", merge::FORKS_MAX));
     }
-    let detail = defter().read_detail(source).ok_or("Fork raporu açılamadı.")?;
-    let report = detail.forks.ok_or("Bu iş bir fork analizi değil.")?;
+    let detail = defter().read_detail(source).ok_or(tr("Fork raporu açılamadı."))?;
+    let report = detail.forks.ok_or(tr("Bu iş bir fork analizi değil."))?;
     let mut out: Vec<forks::ForkEntry> = Vec::new();
     for name in forks {
         if !valid_repo(name) {
-            return Err("Geçersiz fork adı.".into());
+            return Err(tr("Geçersiz fork adı.").into());
         }
-        let e = report.forks.iter().find(|e| &e.name == name).ok_or("Seçilen fork raporda yok.")?;
+        let e = report.forks.iter().find(|e| &e.name == name).ok_or(tr("Seçilen fork raporda yok."))?;
         if out.iter().any(|o| o.name == e.name) {
             continue;
         }
         if out.first().is_some_and(|f| f.base != e.base) {
-            return Err("Seçilen forklar aynı projeden olmalı.".into());
+            return Err(tr("Seçilen forklar aynı projeden olmalı.").into());
         }
         out.push(e.clone());
     }
@@ -947,10 +948,10 @@ fn picked_forks(source: u64, forks: &[String]) -> Result<Vec<forks::ForkEntry>, 
 fn merge_fork(e: &forks::ForkEntry) -> Result<merge::MergeFork, String> {
     let branch = e.head.rsplit(':').next().unwrap_or_default();
     if !valid_branch(branch) || !valid_branch(&e.base_branch) {
-        return Err("Forkun dalı okunamadı.".into());
+        return Err(tr("Forkun dalı okunamadı.").into());
     }
     if !forks::valid_sha(&e.head_sha) {
-        return Err(format!("{} için incelenen commit kayıtlı değil; forkları yeniden analiz et.", e.name));
+        return Err(trf!("{0} için incelenen commit kayıtlı değil; forkları yeniden analiz et.", e.name));
     }
     Ok(merge::MergeFork { name: e.name.clone(), branch: branch.to_owned(), sha: e.head_sha.clone(), risk: e.risk })
 }
@@ -992,7 +993,7 @@ pub async fn jobs_merge_ask(app: AppHandle, source: u64, forks: Vec<String>, fol
         folder: root.to_string_lossy().into_owned(),
         forks: picked.iter().map(|e| AskFork { name: e.name.clone(), risk: e.risk, importance: e.importance }).collect(),
     };
-    app.emit_to(crate::island::LABEL, "zody://merge-ask", ask).map_err(|_| "Ada'ya ulaşılamadı.".to_owned())
+    app.emit_to(crate::island::LABEL, "zody://merge-ask", ask).map_err(|_| tr("Ada'ya ulaşılamadı.").to_owned())
 }
 
 #[derive(Deserialize)]
@@ -1012,7 +1013,7 @@ pub struct MergeReq {
 #[tauri::command]
 pub async fn jobs_merge_start(app: AppHandle, req: MergeReq) -> Result<u64, String> {
     gate(&app)?;
-    crate::tasks::claude_exe().ok_or("Claude Code bulunamadı (claude komutu yok).")?;
+    crate::tasks::claude_exe().ok_or(tr("Claude Code bulunamadı (claude komutu yok)."))?;
     let picked = picked_forks(req.source, &req.forks)?;
     let list = picked.iter().map(merge_fork).collect::<Result<Vec<_>, _>>()?;
     let base = picked[0].base.clone();
@@ -1024,17 +1025,17 @@ pub async fn jobs_merge_start(app: AppHandle, req: MergeReq) -> Result<u64, Stri
         .map_err(|e| e.to_string())??;
     let mut plan = merge::MergePlan { source: req.source, base: base.clone(), base_branch, forks: list, folder: root.to_string_lossy().into_owned(), branch: String::new() };
     if plan.danger() && !req.danger_ok {
-        return Err("Tehlikeli işaretli fork için ayrıca onay gerekiyor.".into());
+        return Err(tr("Tehlikeli işaretli fork için ayrıca onay gerekiyor.").into());
     }
     let names: Vec<&str> = plan.forks.iter().map(|f| f.name.as_str()).collect();
     let prompt = format!("Şu forkları {base} projesine ayrı bir dalda ekle: {}", names.join(", "));
     let new = NewJob {
-        title: defter::title_of(&format!("Forkları ekle: {}", names.join(", "))),
+        title: defter::title_of(&trf!("Forkları ekle: {0}", names.join(", "))),
         level: Level::Calis,
         model: req.model,
         effort: req.effort,
         parent: Some(req.source),
-        source: Some(format!("GitHub · {base} forkları")),
+        source: Some(trf!("GitHub · {0} forkları", base)),
         account: 0,
         guard: false,
         saved: None,
@@ -1053,23 +1054,23 @@ fn merge_state(hub: &JobHub, id: u64) -> Result<(Detail, merge::MergePlan), Stri
     {
         let mut inner = hub.lock();
         ensure(&mut inner);
-        let m = inner.list.iter().find(|m| m.id == id).ok_or("Bu iş Defter'de yok.")?;
+        let m = inner.list.iter().find(|m| m.id == id).ok_or(tr("Bu iş Defter'de yok."))?;
         if m.state.active() {
-            return Err("İş hâlâ çalışıyor.".into());
+            return Err(tr("İş hâlâ çalışıyor.").into());
         }
     }
-    let detail = defter().read_detail(id).ok_or("İşin kaydı açılamadı.")?;
-    let plan = detail.merge.clone().ok_or("Bu iş fork ekleme değil.")?;
+    let detail = defter().read_detail(id).ok_or(tr("İşin kaydı açılamadı."))?;
+    let plan = detail.merge.clone().ok_or(tr("Bu iş fork ekleme değil."))?;
     Ok((detail, plan))
 }
 
 fn ready(detail: &Detail) -> Result<(), String> {
     match detail.merge_out.as_ref().map(|o| o.stage) {
         Some(merge::Stage::Ready) if detail.merge_out.as_ref().is_some_and(|o| !o.merged.is_empty()) => Ok(()),
-        Some(merge::Stage::Applied) => Err("Bu dal zaten ana dala alındı.".into()),
-        Some(merge::Stage::Pushed) => Err("Bu dal zaten GitHub'a gönderildi.".into()),
-        Some(merge::Stage::Dropped) => Err("Bu daldan vazgeçilmişti.".into()),
-        _ => Err("Hazır bir dal yok.".into()),
+        Some(merge::Stage::Applied) => Err(tr("Bu dal zaten ana dala alındı.").into()),
+        Some(merge::Stage::Pushed) => Err(tr("Bu dal zaten GitHub'a gönderildi.").into()),
+        Some(merge::Stage::Dropped) => Err(tr("Bu daldan vazgeçilmişti.").into()),
+        _ => Err(tr("Hazır bir dal yok.").into()),
     }
 }
 
@@ -1098,9 +1099,9 @@ pub fn jobs_merge_show(hub: TState<'_, Arc<JobHub>>, id: u64) -> Result<(), Stri
     ready(&detail)?;
     let wt = merge::worktree(id);
     if !wt.is_dir() {
-        return Err("Dalın klasörü bulunamadı.".into());
+        return Err(tr("Dalın klasörü bulunamadı.").into());
     }
-    if crate::win::shell_open(&wt.to_string_lossy()) { Ok(()) } else { Err("Klasör açılamadı.".into()) }
+    if crate::win::shell_open(&wt.to_string_lossy()) { Ok(()) } else { Err(tr("Klasör açılamadı.").into()) }
 }
 
 /// Ana dala al (ayrı onay; tehlikeli forkta ikinci onay). Yalnız ileri sarma.
@@ -1111,12 +1112,12 @@ pub async fn jobs_merge_apply(app: AppHandle, id: u64, danger_ok: bool) -> Resul
     let (detail, plan) = merge_state(&hub, id)?;
     ready(&detail)?;
     if plan.danger() && !danger_ok {
-        return Err("Tehlikeli işaretli fork için ayrıca onay gerekiyor.".into());
+        return Err(tr("Tehlikeli işaretli fork için ayrıca onay gerekiyor.").into());
     }
     let p = plan.clone();
     tauri::async_runtime::spawn_blocking(move || merge::apply(id, &p)).await.map_err(|e| e.to_string())??;
     crate::debuglog::line(format!("isler: #{id} ana dala alındı"));
-    set_stage(&app, &hub, id, detail, merge::Stage::Applied, &format!("{} dalına alındı.", plan.base_branch));
+    set_stage(&app, &hub, id, detail, merge::Stage::Applied, &trf!("{0} dalına alındı.", plan.base_branch));
     Ok(())
 }
 
@@ -1128,12 +1129,12 @@ pub async fn jobs_merge_pr(app: AppHandle, id: u64, danger_ok: bool) -> Result<(
     let (detail, plan) = merge_state(&hub, id)?;
     ready(&detail)?;
     if plan.danger() && !danger_ok {
-        return Err("Tehlikeli işaretli fork için ayrıca onay gerekiyor.".into());
+        return Err(tr("Tehlikeli işaretli fork için ayrıca onay gerekiyor.").into());
     }
     let p = plan.clone();
     let url = tauri::async_runtime::spawn_blocking(move || merge::push(id, &p)).await.map_err(|e| e.to_string())??;
     crate::debuglog::line(format!("isler: #{id} dal gönderildi"));
-    set_stage(&app, &hub, id, detail, merge::Stage::Pushed, "Dal GitHub'da; PR sayfası açıldı.");
+    set_stage(&app, &hub, id, detail, merge::Stage::Pushed, tr("Dal GitHub'da; PR sayfası açıldı."));
     let _ = crate::win::shell_open(&url);
     Ok(())
 }
@@ -1144,10 +1145,10 @@ pub async fn jobs_merge_drop(app: AppHandle, id: u64) -> Result<(), String> {
     let hub = app.state::<Arc<JobHub>>().inner().clone();
     let (detail, plan) = merge_state(&hub, id)?;
     if matches!(detail.merge_out.as_ref().map(|o| o.stage), Some(merge::Stage::Applied | merge::Stage::Dropped)) {
-        return Err("Silinecek dal yok.".into());
+        return Err(tr("Silinecek dal yok.").into());
     }
     tauri::async_runtime::spawn_blocking(move || merge::drop_all(id, &plan)).await.map_err(|e| e.to_string())?;
-    set_stage(&app, &hub, id, detail, merge::Stage::Dropped, "Vazgeçildi; ayrı dal silindi.");
+    set_stage(&app, &hub, id, detail, merge::Stage::Dropped, tr("Vazgeçildi; ayrı dal silindi."));
     Ok(())
 }
 
@@ -1166,7 +1167,7 @@ fn forget_merge(id: u64) {
 #[tauri::command]
 pub async fn jobs_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     let owner = app.get_webview_window("settings").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
-    tauri::async_runtime::spawn_blocking(move || crate::win::pick_folder(owner, "İşin okuyacağı klasörü seç")).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || crate::win::pick_folder(owner, tr("İşin okuyacağı klasörü seç"))).await.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

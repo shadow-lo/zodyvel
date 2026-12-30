@@ -10,6 +10,7 @@
 use std::time::{Duration, SystemTime};
 
 use super::mime;
+use crate::lang::tr;
 
 /// Bağlantı katmanı. `recv` en çok `timeout` bekler; `interruptible` iken bekleyen bir komut/istek varsa
 /// `Recv::Interrupt` döner (IDLE'dan çıkmak için), değilse istekleri bekletir.
@@ -409,15 +410,15 @@ pub fn internal_date_ms(s: &str) -> Option<i64> {
 pub fn login_error(text: &str) -> String {
     let t = text.to_ascii_lowercase();
     if t.contains("application-specific password") {
-        "Gmail normal şifreyi kabul etmiyor. İki adımlı doğrulamayı açıp bir uygulama şifresi oluştur.".into()
+        tr("Gmail normal şifreyi kabul etmiyor. İki adımlı doğrulamayı açıp bir uygulama şifresi oluştur.").into()
     } else if t.contains("web browser") || t.contains("webalert") {
-        "Google bu girişi engelledi. Tarayıcıda Gmail'e bir kez girip tekrar dene.".into()
+        tr("Google bu girişi engelledi. Tarayıcıda Gmail'e bir kez girip tekrar dene.").into()
     } else if t.contains("not enabled for imap") {
-        "Bu hesapta IMAP kapalı. Gmail ayarlarından IMAP'i açıp tekrar dene.".into()
+        tr("Bu hesapta IMAP kapalı. Gmail ayarlarından IMAP'i açıp tekrar dene.").into()
     } else if t.contains("authenticationfailed") || t.contains("invalid credentials") {
-        "Uygulama şifresi ya da adres yanlış. Yeni bir uygulama şifresi alıp tekrar dene.".into()
+        tr("Uygulama şifresi ya da adres yanlış. Yeni bir uygulama şifresi alıp tekrar dene.").into()
     } else {
-        "Gmail girişi reddetti. Adresi ve uygulama şifresini kontrol et.".into()
+        tr("Gmail girişi reddetti. Adresi ve uygulama şifresini kontrol et.").into()
     }
 }
 
@@ -557,7 +558,7 @@ impl<T: Transport> Client<T> {
 
     pub fn login(&mut self, user: &str, password: &str) -> Result<(), Fail> {
         let (Some(u), Some(p)) = (quote(user), quote(password)) else {
-            return Err(Fail::Auth("Adres ya da uygulama şifresi geçersiz karakter içeriyor.".into()));
+            return Err(Fail::Auth(tr("Adres ya da uygulama şifresi geçersiz karakter içeriyor.").into()));
         };
         match self.command(&format!("LOGIN {u} {p}")) {
             Ok(_) => {}

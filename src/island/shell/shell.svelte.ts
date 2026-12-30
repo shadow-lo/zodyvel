@@ -11,30 +11,34 @@ import * as store from '../../lib/store.svelte';
 import { context, data, loadSettings, noteActivity, setSystemWatch } from '../../lib/store.svelte';
 import { pixelToneById } from '../../lib/pixel';
 import { applyTheme, themeOf } from '../../lib/theme';
+import { brightShot, compactBar, compactTab, firstIsHome, fitsSmall, glowOf, type Glow } from '../../lib/sade';
 import { applyCoverTone } from '../../lib/cover';
 import { eqLive, motionLevel, osReducedMotion } from '../../lib/motion';
 import { openTab as pickOpenTab, saveTab, savedTab } from '../../lib/recent';
 import { Greeter } from '../greeter.svelte';
 import { helloInfo, SETUP_ROWS, setupDot, setupState } from '../../lib/peek';
 import { hm, isoDay, nextPlan } from '../../lib/agenda';
-import { HIDDEN, MINI, sizeFor, type Size } from '../levels';
+import { COMPACT_VIEWS, type ViewKey } from '../tab-views';
+import { COMPACT, HIDDEN, MINI, sizeFor, type Size } from '../levels';
 import type { FieldState } from '../parts/ColorField.svelte';
 import { dockItems, pickScene, sceneField, type SceneInput } from '../../lib/scene';
 import { glanceHeight, glanceLines, JOBS_STRIP_H, menuOn, MUSIC_STRIP_H, musicStripOn, rowsMode, type GlanceLine, type JobChip } from '../../lib/glance';
 import { HOME_SIZE } from '../../lib/home';
 import { remote, watchRemote } from '../../lib/remote.svelte';
 import { hub, hubOn, mailOpened, sourceState, watchSources } from '../../lib/sources.svelte';
-import { askMerge, offerTodo, watchChat, watchFound, watchSaved } from '../../lib/chat.svelte';
+import { askMerge, chat, offerTodo, watchChat, watchFound, watchSaved } from '../../lib/chat.svelte';
 import { watchWinNotes } from '../../lib/win-notes.svelte';
+import { showCalls, watchCalls } from '../../lib/calls.svelte';
+import { privacyTone, showPrivacy, watchPrivacy } from '../../lib/privacy.svelte';
 import { openDefter, type JobsChanged, type MergeAsk, type WatchFound } from '../../lib/jobs';
 import { NotchState } from './notch.svelte';
+import { CallsState } from './calls.svelte';
 import { Notices } from './notice.svelte';
 import { Stage } from './stage.svelte';
 import { Cursor } from './cursor.svelte';
 import { Router } from './router.svelte';
 import { Warmup } from './warm.svelte';
 import { IslandGlass } from './glass.svelte';
-import { TreeShow } from './tree.svelte';
 import { WinterShow } from './winter.svelte';
 import { linkDock } from './dock-link.svelte';
 
@@ -66,11 +70,38 @@ export class IslandShell {
   searchOn = $derived(this.features.quickSearch);
   searchH = $state(96);
   // Arama çubuğu mini genişliğin ~%88'i (Kullanıcı: biraz küçük).
-  searchSize = $derived<Size>({ w: Math.round(MINI.w * 0.88), h: this.searchH });
+  searchSize = $derived<Size>(themeOf(data.settings.appearance.layout).compact ? COMPACT : { w: Math.round(MINI.w * 0.88), h: this.searchH });
   // Tema = düzen (K1): Kokpit'te AI tek sayfalı Kokpit grubunda, ayrıntıda alt sayfa satırı yok.
   layout = $derived(data.settings.appearance.layout);
   /** T2 Sekmeler teması: grup yok, her sekme tek simge; ada mini olmadan doğrudan panel açılır. */
   flat = $derived(themeOf(this.layout).groups === 'flat');
+  /** Sade: küçük boy, sabit kısa çubuk, kalanı "…" ızgarasında (lib/sade.ts, views/sade/). */
+  compact = $derived(themeOf(this.layout).compact);
+  /** Sade çubuğu ve ızgarası; hesabı bağlı olmayan Mail ve GitHub görünmez. */
+  sade = $derived.by(() => {
+    const linked = (id: 'mail' | 'github') => !['off', 'needs_setup'].includes(sourceState(id).status);
+    return compactBar(this.ctx.tabs.filter(t => (t !== 'mail' && t !== 'github') || linked(t)));
+  });
+  /** Sade'nin ilk sekmesi AI mı, Ana sayfa mı: aynı yuvanın iki yüzü. */
+  atHome = $derived.by(() => this.compact && firstIsHome({ agents: this.ctx.agents.length, approvals: this.ctx.approvals.length, folded: this.ctx.folded.length, remote: Boolean(remote.state?.active && remote.state.state !== 'ended') }));
+  compactView = (t: Tab): ViewKey => (t === 'ai' && this.atHome ? 'sadeHome' : (COMPACT_VIEWS[t] ?? 'sadeMore'));
+  /** Isıtılacak parçalar: ilk sekmede ikisi de (geçiş beklemesin), AI modülü kapalıysa yalnız Ana sayfa. */
+  compactViews = (t: Tab): ViewKey[] => (t !== 'ai' ? [this.compactView(t)] : data.settings.modules.agents ? ['sadeHome', 'sadeAI'] : ['sadeHome']);
+  /** Ana sayfadaki "İş ekle": Bugün açılınca yeni iş satırı odaklanır. */
+  addTodo = false;
+  /** Küçük karta sığmadığı ekranda ölçülen istek (SadeAI). */
+  unfit = $state<string | null>(null);
+  /** İsteği küçük ekranda eksiksiz okunamayan bölümler büyük açılır, cevaplanınca küçülür: AI'nın öndeki izni ve
+   *  Zody'nin cevap bekleyen kartı (iş, birleştirme, onay). */
+  #aiBig = $derived.by(() => {
+    const first = this.compact ? this.ctx.approvals[0] : undefined;
+    return first !== undefined && (first.id === this.unfit || !fitsSmall(first));
+  });
+  #zodyBig = $derived.by(() => {
+    const m = this.compact ? chat.messages.at(-1) : undefined;
+    return m !== undefined && [m.card, m.job, m.merge, m.save, m.watch].some(c => c?.state === 'waiting');
+  });
+  big = $derived<Tab[]>([...(this.#aiBig ? ['ai' as const] : []), ...(this.#zodyBig ? ['zody' as const] : [])]);
   /** Piksel teması: kare çizim (Px, Zody, PixelGround). Bileşenler bağlamdan okur (lib/pixel-look.ts). */
   pixel = $derived(themeOf(this.layout).tone !== null);
   pixelTone = $derived(pixelToneById(data.settings.appearance.pixelTone));
@@ -78,7 +109,7 @@ export class IslandShell {
   pinApps = $derived(this.flat ? (data.settings.apps ?? []) : []);
   /** Sekmeler › Açılış ekranı "Karşılama Ekranı" (Görünüm; yalnız bu temada): ilk sekme AI ayrıntısı yerine karşılama
    *  (mini AI sahnesi) açar; tıklayınca ayrıntı. Varsayılan "AI Yöneticisi" (eski davranış). */
-  welcome = $derived(this.flat && data.settings.appearance.tabsHome === 'welcome');
+  welcome = $derived(this.flat && !this.compact && data.settings.appearance.tabsHome === 'welcome');
   // Kokpit (K2): kapalı hapta oturum başına nokta ve Gelenler'de okunmamış sayısı (K4). Minimal modda yok.
   cockpitPill = $derived(themeOf(this.layout).home === 'cockpit' && data.settings.modules.agents);
   pillDots = $derived(this.cockpitPill ? sessionDots(this.ctx.agents) : []);
@@ -104,23 +135,33 @@ export class IslandShell {
   visible = $state(true);
 
   notch: NotchState;
+  calls: CallsState;
   notices: Notices;
   stage: Stage;
   cursor: Cursor;
   router: Router;
   warm: Warmup;
   glass: IslandGlass;
-  tree: TreeShow;
   winter: WinterShow;
 
-  greetSize = $derived.by(() => this.greeter.size(this.island.level, this.notch.on, this.greeter.greeting === 'tree' ? this.tree.blocked : this.greeter.greeting === 'winter' ? !this.winter.on : this.notch.urgentOn, this.dock));
+  greetSize = $derived.by(() => this.greeter.size(this.island.level, this.notch.on, this.greeter.greeting === 'winter' ? !this.winter.on : this.notch.urgentOn, this.dock));
   /** Kokpit uyanışı (K5) çentiğin canlı hapı yerine çizilir. */
   oobeOn = $derived.by(() => this.greeter.greeting === 'oobe' && this.island.level === 0 && !this.notch.urgentOn);
   wakeOn = $derived.by(() => this.greeter.greeting === 'wake' && this.island.level === 0 && !this.notch.urgentOn);
+  /** Mikrofon ve kamera noktası (Ayarlar › Ada, lib/privacy.ts): turuncu, yeşil ya da ikisi birden mavi; null: kullanım yok. */
+  privacy = $derived(privacyTone());
+  /** Noktanın yeri: hapın sağ ucu, açık adanın üst çubuğu; ikisi de yoksa (kart, gösterge, arama) adanın sağ köşesi. */
+  privacyAt = $derived.by((): 'pill' | 'bar' | 'corner' | null => {
+    if (!this.privacy) return null;
+    const { island, notch: n } = this;
+    if (island.level > 0) return this.tour || island.search || island.write ? 'corner' : 'bar';
+    if (this.greetSize || this.stage.on || !n.on || n.osdOn || n.chargeOn || n.remoteOn || n.view.notice?.finish) return 'corner';
+    return n.peekKey && n.peekKey !== 'notice' ? 'corner' : 'pill';
+  });
   // Boy aynıysa aynı nesne döner: çalan şarkının saniyesi boyu yeniden hesaplatır, şekil geçişi ve kar baştan başlamasın.
   #lastSize: Size = HIDDEN;
   size = $derived.by(() => {
-    const next = this.stage.on ? this.stage.box : this.greetSize ?? (this.island.search ? this.searchSize : sizeFor(this.island.level, this.tab, this.notch.size ?? (this.dock ? HIDDEN : null), this.layout, this.miniExtra, this.homeSize));
+    const next = this.stage.on ? this.stage.box : this.greetSize ?? (this.island.search ? this.searchSize : this.island.write ? this.writeSize : sizeFor(this.island.level, this.tab, this.notch.size ?? (this.dock ? HIDDEN : null), this.layout, this.miniExtra, this.homeSize));
     if (next.w !== this.#lastSize.w || next.h !== this.#lastSize.h) this.#lastSize = next;
     return this.#lastSize;
   });
@@ -171,16 +212,28 @@ export class IslandShell {
   homeCards = $derived(this.welcome && this.miniScene.kind !== 'approval' && this.miniScene.kind !== 'remote');
   homeSize = $derived<Size | null>(this.homeCards ? HOME_SIZE : null);
   miniExtra = $derived(
-    this.homeCards
+    this.homeCards || this.compact
       ? 0
       : glanceHeight(this.glance, this.rows) + (this.jobs.length && !this.menu ? JOBS_STRIP_H : 0) + (this.musicStrip ? MUSIC_STRIP_H : 0),
   );
+  /** Yazma sahnesi Sade'de de kendi boyunda (içeriği küçük ekrana sığmaz). */
+  writeSize = $derived<Size>(this.compact ? MINI : sizeFor(1, 'ai', null, this.layout, this.miniExtra, this.homeSize));
+  /** Sade'nin küçük ekranlarındaki renk ışığı (views/sade/SadeGlow.svelte). Başka temada null. */
+  glow = $derived.by((): Glow | null => {
+    const { island, ctx } = this;
+    if (!this.compact || island.level !== 1 || this.tour || island.write) return null;
+    const view = island.search ? 'search' : this.tab === 'ai' && this.atHome ? 'home' : this.tab;
+    return glowOf(view, { agents: ctx.agents, approvals: ctx.approvals.length, meters: ctx.meters, mode: ctx.modeRun && (ctx.modeDef?.color ?? null) });
+  });
+  glowDim = $derived.by(() => this.glow !== null && this.glass.shot !== null && brightShot(this.glass.shot.rgba));
   // Renk alanı (sade tasarım B, Faz 1): yalnız AI bölümü, dosya rafı ve Medya › Çalan, ada açıkken. Onay sarı (AI mini
   // ve ayrıntı, raf); rafa sürüklerken hafif vurgu; AI ayrıntısında (Kaynaklar'ın Mail/GitHub ayrıntısı açık
   // değilken) çalışıyor turuncu, bitti yeşil, hata kırmızı. Boşta alan yok; alan varken kartlar koyulaşır (.lit).
   field = $derived.by((): { state: FieldState; strength: number } | null => {
     const { island, tab, ctx } = this;
     if (island.level === 0 || this.tour || island.search) return null;
+    // Sade küçük ekranında renk alanı yok; büyüyen onay ekranında Sekmeler'deki gibi.
+    if (this.compact && island.level === 1) return null;
     // Medya › Çalan: renk alanı kapak renginden (--st-music, --cover kancası); yalnız çalarken.
     if (tab === 'music') return island.level === 2 && ctx.music?.playing ? { state: 'music', strength: 0.9 } : null;
     if (tab !== 'ai' && tab !== 'shelf') return null;
@@ -224,9 +277,9 @@ export class IslandShell {
     this.stage = new Stage(this);
     this.cursor = new Cursor(this);
     this.router = new Router(this);
+    this.calls = new CallsState(this);
     this.warm = new Warmup(this);
     this.glass = new IslandGlass(this);
-    this.tree = new TreeShow(this);
     this.winter = new WinterShow(this);
     // K2 açılış selamının yanındaki tek bilgi: onay bekliyorsa o, yoksa bugünkü sıradaki plan (saatli).
     $effect(() => {
@@ -249,6 +302,11 @@ export class IslandShell {
     // Mail sekmesi açılınca (tüm temalar) bağlıysa kendiliğinden yenilenir; en çok 30 sn'de bir (lib/sources).
     $effect(() => {
       if (this.island.level > 0 && this.tab === 'mail' && !this.island.write && !this.island.search) untrack(() => mailOpened());
+    });
+    // Sade: sığmayan istek gelince ada büyür, cevaplanınca küçülür. Tema değişince de seviye yeniden bulunur.
+    $effect(() => {
+      void [this.big, this.compact];
+      untrack(() => this.send({ type: 'fit' }));
     });
     // Özellik kapanırsa açık arama çubuğu da kapanır.
     $effect(() => {
@@ -285,9 +343,10 @@ export class IslandShell {
     });
   }
 
-  send = (input: IslandInput) => {
+  send = (asked: IslandInput) => {
     const island = this.island;
-    const next = step(island, input, this.flat, this.welcome);
+    const input = this.compact && 'tab' in asked && asked.tab ? { ...asked, tab: compactTab(asked.tab) } : asked;
+    const next = step(island, input, this.flat, this.welcome, this.compact ? { big: this.big } : null);
     if (next.level > 0) this.greeter.cancel();
     if (next.level !== island.level || next.tab !== island.tab || next.write !== island.write || next.search !== island.search) this.island = next;
   };
@@ -312,7 +371,6 @@ export class IslandShell {
     });
     void Promise.all([loadSettings(), place]).then(() => {
       this.greeter.start();
-      this.tree.start();
       void this.notices.checkUpdated().then(() => this.winter.start());
       void this.notices.remoteStartupNote();
       // Selam kararı (greeter.start) verildikten sonra: prewarm selamın bitmesini bekler.
@@ -343,12 +401,14 @@ export class IslandShell {
       }),
       on<{ action: string; id: string | null }>('island://shortcut', p => router.shortcut(p.action, p.id)),
       on<boolean>('island://sound', notices.soundToggled),
+      on('cember://copied', notices.promptCopied),
       on<VolumeOsd>('volume://osd', this.notch.volumeOsd),
       store.watchTasks(notices.taskFailed),
       watchRemote(),
-      on('island://tree', this.tree.preview),
       on('island://winter', () => void this.winter.preview()),
       watchWinNotes(notices.winNote),
+      watchPrivacy(),
+      watchCalls(),
       watchChat(),
       watchSaved(),
       on<JobsChanged>('jobs-changed', p => {
@@ -374,8 +434,8 @@ export class IslandShell {
 
   // Tarayıcı önizlemesi (pnpm dev): dışarı tıklama ve Esc DOM'dan gelir.
   #browserPreview(): () => void {
-    // Konsoldan deneme: ada.notices.winNote({ ... }), ada.notices.show({ ... }).
-    if (import.meta.env.DEV) Object.assign(window, { ada: this, adaData: data });
+    // Konsoldan deneme: ada.notices.winNote({ ... }), ada.notices.show({ ... }), adaPrivacy([{ app: 'Zoom', kind: 'mic', since: null }]).
+    if (import.meta.env.DEV) Object.assign(window, { ada: this, adaData: data, adaPrivacy: showPrivacy, adaCalls: showCalls });
     const down = (e: PointerEvent) => {
       if (!(e.target as Element).closest('.island')) this.cursor.pointer('outside');
     };

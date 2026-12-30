@@ -18,6 +18,7 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::core::{Interface, PWSTR};
+use crate::lang::tr;
 
 /// Tek satır: bir süreç (ya da sistem sesleri).
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -66,7 +67,7 @@ pub fn label(display: Option<&str>, exe: Option<&str>) -> String {
             let stem = exe.rsplit_once('.').filter(|(s, ext)| !s.is_empty() && ext.eq_ignore_ascii_case("exe")).map_or(exe, |(s, _)| s);
             stem.to_string()
         }
-        None => "Uygulama".to_string(),
+        None => tr("Uygulama").to_string(),
     }
 }
 
@@ -185,7 +186,7 @@ fn describe(raw: &Raw) -> AppSession {
     unsafe {
         let display = raw.control.GetDisplayName().ok().and_then(take_pwstr);
         let exe = exe_name(raw.pid);
-        let name = if raw.system { "Sistem sesleri".to_string() } else { label(display.as_deref(), exe.as_deref()) };
+        let name = if raw.system { tr("Sistem sesleri").to_string() } else { label(display.as_deref(), exe.as_deref()) };
         AppSession {
             pid: raw.pid,
             exe,
@@ -200,7 +201,7 @@ fn describe(raw: &Raw) -> AppSession {
 
 /// Varsayılan çıkış aygıtının oturumları.
 pub fn list() -> Result<Mixer, String> {
-    let raw = sessions().map_err(|_| "Ses oturumları okunamadı.".to_string())?;
+    let raw = sessions().map_err(|_| tr("Ses oturumları okunamadı.").to_string())?;
     Ok(arrange(raw.iter().map(describe).collect()))
 }
 
@@ -213,13 +214,13 @@ fn matches(raw: &Raw, target: Target) -> bool {
 
 /// Hedefin bütün oturumlarına uygular; hiç oturum yoksa ya da hepsi başarısızsa hata.
 fn apply(target: Target, f: impl Fn(&ISimpleAudioVolume) -> windows::core::Result<()>) -> Result<(), String> {
-    let raw = sessions().map_err(|_| "Ses oturumları okunamadı.".to_string())?;
+    let raw = sessions().map_err(|_| tr("Ses oturumları okunamadı.").to_string())?;
     let targets: Vec<&Raw> = raw.iter().filter(|r| matches(r, target)).collect();
     if targets.is_empty() {
-        return Err("Bu uygulama artık ses çalmıyor.".into());
+        return Err(tr("Bu uygulama artık ses çalmıyor.").into());
     }
     let ok = targets.iter().filter(|r| f(&r.volume).is_ok()).count();
-    if ok == 0 { Err("Ses düzeyi değiştirilemedi.".into()) } else { Ok(()) }
+    if ok == 0 { Err(tr("Ses düzeyi değiştirilemedi.").into()) } else { Ok(()) }
 }
 
 /// Tek uygulamanın (ya da sistem seslerinin) düzeyi, 0–100.

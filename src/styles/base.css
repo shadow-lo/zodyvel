@@ -77,6 +77,10 @@
   --green: #62e39b;
   --red: #ff6b81;
   --on-red: #2b0009;
+  /* Mikrofon ve kamera noktası (parts/PrivacyDot): temadan bağımsız. */
+  --pv-mic: #ff8c1a;
+  --pv-cam: #34d964;
+  --pv-both: #4aa8ff;
   /* Riskli onay isteği (RiskStrip). */
   --risk: var(--red);
   --coral: #ff8f7a;

@@ -22,6 +22,8 @@
   import { led } from '../../lib/pixel';
   import { usePixel } from '../../lib/pixel-look';
   import Px from './Px.svelte';
+  import PrivacyDot from './PrivacyDot.svelte';
+  import type { PrivacyState } from '../../lib/privacy';
 
   interface Props {
     view: NotchView;
@@ -56,8 +58,12 @@
     setup?: boolean;
     /** Zody Dots (Z2): temada yeri varsa hapta Zody'nin yüzü noktalarla birlikte çizilir; null: eski tek yüz. */
     zdots?: { state: DotState; slot: DotsSlot; limits: readonly (number | null)[] } | null;
+    /** Mikrofon ve kamera noktası; null: kullanım yok. */
+    pv?: PrivacyState | null;
+    /** Fare noktaya geldi ya da noktadan çıktı. */
+    onpv?: (inside: boolean) => void;
   }
-  let { view, peekKey = null, art = null, width = $bindable(0), reduce = false, onopen, onhover, ontimer, onmusic, onsource, mini = null, miniH = 0, minipane, named = false, parked = 0, dots = [], away = 0, setup = false, zdots = null }: Props = $props();
+  let { view, peekKey = null, art = null, width = $bindable(0), reduce = false, onopen, onhover, ontimer, onmusic, onsource, mini = null, miniH = 0, minipane, named = false, parked = 0, dots = [], away = 0, setup = false, zdots = null, pv = null, onpv }: Props = $props();
   const px = usePixel();
   const miniStyle = $derived(mini ? `width:${MINI_SIZE[mini].w}px;height:${miniH}px` : undefined);
 
@@ -152,6 +158,14 @@
   {/if}
 {/snippet}
 
+<!-- Mikrofon ve kamera noktası: hapın sağ ucunda, kendi fare alanı var (kart açar; tıklama hapınkiyle aynı). -->
+{#snippet privacyDot(target: NotchTarget, bare = false)}
+  {#if pv}
+    {#if !bare}<span class="vs" aria-hidden="true"></span>{/if}
+    <button class="pv" onclick={() => onopen(target)} onmouseenter={() => onpv?.(true)} onmouseleave={() => onpv?.(false)}><PrivacyDot tone={pv} /></button>
+  {/if}
+{/snippet}
+
 {#snippet zodyDots(face: number)}
   {#if zdots}<ZodyDots state={zdots.state} slot={zdots.slot} limits={zdots.limits} {face} live dots={aiLive} />{/if}
 {/snippet}
@@ -195,7 +209,7 @@
   {@const main = wideMain && !peekKey}
   {@const asMini = open && mini !== null && minipane !== undefined}
   {@const st = statusTone(item)}
-  <div class="pill" class:bub={!main && !open} class:open class:mini={asMini} class:short={main && !open && Boolean(item.short) && !((named || item.hold) && item.doing)} style:--k={tone(item)} style={asMini ? miniStyle : undefined} role="presentation" onmouseenter={() => onhover(item)}>
+  <div class="pill" class:pvd={main && pv} class:bub={!main && !open} class:open class:mini={asMini} class:short={main && !open && Boolean(item.short) && !((named || item.hold) && item.doing)} style:--k={tone(item)} style={asMini ? miniStyle : undefined} role="presentation" onmouseenter={() => onhover(item)}>
     <!-- Fare soldaki AI bölgesinden (ya da sağdaki küçük simgelerden) hapa dönünce de bu hap hedef olur. -->
     <button class="hit" onclick={() => onopen(item)} onmouseenter={() => onhover(item)} aria-label={LABEL[item.kind]} title={main || open ? undefined : `${LABEL[item.kind]} · ${item.title}`}></button>
     {#if asMini && minipane}
@@ -272,7 +286,7 @@
       {:else if clocked(item)}
         <span class="tm" {...led(!!px?.on, item.time, 1)}>{item.time}</span>
       {/if}
-      {#if main}{@render sessions()}{@render extras()}{/if}
+      {#if main}{@render sessions()}{@render extras()}{@render privacyDot(item)}{/if}
     {/if}
     {#if st && !asMini}{@render line(`${item.key}:${item.mood}`, st)}{/if}
   </div>
@@ -291,8 +305,8 @@
         <!-- Hap yalnız gözler: müzik/sayaç ayrı küçük hap olarak solda kalır. -->
         {#each view.bubbles as item (item.key)}{@render pill(item, false)}{/each}
       {/if}
-      <div class="pill" class:quiet style:--k={noticeTone} role="presentation" onmouseenter={() => onhover('notice')}>
-        <button class="hit" onclick={() => onopen('notice')} aria-label="Aç"></button>
+      <div class="pill" class:pvd={pv} class:quiet style:--k={noticeTone} role="presentation" onmouseenter={() => onhover('notice')}>
+        <button class="hit" onclick={() => onopen('notice')} onmouseenter={() => onhover('notice')} aria-label="Aç"></button>
         <span class="ic">{#if zdots && !quiet && !notice.small && !notice.denied}{@render zodyDots(21)}{:else}<Zody mood={notice.mood} size={21} bare />{/if}</span>
         {#if notice.small}
           <!-- Küçültülmüş onay: kimin beklediği ve kalan karar süresi. -->
@@ -305,6 +319,7 @@
           {#if notice.more > 0}<span class="plus">+{notice.more}</span>{/if}
         {/if}
         {#if !quiet}{@render sessions()}{@render extras()}{/if}
+        {@render privacyDot('notice', quiet)}
       </div>
     {:else if lead}
       {@render pill(lead, true)}
@@ -314,11 +329,12 @@
       {/each}
       {#if view.idle}
         <!-- Her zaman açık ada: yalnız Zody'nin gözleri; hiç kıpırdamaz. -->
-        <div class="pill" class:quiet={!parked} role="presentation" onmouseenter={() => onhover('idle')}>
-          <button class="hit" onclick={() => onopen('idle')} aria-label="Adayı aç"></button>
+        <div class="pill" class:pvd={pv} class:quiet={!parked} role="presentation" onmouseenter={() => onhover('idle')}>
+          <button class="hit" onclick={() => onopen('idle')} onmouseenter={() => onhover('idle')} aria-label="Adayı aç"></button>
           <!-- Z2: bu 15 px'lik hapta Dots yok (beklerken noktalar zaten durağan); uykuda gözler kapanır. -->
           <span class="eyes"><Zody mood={zdots?.state === 'uyku' ? 'sleep' : 'idle'} size={26} bare /></span>
           {#if parked}<span class="dt">{parked} sırada</span>{/if}
+          {@render privacyDot('idle', !parked)}
         </div>
       {/if}
     {/if}
@@ -388,6 +404,41 @@
     justify-content: center;
     border-radius: calc(8px * var(--top-r, 0)) calc(8px * var(--top-r, 0)) 8px 8px;
   }
+  /* Mikrofon/kamera noktası: hapın sağ dolgusunu da kaplar (küçük nokta kolay tutulsun). Yazı sığmazsa nokta değil yazı kısalır. */
+  .pv {
+    position: relative;
+    z-index: 1;
+    align-self: stretch;
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0 12px 0 5px;
+    margin: 0 -12px 0 -5px;
+  }
+  .pv :global(*) {
+    pointer-events: none;
+  }
+  .pvd {
+    max-width: 354px;
+  }
+  .pvd.short {
+    max-width: 249px;
+  }
+  .pvd > b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Boştaki hap nokta kadar genişler (lib/live.ts IDLE_PV_W). */
+  .pvd.quiet {
+    width: 37px;
+    gap: 0;
+    justify-content: flex-start;
+  }
+  .pvd.quiet .pv {
+    padding: 0 5px 0 3px;
+    margin: 0 0 0 -3px;
+  }
   .eyes {
     display: grid;
     place-items: center;
@@ -422,7 +473,7 @@
     position: absolute;
     inset: 0;
   }
-  .pill > :not(.hit, .line, .mini-ic, .zone) {
+  .pill > :not(.hit, .line, .mini-ic, .zone, .pv) {
     position: relative;
     pointer-events: none;
   }

@@ -1,6 +1,7 @@
 //! Ada hangi ekranda ve nerede durur: saf hesaplar (Win32 çağrısı yok, testli). Ekran listesini
 //! `win::monitors` okur; burada yalnız seçim, yerleşim ve tam ekran kararı verilir.
 
+use crate::lang::{tr, trf};
 use crate::win::Rect;
 
 /// Bir ekran (fiziksel piksel). `id` Windows'un aygıt adıdır (`\\.\DISPLAY2`); ayarlarda saklanır.
@@ -98,7 +99,7 @@ pub fn covers(window: Rect, monitor: Rect, maximized_with_caption: bool) -> bool
 /// Ayarlardaki liste için ad: "Ekran 2 · 2560×1440 · %150".
 pub fn label(monitor: &Monitor) -> String {
     let number = monitor.id.trim_start_matches(|c: char| !c.is_ascii_digit());
-    let name = if number.is_empty() { "Ekran".to_string() } else { format!("Ekran {number}") };
+    let name = if number.is_empty() { tr("Ekran").to_string() } else { trf!("Ekran {0}", number) };
     let w = monitor.rect.right - monitor.rect.left;
     let h = monitor.rect.bottom - monitor.rect.top;
     format!("{name} · {w}×{h} · %{}", (monitor.scale * 100.0).round() as i32)

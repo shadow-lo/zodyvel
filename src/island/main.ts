@@ -3,7 +3,9 @@ import '../styles/base.css';
 import '../styles/pixel.css';
 import Island from './Island.svelte';
 import { call, on } from '../lib/ipc';
+import { watchLang } from '../lib/i18n/watch';
 
+watchLang();
 mount(Island, { target: document.getElementById('app')! });
 
 // "Zody'ye sor" köprüsü yalnız özellik açıkken yüklenir: kapalıyken kodu inmez, olay dinlemez.

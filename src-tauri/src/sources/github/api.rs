@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
+use crate::lang::{tr, trf};
 use crate::sources::model::{MAX_ITEMS, RepoLine, SourceItem, SourceState};
 
 pub const API: &str = "https://api.github.com";
@@ -59,11 +60,11 @@ pub fn query_body() -> String {
 /// Yapıştırılan tokenın türünden belli olan sorun (istek atmadan). Bildirimler yalnız klasik tokenla çalışır.
 pub fn token_problem(token: &str) -> Option<&'static str> {
     if token.starts_with("github_pat_") {
-        Some("Bildirimler bu tür tokenla çalışmıyor, klasik token gerekli (ghp_ ile başlar).")
+        Some(tr("Bildirimler bu tür tokenla çalışmıyor, klasik token gerekli (ghp_ ile başlar)."))
     } else if token.starts_with("ghs_") || token.starts_with("ghu_") || token.starts_with("gho_") || token.starts_with("ghr_") {
-        Some("Bu bir uygulama tokenı; klasik kişisel token gerekli (ghp_ ile başlar).")
+        Some(tr("Bu bir uygulama tokenı; klasik kişisel token gerekli (ghp_ ile başlar)."))
     } else if token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        Some("Token geçersiz görünüyor.")
+        Some(tr("Token geçersiz görünüyor."))
     } else {
         None
     }
@@ -72,13 +73,13 @@ pub fn token_problem(token: &str) -> Option<&'static str> {
 /// `X-OAuth-Scopes` başlığına göre eksik kapsam. Başlık yoksa (klasik olmayan token) bildirimler çalışmaz.
 pub fn scopes_problem(header: Option<&str>) -> Option<&'static str> {
     let Some(header) = header else {
-        return Some("Bildirimler bu tür tokenla çalışmıyor, klasik token gerekli.");
+        return Some(tr("Bildirimler bu tür tokenla çalışmıyor, klasik token gerekli."));
     };
     let scopes: Vec<&str> = header.split(',').map(str::trim).collect();
     if !scopes.contains(&"notifications") && !scopes.contains(&"repo") {
-        Some("Tokenda \"notifications\" kapsamı yok; tokenı bu kapsamla yeniden oluştur.")
+        Some(tr("Tokenda \"notifications\" kapsamı yok; tokenı bu kapsamla yeniden oluştur."))
     } else if !scopes.contains(&"repo") {
-        Some("Tokenda \"repo\" kapsamı yok; PR ve CI durumu için gerekli.")
+        Some(tr("Tokenda \"repo\" kapsamı yok; PR ve CI durumu için gerekli."))
     } else {
         None
     }
@@ -87,11 +88,11 @@ pub fn scopes_problem(header: Option<&str>) -> Option<&'static str> {
 /// HTTP durum koduna göre Türkçe hata (gövde kullanıcıya gösterilmez).
 pub fn status_error(status: u16) -> String {
     match status {
-        401 => "Token geçersiz ya da süresi dolmuş.".into(),
-        403 | 429 => "GitHub şu an isteği kabul etmiyor (hız sınırı ya da izin).".into(),
-        404 => "Bulunamadı ya da tokenın bu depoya izni yok.".into(),
-        500..=599 => "GitHub'a şu an ulaşılamıyor.".into(),
-        _ => format!("GitHub beklenmeyen yanıt verdi ({status})."),
+        401 => tr("Token geçersiz ya da süresi dolmuş.").into(),
+        403 | 429 => tr("GitHub şu an isteği kabul etmiyor (hız sınırı ya da izin).").into(),
+        404 => tr("Bulunamadı ya da tokenın bu depoya izni yok.").into(),
+        500..=599 => tr("GitHub'a şu an ulaşılamıyor.").into(),
+        _ => trf!("GitHub beklenmeyen yanıt verdi ({0}).", status),
     }
 }
 
@@ -162,8 +163,8 @@ pub fn html_url(api_url: Option<&str>, kind: &str, repo: &str) -> String {
 }
 
 pub fn parse_notifications(body: &str) -> Result<Vec<Notification>, String> {
-    let v: Value = serde_json::from_str(body).map_err(|_| "GitHub yanıtı okunamadı.".to_string())?;
-    let list = v.as_array().ok_or("GitHub yanıtı okunamadı.")?;
+    let v: Value = serde_json::from_str(body).map_err(|_| tr("GitHub yanıtı okunamadı.").to_string())?;
+    let list = v.as_array().ok_or(tr("GitHub yanıtı okunamadı."))?;
     Ok(list
         .iter()
         .filter_map(|n| {
@@ -288,9 +289,9 @@ fn commit_ci(commit: &Value, repo: &str) -> (CiState, Option<String>, Option<u64
 }
 
 pub fn parse_summary(body: &str) -> Result<Summary, String> {
-    let v: Value = serde_json::from_str(body).map_err(|_| "GitHub yanıtı okunamadı.".to_string())?;
+    let v: Value = serde_json::from_str(body).map_err(|_| tr("GitHub yanıtı okunamadı.").to_string())?;
     if v["data"].is_null() {
-        return Err(if v["errors"].is_array() { "GitHub sorguyu kabul etmedi.".into() } else { "GitHub yanıtı okunamadı.".into() });
+        return Err(if v["errors"].is_array() { tr("GitHub sorguyu kabul etmedi.").into() } else { tr("GitHub yanıtı okunamadı.").into() });
     }
     let viewer = &v["data"]["viewer"];
     let mut out = Summary { login: viewer["login"].as_str().unwrap_or("").to_owned(), ..Summary::default() };
@@ -340,7 +341,7 @@ pub fn parse_summary(body: &str) -> Result<Summary, String> {
             key: format!("{repo}@{branch}"),
             repo: repo.to_owned(),
             title: format!("{} · {branch}", short_repo(repo)),
-            label: format!("{branch} dalı"),
+            label: trf!("{0} dalı", branch),
             branch: branch.to_owned(),
             oid: commit["oid"].as_str().unwrap_or("").to_owned(),
             state,
@@ -453,7 +454,7 @@ pub fn build(
         items.push(SourceItem {
             id: format!("ok:{}", ci.key),
             title: ci.title.clone(),
-            summary: format!("CI düzeldi ✓ · {}", ci.label),
+            summary: trf!("CI düzeldi ✓ · {0}", ci.label),
             time_ms: *since,
             unread: false,
             tag: None,

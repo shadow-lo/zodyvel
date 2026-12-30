@@ -59,7 +59,7 @@ const areas = () => bus.calls.filter(([cmd]) => cmd === 'island_update').map(([,
 
 async function start(dock: boolean, greet = false) {
   bus.replies = {
-    get_settings: () => structuredClone({ ...defaultSettings, island: { ...defaultSettings.island, welcomed: true, greet, tree: false, volumeOsd: true } }),
+    get_settings: () => structuredClone({ ...defaultSettings, island: { ...defaultSettings.island, welcomed: true, greet, volumeOsd: true } }),
     island_pointer_inside: () => false,
     island_place: () => dock,
   };

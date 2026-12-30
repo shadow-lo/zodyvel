@@ -10,14 +10,19 @@
   import { minimalView, type NotchTarget, type NotchView } from '../../lib/live';
   import Ring from './Ring.svelte';
   import Vinyl from './Vinyl.svelte';
+  import PrivacyDot from './PrivacyDot.svelte';
+  import type { PrivacyState } from '../../lib/privacy';
 
   interface Props {
     view: NotchView;
     width?: number;
     onopen: (target: NotchTarget) => void;
     onhover: (target: NotchTarget | null) => void;
+    /** Mikrofon ve kamera noktası; null: kullanım yok. */
+    pv?: PrivacyState | null;
+    onpv?: (inside: boolean) => void;
   }
-  let { view, width = $bindable(0), onopen, onhover }: Props = $props();
+  let { view, width = $bindable(0), onopen, onhover, pv = null, onpv }: Props = $props();
   const m = $derived(minimalView(view));
   const EYE = { idle: undefined, working: 'var(--st-working)', attention: 'var(--st-working)', done: 'var(--st-done)', error: 'var(--st-error)' } as const;
   const FRAME = { attention: 'var(--st-working)', done: 'var(--st-done)', error: 'var(--st-error)' } as const;
@@ -33,9 +38,10 @@
         <Vinyl playing={false} size={10} />
       </button>
     {/if}
-    <div class="z" class:framed={frame !== null} style:--k={frame} role="presentation" onmouseenter={() => onhover('idle')}>
-      <button class="hit" onclick={() => onopen(m.target)} aria-label="Adayı aç"></button>
+    <div class="z" class:pvd={pv} class:framed={frame !== null} style:--k={frame} role="presentation" onmouseenter={() => onhover('idle')}>
+      <button class="hit" onclick={() => onopen(m.target)} onmouseenter={() => onhover('idle')} aria-label="Adayı aç"></button>
       <span class="eyes"><Zody mood={m.state} size={26} bare eyeColor={EYE[m.state]} /></span>
+      {#if pv}<button class="pv" onclick={() => onopen(m.target)} onmouseenter={() => onpv?.(true)} onmouseleave={() => onpv?.(false)}><PrivacyDot tone={pv} /></button>{/if}
     </div>
     {#if m.timer}
       {@const timer = m.timer}
@@ -74,6 +80,25 @@
     background: var(--island);
     border-radius: calc(8px * var(--top-r, 0)) calc(8px * var(--top-r, 0)) 8px 8px;
     box-shadow: 0 0 0 1px var(--wa-5);
+  }
+  /* Mikrofon/kamera noktası gözlerin sağında; Zody nokta kadar genişler. */
+  .z.pvd {
+    width: 37px;
+    grid-template-columns: 26px 11px;
+  }
+  .pv {
+    position: relative;
+    z-index: 2;
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+    padding: 0 5px 0 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  .pv :global(*) {
+    pointer-events: none;
   }
   /* Onay/bitti çerçevesi: durağan ince çizgi, bir kez belirir. */
   .z::after {

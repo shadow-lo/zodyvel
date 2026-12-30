@@ -1,0 +1,19 @@
+/* Piksel: noktalı zemin, düz dilimler, kare simgeler. Renkler Zodyvel'in Gümüş tonudur; başka ton için değişkenler
+   dışarıdan verilir. */
+.t-piksel { --dot-bg: #11152a; --dot: #2b335c; --pick: #4f62ad; --zody: #8fa8ff; --txt: #f3f5ff; --sub: #c9cee6; --warn: #ffc857; --gap: #11152a; --rim: rgb(150 172 255 / 0.32); }
+.ring.t-piksel { --ink: #fff; }
+.t-piksel .disc { box-shadow: 0 10px 36px rgb(0 0 0 / 0.35); }
+.t-piksel .plate path { fill: var(--dot-bg); }
+.t-piksel .plate { filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.35)); }
+.t-piksel .wd { fill: url(#ring-dots); stroke-width: 1.2; }
+.t-piksel .wo { fill: var(--pick); stroke: #dfe6ff; stroke-width: 2; stroke-linejoin: round; }
+.t-piksel .wg.sel { transform: translate(var(--ox), var(--oy)); }
+.t-piksel .tick { fill: none; stroke: var(--zody); stroke-width: 3; stroke-linecap: round; opacity: 0.8; }
+.t-piksel .wg.sel .tick, .t-piksel .ptr { display: none; }
+.t-piksel .core { fill: url(#ring-dots); stroke: var(--rim); }
+.t-piksel .g { color: color-mix(in srgb, var(--tint, #c4cae4) 45%, #e6ebff); }
+.t-piksel .st { border: 0; border-radius: 0; width: 9px; height: 9px; }
+.t-piksel .st.n { width: 15px; height: 16px; line-height: 16px; }
+.t-piksel .zody { left: -25px; top: -48px; width: 50px; height: 36px; }
+.t-piksel .zody svg { position: absolute; left: 0; top: 0; width: 50px; height: 36px; }
+.t-piksel .zody .eyes { transition: transform 0.16s steps(3); }

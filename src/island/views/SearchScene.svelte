@@ -1,18 +1,19 @@
 <script lang="ts">
   // Arama çubuğu (F6, eskiz design/sade-B-arama-cubugu.html): adada tek çubuk, iki hâl.
-  // Ara: hesap (calc.ts, eval yok), Başlat menüsü uygulamaları + Zodyvel kısayolları + Zodyvel ayar sayfaları
+  // Ara: hesap (calc.ts, eval yok), uygulamalar + Zodyvel kısayolları + Zodyvel ayar sayfaları + Windows ayarları
   // (quick.ts), hiçbiri değilse Enter tarayıcının kendi motoruyla arar. Tab: Zody hâli; metin mevcut sohbet
   // yoluna (chat.svelte say) gider, riskli eylem bugünkü gibi onay kartı ister.
   // Ada normalde odak almaz: çubuk açılınca klavyeyi ister, kapanınca Rust odağı önceki pencereye verir.
-  // Hareket yok (yalnız seçim rengi). Başlat menüsü dizini kapanınca Rust'ta bırakılır.
+  // Hareket yok (yalnız seçim rengi). Dizinler kapanınca Rust'ta bırakılır.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { copyText, formatResult } from '../../lib/calc';
   import { chat, decide, say } from '../../lib/chat.svelte';
   import JobStartCard from '../parts/JobStartCard.svelte';
   import ChatExtras from '../parts/ChatExtras.svelte';
   import MergeStartCard from '../parts/MergeStartCard.svelte';
-  import { call, callOrThrow, inTauri } from '../../lib/ipc';
-  import { quickResults, type QuickItem, type QuickSources } from '../../lib/quick';
+  import { call, inTauri } from '../../lib/ipc';
+  import { quickResults, soon, type QuickItem, type QuickSources, type WinSetting } from '../../lib/quick';
+  import { runQuick } from '../../lib/quick-run';
   import { data, startTyping } from '../../lib/store.svelte';
   import { PAGES } from '../../settings/pages';
 
@@ -25,8 +26,6 @@
   let { onclose, onsize }: Props = $props();
 
   const MAX_H = 410;
-  /** Ayarlar penceresinin son sayfa anahtarı (settings/state.svelte.ts); yeni pencere bu sayfayla açılır. */
-  const PAGE_KEY = 'zodyvel.settings.page';
 
   let mode = $state<'search' | 'zody'>('search');
   let query = $state('');
@@ -35,13 +34,14 @@
   let box = $state<HTMLInputElement>();
   let height = $state(0);
   let apps = $state<QuickSources['apps']>([]);
+  let windows = $state.raw<WinSetting[]>([]);
   let icons = $state<Record<string, string | null>>({});
   // Zody hâlinde yalnız bu çubukta başlayan konuşma görünür.
   let since = $state(Number.MAX_SAFE_INTEGER);
 
   const settings = [...PAGES.map(p => ({ id: p.id as string, name: p.name })), { id: 'genel', name: 'Zodyvel ayarları' }];
   const result = $derived(
-    quickResults(query, { apps, shortcuts: (data.settings.apps ?? []).map(a => ({ id: a.id, name: a.name })), settings }),
+    quickResults(query, { apps, shortcuts: (data.settings.apps ?? []).map(a => ({ id: a.id, name: a.name })), settings, windows }),
   );
   const items = $derived(mode === 'search' ? result.items : []);
   const zodyMessages = $derived(mode === 'zody' ? chat.messages.filter(m => m.id >= since).slice(-3) : []);
@@ -72,8 +72,19 @@
   onMount(() => {
     startTyping();
     void tick().then(() => box?.focus());
-    if (inTauri) void call<QuickSources['apps']>('launcher_apps').then(list => (apps = list ?? []));
+    if (inTauri) appsLoad = call<QuickSources['apps']>('launcher_apps').then(list => void (apps = list ?? []));
   });
+  // Uygulamalar açılışta, Windows ayarları ilk yazılan harfle istenir.
+  let appsLoad: Promise<void> = Promise.resolve();
+  let windowsLoad: Promise<void> | null = null;
+  $effect(() => {
+    if (mode === 'search' && query.trim()) void needWindows();
+  });
+  function needWindows(): Promise<void> {
+    if (!inTauri) return Promise.resolve();
+    return (windowsLoad ??= call<WinSetting[]>('launcher_settings').then(list => void (windows = list ?? [])));
+  }
+
   onDestroy(() => {
     if (inTauri) void call('launcher_release');
   });
@@ -84,22 +95,22 @@
 
   async function run(it: QuickItem) {
     try {
-      if (it.kind === 'app') await callOrThrow('launcher_open', { id: it.id });
-      else if (it.kind === 'shortcut') await callOrThrow('apps_launch', { id: it.id });
-      else if (it.kind === 'url') await callOrThrow('launcher_url', { url: it.id });
-      else if (it.kind === 'web') await callOrThrow('launcher_web', { query: it.id });
-      else if (it.kind === 'setting') {
-        try {
-          localStorage.setItem(PAGE_KEY, it.id);
-        } catch {
-          // Depolama kapalıysa pencere son sayfasıyla açılır.
-        }
-        await callOrThrow('open_settings', { page: it.id });
-      }
+      await runQuick(it);
       onclose();
     } catch (error) {
       fail(error, 'Açılamadı.');
     }
+  }
+
+  /** Listeler daha gelmediyse kısaca beklenir: hızlı yazılan uygulama ya da ayar adı tarayıcıda aranmasın. */
+  async function enter() {
+    const text = query;
+    if (items[sel]?.kind === 'web' && sel === 0) {
+      await soon(Promise.all([appsLoad, needWindows()]).then(() => {}));
+      await tick();
+    }
+    const it = items[sel];
+    if (it && text === query) void run(it);
   }
 
   async function copy(v: number) {
@@ -142,12 +153,11 @@
       e.preventDefault();
       if (mode === 'zody') return void ask();
       if (result.calc !== null) return void copy(result.calc);
-      const it = items[sel];
-      if (it) void run(it);
+      void enter();
     }
   }
 
-  const glyph = (it: QuickItem) => (it.kind === 'setting' ? '⚙' : it.kind === 'web' || it.kind === 'url' ? '↗' : it.title.slice(0, 1).toLocaleUpperCase('tr'));
+  const glyph = (it: QuickItem) => (it.kind === 'setting' || it.kind === 'winset' ? '⚙' : it.kind === 'web' || it.kind === 'url' ? '↗' : it.title.slice(0, 1).toLocaleUpperCase('tr'));
   const cardText = { waiting: '', allowed: 'Onaylandı', denied: 'Vazgeçildi', expired: 'Süresi doldu', failed: 'Olmadı' } as const;
 </script>
 

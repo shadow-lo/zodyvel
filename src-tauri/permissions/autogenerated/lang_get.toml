@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lang-get"
+description = "Enables the lang_get command without any pre-configured scope."
+commands.allow = ["lang_get"]
+
+[[permission]]
+identifier = "deny-lang-get"
+description = "Denies the lang_get command without any pre-configured scope."
+commands.deny = ["lang_get"]

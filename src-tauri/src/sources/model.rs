@@ -11,6 +11,7 @@
 //! - Duraklat (tepsi), oturum kilidi ya da özelliğin kapanması: `Source::stop`, ağ tamamen durur.
 
 use serde::{Deserialize, Serialize};
+use crate::lang::{tr, trf};
 
 /// Bellekte tutulan en çok satır (kaynak başına).
 pub const MAX_ITEMS: usize = 20;
@@ -204,10 +205,10 @@ pub fn ready(id: &str, exists: impl Fn(&str) -> bool) -> bool {
 pub fn map_fields(id: &str, slot: usize, fields: &[(String, String)]) -> Result<Vec<(&'static str, String)>, String> {
     let wanted: Vec<_> = FIELDS.iter().filter(|(source, _, _)| *source == id).collect();
     if wanted.is_empty() {
-        return Err("Bilinmeyen kaynak.".into());
+        return Err(tr("Bilinmeyen kaynak.").into());
     }
     if slot >= if id == "mail" { MAIL_SLOTS } else { 1 } {
-        return Err("Geçersiz hesap.".into());
+        return Err(tr("Geçersiz hesap.").into());
     }
     // Mail'de alan adı → o yuvanın anahtarı.
     let slot_key = |key: &'static str| -> &'static str {
@@ -220,17 +221,17 @@ pub fn map_fields(id: &str, slot: usize, fields: &[(String, String)]) -> Result<
     let mut out = Vec::new();
     for (name, value) in fields {
         let Some((_, field, key)) = wanted.iter().find(|(_, field, _)| field == name) else {
-            return Err("Bilinmeyen alan.".into());
+            return Err(tr("Bilinmeyen alan.").into());
         };
         let key = slot_key(key);
         let value = if *field == "appPassword" { value.split_whitespace().collect::<String>() } else { value.trim().to_owned() };
         if value.is_empty() || value.len() > 512 {
-            return Err("Alan boş ya da çok uzun.".into());
+            return Err(tr("Alan boş ya da çok uzun.").into());
         }
         out.push((key, value));
     }
     if wanted.iter().any(|(_, _, key)| !out.iter().any(|(k, _)| *k == slot_key(key))) {
-        return Err("Eksik alan.".into());
+        return Err(tr("Eksik alan.").into());
     }
     Ok(out)
 }
@@ -298,7 +299,7 @@ pub fn merge_mail(accounts: &[MailAccount]) -> SourceState {
     let error = (status == "error").then(|| {
         let failed = accounts.iter().find_map(|a| a.line.error.as_deref().map(|e| (a.line.address.as_str(), e)));
         match failed {
-            None => "Gmail bilgileri bulunamadı. Yeniden bağlan.".to_owned(),
+            None => tr("Gmail bilgileri bulunamadı. Yeniden bağlan.").to_owned(),
             Some((_, e)) if accounts.len() == 1 => e.to_owned(),
             Some((address, e)) => format!("{address}: {e}"),
         }
@@ -306,7 +307,7 @@ pub fn merge_mail(accounts: &[MailAccount]) -> SourceState {
     let account = match accounts {
         [] => None,
         [one] => Some(one.line.address.clone()),
-        many => Some(format!("{} hesap", many.len())),
+        many => Some(trf!("{0} hesap", many.len())),
     };
     SourceState {
         id: "mail".into(),

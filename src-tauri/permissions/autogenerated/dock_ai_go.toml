@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-ai-go"
+description = "Enables the dock_ai_go command without any pre-configured scope."
+commands.allow = ["dock_ai_go"]
+
+[[permission]]
+identifier = "deny-dock-ai-go"
+description = "Denies the dock_ai_go command without any pre-configured scope."
+commands.deny = ["dock_ai_go"]

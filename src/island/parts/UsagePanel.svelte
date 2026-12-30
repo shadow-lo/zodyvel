@@ -38,7 +38,7 @@
     <p class="none">Son iki haftada Claude Code kaydı yok.</p>
   {:else}
     <div class="tiles">
-      {#each tiles as [label, t] (label)}
+      {#each tiles as [label, t], i (i)}
         <div class="tile">
           <small>{label}</small>
           <b class="num">{money(t.cost)}</b>
@@ -95,6 +95,12 @@
     flex-direction: column;
     gap: 10px;
     padding: 12px 14px;
+    /* Altta sıradaki not varken ya da yazı uzunken sığmaz: üst üste binmek yerine kayar. */
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .usage > * {
+    flex-shrink: 0;
   }
   header {
     display: flex;
@@ -160,8 +166,7 @@
     text-overflow: ellipsis;
   }
   .mid {
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
     display: flex;
     gap: 14px;
   }

@@ -1,16 +1,36 @@
 // Arama çubuğu hesabı (F6). Saf, `eval`/`Function` yok: elle yazılmış özyinelemeli ayrıştırıcı.
 //
-// Dil: sayılar, + - * / × ÷ x ^ %, parantez, √, tekli eksi. Ondalık ayırıcı: metinde virgül varsa virgül
-// (Türkçe yazım, noktalar binlik sayılır: "1.250,5"), yoksa nokta ("15.5").
+// Yazım: sayılar, + - * / × ÷ x ^ %, parantez, √, tekli eksi. Ondalık ayırıcı virgül olan dillerde metinde virgül
+// varsa odur (noktalar binlik sayılır: "1.250,5"), yoksa nokta ("15.5"). Nokta olan dillerde (İngilizce, Japonca,
+// Korece, Çince) virgül binliktir ("1,250.5"); üç haneyi ayırmıyorsa ondalık sayılır ("3,5").
 // Yüzde: tek başına "%50" → 0,5; "200 + %10" ya da "200 + 10%" → 220 (hesap makinesi gibi); "200 * 15%" → 30.
 // Hesap sayılmayanlar null döner: tek sayı ("2026"), işlemsiz metin, sıfıra bölme, taşan ya da sonsuz sonuç.
+
+import { locale } from './i18n';
+
+/** Dilin sayı yazımı. */
+export function numbersOf(tag: string): { decimal: string; group: string } {
+  // Beş hane: İspanyolca ve Lehçe dört haneli sayıyı ayırmaz.
+  const parts = new Intl.NumberFormat(tag).formatToParts(12345.6);
+  return { decimal: parts.find(p => p.type === 'decimal')!.value, group: parts.find(p => p.type === 'group')!.value };
+}
 
 const MAX_LEN = 200;
 const MAX_DEPTH = 32;
 
 type Tok = { t: 'num'; v: number } | { t: 'op'; v: string };
 
-function tokenize(input: string): Tok[] | null {
+/** Tek sayının metni → JavaScript yazımı. */
+function plain(text: string, comma: boolean, dot: boolean): string {
+  if (dot) return /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(text) ? text.replace(/,/g, '') : text.includes('.') ? text : text.replace(',', '.');
+  return comma ? text.replace(/\./g, '').replace(',', '.') : text;
+}
+
+function tokenize(raw: string, tag: string): Tok[] | null {
+  const { decimal, group } = numbersOf(tag);
+  // Tam genişlikte yazılan işaretler (Japonca, Çince klavye) düz olur; boşlukla ayrılan binlikler (Fransızca, Lehçe, Rusça) birleşir.
+  let input = raw.replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (/\s/.test(group)) input = input.replace(/(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))/g, '');
   const comma = input.includes(',');
   const out: Tok[] = [];
   let i = 0;
@@ -23,8 +43,7 @@ function tokenize(input: string): Tok[] | null {
     if ((c >= '0' && c <= '9') || c === '.' || c === ',') {
       let j = i;
       while (j < input.length && /[0-9.,]/.test(input[j] ?? '')) j++;
-      let text = input.slice(i, j);
-      text = comma ? text.replace(/\./g, '').replace(',', '.') : text;
+      const text = plain(input.slice(i, j), comma, decimal === '.');
       if (!/^(\d+\.?\d*|\.\d+)$/.test(text)) return null;
       out.push({ t: 'num', v: Number(text) });
       i = j;
@@ -170,10 +189,10 @@ class Parser {
 }
 
 /** Metin bir hesapsa sonucu, değilse null. Sondaki "=" yok sayılır. */
-export function calculate(input: string): number | null {
+export function calculate(input: string, tag = locale): number | null {
   const text = input.trim().replace(/=\s*$/, '').trim();
   if (!text || text.length > MAX_LEN) return null;
-  const toks = tokenize(text);
+  const toks = tokenize(text, tag);
   if (!toks || toks.length < 2) return null;
   // En az bir işlem gerekir: tek sayı ya da "(5)" hesap değildir.
   if (!toks.some(t => t.t === 'op' && t.v !== '(' && t.v !== ')')) return null;
@@ -182,13 +201,14 @@ export function calculate(input: string): number | null {
   return Math.abs(v) < 1e-12 ? 0 : v;
 }
 
-/** Ekranda: Türkçe biçim, en çok 10 ondalık ("1.234,5"). Çok büyük/küçük sayılarda bilimsel gösterim. */
-export function formatResult(v: number): string {
-  if (Math.abs(v) >= 1e15 || (v !== 0 && Math.abs(v) < 1e-9)) return v.toExponential(6).replace('.', ',');
-  return v.toLocaleString('tr-TR', { maximumFractionDigits: 10 });
+/** Ekranda: dilin biçimi, en çok 10 ondalık (Türkçede "1.234,5"). Çok büyük/küçük sayılarda bilimsel gösterim. */
+export function formatResult(v: number, tag = locale): string {
+  if (Math.abs(v) >= 1e15 || (v !== 0 && Math.abs(v) < 1e-9)) return v.toExponential(6).replace('.', numbersOf(tag).decimal);
+  return v.toLocaleString(tag, { maximumFractionDigits: 10 });
 }
 
-/** Panoya: binlik ayırıcısız, ondalık virgül ("1234,5"). */
-export function copyText(v: number): string {
-  return formatResult(v).replace(/\./g, '');
+/** Panoya: binlik ayırıcısız, dilin ondalık işaretiyle ("1234,5"). */
+export function copyText(v: number, tag = locale): string {
+  const { decimal, group } = numbersOf(tag);
+  return formatResult(v, tag).split(decimal).map(p => p.replaceAll(group, '')).join(decimal);
 }

@@ -1,6 +1,7 @@
-// W6: GitHub nöbeti ve Hava durumu widget'larının saf görünüm kuralları (içe aktarma yok: testlenir).
+// W6: GitHub nöbeti ve Hava durumu widget'larının saf görünüm kuralları (yalnız dil içe aktarılır: testlenir).
 // Veri Rust'tan gelir: nöbetin bildiği (jobs/nobet.rs `NobetView`) ve Open-Meteo yanıtından süzülen
 // (weather.rs `WeatherView`). Burada yalnız metin ve sıralama kararı var.
+import { lang, t } from '../lib/i18n';
 
 /** Rust `NobetView` (camelCase). Hepsi nöbetin zaten bildiği şeyler; widget yeni ağ isteği atmaz. */
 export interface NobetData {
@@ -117,7 +118,7 @@ export function conditionOf(code: number, isDay = true): { label: string; icon: 
   if (code === 0) return isDay ? { label: 'Açık', icon: '☀️' } : { label: 'Açık', icon: '🌙' };
   if (code === 1) return isDay ? { label: 'Çoğunlukla açık', icon: '🌤️' } : { label: 'Çoğunlukla açık', icon: '🌙' };
   if (code === 2) return { label: 'Parçalı bulutlu', icon: '⛅' };
-  if (code === 3) return { label: 'Kapalı', icon: '☁️' };
+  if (code === 3) return { label: t('Kapalı@@hava'), icon: '☁️' };
   if (code === 45 || code === 48) return { label: 'Sisli', icon: '🌫️' };
   if (code >= 51 && code <= 57) return { label: 'Çisenti', icon: '🌦️' };
   if (code >= 61 && code <= 67) return { label: 'Yağmurlu', icon: '🌧️' };
@@ -128,7 +129,7 @@ export function conditionOf(code: number, isDay = true): { label: string; icon: 
   return { label: 'Bilinmiyor', icon: '·' };
 }
 
-/** Saatin bulunma eki: 22:00'de, 16:00'da, 13:00'te. */
+/** Saatin bulunma eki (yalnız Türkçede): 22:00'de, 16:00'da, 13:00'te. */
 const AT = ['da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da', 'da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da', 'de', 'de', 'de', 'te'];
 const wet = (code: number) => code >= 51;
 const fallName = (code: number) => (code >= 95 ? 'fırtına' : (code >= 71 && code <= 77) || code === 85 || code === 86 ? 'kar' : 'yağmur');
@@ -138,7 +139,8 @@ export function rainLabel(code: number, hourly: readonly { time: string; code: n
   if (hourly.length < 2) return '';
   const next = hourly.slice(1, 13).find(h => wet(h.code) !== wet(code));
   if (!next) return wet(code) ? 'Uzun süre dinmiyor' : '12 saat yağış yok';
-  const at = `${next.time.slice(11, 16)}'${AT[Number(next.time.slice(11, 13))] ?? 'de'}`;
+  const hour = next.time.slice(11, 16);
+  const at = lang === 'tr' ? `${hour}'${AT[Number(hour.slice(0, 2))] ?? 'de'}` : hour;
   return wet(code) ? `${at} diniyor` : `${at} ${fallName(next.code)}`;
 }
 

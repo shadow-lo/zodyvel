@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cember-edit-save"
+description = "Enables the cember_edit_save command without any pre-configured scope."
+commands.allow = ["cember_edit_save"]
+
+[[permission]]
+identifier = "deny-cember-edit-save"
+description = "Denies the cember_edit_save command without any pre-configured scope."
+commands.deny = ["cember_edit_save"]

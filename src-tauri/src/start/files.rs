@@ -19,6 +19,7 @@ use windows::core::GUID;
 
 use super::apps::{blocking, enabled};
 use super::{Msg, is_open, lock, send};
+use crate::lang::tr;
 use crate::dock::icons;
 use crate::win;
 
@@ -88,7 +89,7 @@ fn folder_id(which: &str) -> Option<GUID> {
 
 // ───────────────────────────── Windows kısmı ─────────────────────────────
 
-fn known_folder(id: &GUID) -> Option<PathBuf> {
+pub(crate) fn known_folder(id: &GUID) -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     // SAFETY: dönen dizgi CoTaskMem ile ayrılır, okunduktan sonra bırakılır.
@@ -101,7 +102,7 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
 }
 
 /// Sürücü harfi ağdaki bir klasöre mi bağlı.
-fn on_network(path: &Path) -> bool {
+pub(crate) fn on_network(path: &Path) -> bool {
     use windows::Win32::Storage::FileSystem::GetDriveTypeW;
     use windows::core::HSTRING;
     const DRIVE_REMOTE: u32 = 4;
@@ -173,14 +174,14 @@ pub async fn start_files(app: AppHandle) -> Result<Vec<RecentFile>, String> {
 #[tauri::command]
 pub async fn start_file(app: AppHandle, id: String, reveal: bool) -> Result<(), String> {
     enabled(&app)?;
-    let path = lock(&FILES).iter().find(|f| f.id == id).map(|f| f.path.clone()).ok_or("Dosya bulunamadı.")?;
+    let path = lock(&FILES).iter().find(|f| f.id == id).map(|f| f.path.clone()).ok_or(tr("Dosya bulunamadı."))?;
     blocking(move || {
         if !there(&path) {
-            return Err("Dosya artık yerinde değil.".to_owned());
+            return Err(tr("Dosya artık yerinde değil.").to_owned());
         }
         let path = path.to_string_lossy();
         let done = if reveal { icons::reveal(&path) } else { win::shell_open(&path) };
-        if done { Ok(()) } else { Err("Dosya açılamadı.".into()) }
+        if done { Ok(()) } else { Err(tr("Dosya açılamadı.").into()) }
     })
     .await??;
     send(Msg::Close { restore: false });
@@ -191,13 +192,13 @@ pub async fn start_file(app: AppHandle, id: String, reveal: bool) -> Result<(), 
 #[tauri::command]
 pub async fn start_folder(app: AppHandle, which: String, reveal: bool) -> Result<(), String> {
     enabled(&app)?;
-    let id = folder_id(&which).ok_or("Geçersiz klasör.")?;
+    let id = folder_id(&which).ok_or(tr("Geçersiz klasör."))?;
     let show = move |dir: PathBuf| {
         let dir = dir.to_string_lossy();
         if reveal { icons::reveal(&dir) } else { win::shell_open(&dir) }
     };
     if !blocking(move || known_folder(&id).is_some_and(show)).await? {
-        return Err("Klasör açılamadı.".into());
+        return Err(tr("Klasör açılamadı.").into());
     }
     send(Msg::Close { restore: false });
     Ok(())

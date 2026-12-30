@@ -19,7 +19,7 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, QUNS_PRESENTATION_MODE,
     QUNS_QUIET_TIME, SHFILEOPSTRUCTW, SHFileOperationW, SHQueryUserNotificationState, SetWindowSubclass, ShellExecuteW,
@@ -27,9 +27,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPropW, GetShellWindow, GetWindowLongPtrW,
-    GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SW_HIDE, SW_RESTORE,
+    GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SW_HIDE, SW_MINIMIZE, SW_RESTORE,
     SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetForegroundWindow, SetPropW, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCACTIVATE, WM_NCPAINT,
+    SetWindowPos, ShowWindow, ShowWindowAsync, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCACTIVATE, WM_NCPAINT,
     WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, s, w};
@@ -101,12 +101,21 @@ pub fn dpi_scale(hwnd: Hwnd) -> f64 {
     if dpi == 0 { 1.0 } else { f64::from(dpi) / 96.0 }
 }
 
-fn key_down(vk: u16) -> bool {
+pub fn key_down(vk: u16) -> bool {
     (unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000) != 0
 }
 
 pub fn left_button_down() -> bool {
     key_down(VK_LBUTTON.0)
+}
+
+/// Fare düğmelerinin hâli: (şu an basılı olan var mı, son sorudan beri basılan oldu mu). İkincisi iki bakış arasına
+/// sığan kısa tıklamayı da yakalar.
+pub fn mouse_buttons() -> (bool, bool) {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().fold((false, false), |(down, hit), k| {
+        let state = unsafe { GetAsyncKeyState(i32::from(k.0)) } as u16;
+        (down || state & 0x8000 != 0, hit || state & 1 != 0)
+    })
 }
 
 pub fn escape_down() -> bool {
@@ -272,6 +281,23 @@ pub fn no_mouse_activate(hwnd: Hwnd) {
     }
 }
 
+/// Alt bırakılınca pencere menüsü kipine geçilmesin: o kipte klavye bir sonraki tuşa kadar takılır. Ana iş parçacığında
+/// kurulur.
+pub fn no_alt_menu(hwnd: Hwnd) {
+    use windows::Win32::UI::WindowsAndMessaging::{SC_KEYMENU, WM_SYSCOMMAND};
+    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        if msg == WM_SYSCOMMAND && (wparam.0 & 0xFFF0) as u32 == SC_KEYMENU {
+            return LRESULT(0);
+        }
+        // SAFETY: Windows'un verdiği değerler olduğu gibi iletilir.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+    // SAFETY: bu sürecin penceresi, kendi iş parçacığında.
+    unsafe {
+        let _ = SetWindowSubclass(hwnd.raw(), Some(proc), 0x2CE3, 0);
+    }
+}
+
 /// Ekranı kaplayan ama tam ekran uygulama olmayan pencerenin işareti: Windows kabuğu da bu özelliğe bakar.
 const NOT_FULLSCREEN: PCWSTR = w!("NonRudeHWND");
 
@@ -323,6 +349,19 @@ pub fn bring_to_front(raw: u64) -> bool {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         SetForegroundWindow(hwnd).as_bool()
+    }
+}
+
+/// `bring_to_front`, çağıranı bekletmeden. `ShowWindow` pencerenin sahibi yanıt verene dek dönmez: donuk bir pencereye
+/// (ör. belleği diske inmiş Unity) ana iş parçacığından yapılırsa Zodyvel de donar ve dock bekçisi dock'u kapatır.
+pub fn bring_to_front_soon(raw: u64) {
+    let _ = std::thread::Builder::new().name("zodyvel-front".into()).spawn(move || bring_to_front(raw));
+}
+
+/// Başka uygulamanın penceresini küçültür. İstek sıraya konur, pencere donuksa beklenmez.
+pub fn minimize(raw: u64) {
+    unsafe {
+        let _ = ShowWindowAsync(HWND(raw as usize as *mut _), SW_MINIMIZE);
     }
 }
 
@@ -483,7 +522,11 @@ fn quiet_hours_profile() -> Option<u32> {
 /// Derin analiz 1-P1-01: ShellExecute soğuk açılışta saniyeler sürebilir. Çağrılar tek bir arka plan iş parçacığında
 /// (COM STA) yapılır. Ana iş parçacığından (senkron Tauri komutları) çağrılınca beklenmez: iş sıraya konur ve `true`
 /// döner, başarısızlık yalnız tanı kaydına yazılır. Diğer iş parçacıkları sonucu bekler.
+/// O iş parçacığı meşgulse (Windows bir uygulama için onay penceresinde bekliyor) yeni açılış sıraya girmez, kendi
+/// iş parçacığında yapılır: yoksa onay yanıtlanana dek hiçbir uygulama açılmazdı.
 pub fn shell_open(file: &str) -> bool {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static WAITING: AtomicUsize = AtomicUsize::new(0);
     use std::sync::mpsc::{Sender, channel};
     type Job = (String, Option<Sender<bool>>);
     static WORKER: OnceLock<Option<std::sync::Mutex<Sender<Job>>>> = OnceLock::new();
@@ -496,6 +539,7 @@ pub fn shell_open(file: &str) -> bool {
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
                 for (file, reply) in rx {
                     let ok = shell_execute(&file);
+                    WAITING.fetch_sub(1, Ordering::AcqRel);
                     if !ok {
                         crate::debuglog::line("kabuk: açılamadı");
                     }
@@ -509,10 +553,27 @@ pub fn shell_open(file: &str) -> bool {
     });
     let Some(worker) = worker else { return shell_execute(file) };
     let on_main = std::thread::current().name() == Some("main");
+    if WAITING.fetch_add(1, Ordering::AcqRel) > 0 {
+        WAITING.fetch_sub(1, Ordering::AcqRel);
+        let file = file.to_owned();
+        let own = std::thread::Builder::new().name("zodyvel-shell-2".into()).spawn(move || {
+            use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize};
+            let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+            let ok = shell_execute(&file);
+            if com.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+            ok
+        });
+        return own.is_ok_and(|job| on_main || job.join().unwrap_or(false));
+    }
     let (reply, wait) = if on_main { (None, None) } else { let (t, r) = channel(); (Some(t), Some(r)) };
     let sent = worker.lock().unwrap_or_else(|p| p.into_inner()).send((file.to_owned(), reply)).is_ok();
     match (sent, wait) {
-        (false, _) => shell_execute(file),
+        (false, _) => {
+            WAITING.fetch_sub(1, Ordering::AcqRel);
+            shell_execute(file)
+        }
         (true, None) => true,
         (true, Some(r)) => r.recv().unwrap_or(false),
     }
@@ -574,14 +635,24 @@ pub fn suppress_frame_paint(hwnd: Hwnd) {
 /// önünde açılır), `title`: seçicinin başlığı. Seçilen klasörün yolu; vazgeçilirse ya da seçici açılamazsa
 /// `None`. Engelleyen çağrı: arka planda çağrılır.
 pub fn pick_folder(owner: Option<isize>, title: &str) -> Option<String> {
+    pick(owner, title, windows::Win32::UI::Shell::FOS_PICKFOLDERS)
+}
+
+/// Dosya seçici, her tür dosya için. Kısayol (.lnk) çözülmeden kendisi seçilir. Kuralları `pick_folder` ile aynı.
+pub fn pick_file(owner: Option<isize>, title: &str) -> Option<String> {
+    use windows::Win32::UI::Shell::{FOS_FILEMUSTEXIST, FOS_NODEREFERENCELINKS};
+    pick(owner, title, FOS_FILEMUSTEXIST | FOS_NODEREFERENCELINKS)
+}
+
+fn pick(owner: Option<isize>, title: &str, kind: windows::Win32::UI::Shell::FILEOPENDIALOGOPTIONS) -> Option<String> {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
-    use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+    use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
     unsafe {
         let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         let picked = (|| {
             let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             let options = dialog.GetOptions().ok()?;
-            dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+            dialog.SetOptions(options | kind | FOS_FORCEFILESYSTEM).ok()?;
             let _ = dialog.SetTitle(&HSTRING::from(title));
             let owner = owner.map(|h| HWND(h as *mut c_void));
             dialog.Show(owner).ok()?;

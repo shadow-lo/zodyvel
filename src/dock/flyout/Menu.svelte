@@ -25,6 +25,7 @@
     open: 'M8 16L17 7M9.500 7H17v7.500',
     file: 'M7 4h7l4 4v12H7zM14 4v4h4',
     close: 'M5 5l14 14M19 5L5 19',
+    end: 'M12 4a8 8 0 1 0 0 16a8 8 0 0 0 0-16M6.500 6.500l11 11',
   };
 
   onMount(() => {
@@ -58,8 +59,23 @@
     else quit = force ? 'stuck' : 'ask';
   }
 
+  // "Görevi sonlandır" (src-tauri/src/dock/endtask.rs): tek tıkla, sormadan. Menü sonuç gelene kadar açık kalır;
+  // uygulama kapanmazsa nedeni yerinde yazar.
+  const END = 'end|';
+  let ending = $state<'' | 'wait' | 'denied' | 'stuck'>('');
+  async function endTask(key: string) {
+    if (ending) return;
+    ending = 'wait';
+    const result = (await call<'ended' | 'denied' | 'stuck'>('dock_end_task', { key })) ?? 'stuck';
+    if (gone) return;
+    if (result === 'ended') void leave();
+    else ending = result;
+  }
+
   async function pick(id: string) {
+    if (ending) return;
     if (id.startsWith(QUIT)) return void quitApp(false);
+    if (id.startsWith(END)) return void endTask(id.slice(END.length));
     await close();
     void call('dock_menu_pick', { id });
   }
@@ -92,7 +108,7 @@
   <div class="menu" role="menu" aria-label={view.name} bind:this={list}>
     <div class="mh">
       {#if icon}<img src={icon} alt="" draggable="false" />{:else}<b class="ic">{pinLetter(view.name)}</b>{/if}
-      <span><b>{view.name}</b><small>{quit === 'ask' || quit === 'force' || quit === 'stuck' ? 'Hâlâ açık' : view.note}</small></span>
+      <span><b>{view.name}</b><small>{quit === 'ask' || quit === 'force' || quit === 'stuck' || ending === 'denied' || ending === 'stuck' ? 'Hâlâ açık' : view.note}</small></span>
     </div>
     {#if quit === 'ask' || quit === 'force'}
       <div class="ask" role="alert"><b>{view.name} kapanmadı</b><span>Zorla kapatılsın mı? Kaydedilmemiş iş kaybolabilir.</span></div>
@@ -102,6 +118,9 @@
       </div>
     {:else if quit === 'stuck'}
       <div class="ask" role="alert"><b>{view.name} kapatılamadı</b><span>Yönetici olarak çalışıyor olabilir. Kendi menüsünden çıkmayı dene.</span></div>
+      <div class="two one"><button type="button" onclick={leave}>Tamam</button></div>
+    {:else if ending === 'denied' || ending === 'stuck'}
+      <div class="ask" role="alert"><b>{view.name} sonlandırılamadı</b><span>{ending === 'denied' ? "Yönetici olarak çalışıyor, Zodyvel'in izni yetmiyor. Görev Yöneticisi'nden sonlandırabilirsin." : 'Windows uygulamayı kapatamadı. Biraz sonra yeniden dene.'}</span></div>
       <div class="two one"><button type="button" onclick={leave}>Tamam</button></div>
     {:else}
       {#each view.windows as w (w.hwnd)}
@@ -114,8 +133,8 @@
         {#if i > 0 || view.windows.length > 0}<div class="ln"></div>{/if}
         {#if section.title}<small class="ml">{section.title}</small>{/if}
         {#each section.rows as row (row.id)}
-          {@const waiting = quit === 'wait' && row.id.startsWith(QUIT)}
-          <button type="button" class="mi" class:bad={row.danger && !waiting} class:waiting aria-disabled={waiting} role="menuitem" title={row.label} onclick={() => pick(row.id)}>{@render glyph(row.icon)}<span>{waiting ? 'Kapanması bekleniyor…' : row.label}</span></button>
+          {@const waiting = (quit === 'wait' && row.id.startsWith(QUIT)) || (ending === 'wait' && row.id.startsWith(END))}
+          <button type="button" class="mi" class:bad={row.danger && !waiting} class:waiting aria-disabled={waiting} role="menuitem" title={row.label} onclick={() => pick(row.id)}>{@render glyph(row.icon)}<span>{!waiting ? row.label : ending ? 'Sonlandırılıyor…' : 'Kapanması bekleniyor…'}</span></button>
         {/each}
       {/each}
     {/if}

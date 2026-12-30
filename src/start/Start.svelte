@@ -6,6 +6,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { LEAVE, play } from '../dock/flip';
   import { copyText } from '../lib/calc';
+  import { soon } from '../lib/quick';
   import { call, inTauri, on } from '../lib/ipc';
   import { motionLevel, osReducedMotion, type MotionLevel } from '../lib/motion';
   import { TILE_SNOW } from '../dock/pixel-dock';
@@ -28,7 +29,7 @@
   import WidgetBody from './WidgetBody.svelte';
   import WidgetZone from './WidgetZone.svelte';
   import { Board } from './board.svelte';
-  import { ask, dropFiles, needApps, needFiles, onIsland, openApp, openFile, openFolder, openProject, openProjectFolder, openSettings, openUrl, power, readChanges, readWork, release, revealApp, savePins, saveProject, saveWidgets, sd, searchWeb, watch, watchAsk, watchLoad } from './data.svelte';
+  import { ask, dropFiles, needApps, needFiles, onIsland, openApp, openFile, openFolder, openProject, openProjectFolder, openSettings, openUrl, openWindows, needWindows, power, readChanges, readWork, release, revealApp, savePins, saveProject, saveWidgets, sd, searchWeb, watch, watchAsk, watchLoad, windowsList } from './data.svelte';
   import { aiOn, feedsOf, MAX_PINS, neighbour, PROJECT_APPS, projectList, searchRows, togglePin, type Arrow, type Feeds, type FolderId, type MenuItem, type Pin, type ProjectApps, type RecentFile, type Row, type StartApp } from './model';
   import { paintGround, type GroundSize } from './pixel-start';
   import { nameOf, neededFeeds, type WidgetId, type ZoneId } from './widgets';
@@ -122,7 +123,10 @@
   const EXAMPLES = ['Bugün ne var?', '10 dk sayaç', 'Yapılacaklara süt al ekle'];
   /** Satır sayısı kartın boyuna göre (son satırlar tarayıcı ve Zody). */
   const projects = $derived(live && feeds.ai ? projectList(sd.agents, sets, sd.now) : []);
-  const rows = $derived(asking || picking ? [] : searchRows(query, sd.apps ?? [], { max: look === 'band' ? 5 : 8, ai, files: sd.files ?? [], projects, now: sd.now }));
+  const rows = $derived(asking || picking ? [] : searchRows(query, sd.apps ?? [], { max: look === 'band' ? 5 : 8, ai, files: sd.files ?? [], projects, windows: windowsList(), now: sd.now }));
+  $effect(() => {
+    if (query.trim() && !asking && !picking) void needWindows();
+  });
   const searching = $derived(!picking && (asking || !!query.trim()));
 
   // Veri yalnız menü açıkken, açık modüller ve alandaki widget'lar için akar.
@@ -336,6 +340,11 @@
     const [mine, text] = [turn, query];
     await needApps();
     await tick();
+    // Yalnız tarayıcı kaldıysa Windows ayarları kısaca beklenir: hızlı yazılan ayar adı da tarayıcıda aranmasın.
+    if (sel === 0 && rows[0]?.kind === 'web') {
+      await soon(needWindows());
+      await tick();
+    }
     const row = rows[sel];
     if (row && mine === turn && text === query) void run(row);
   }
@@ -345,6 +354,7 @@
     else if (row.kind === 'file') void openFile(row.id);
     else if (row.kind === 'project') void (row.project?.apps.length ? openProject(row.id) : choose(row.id));
     else if (row.kind === 'setting') openSettings(row.id);
+    else if (row.kind === 'winset') void openWindows(row.id);
     else if (row.kind === 'url') void openUrl(row.id);
     else if (row.kind === 'web') void searchWeb(row.id);
     else if (row.kind === 'zody') say(row.id);
@@ -573,7 +583,7 @@
       <div class="foot" data-rise>
         {#if board.editing}<p class="hint">Sürükleyip sırala, basıp boyunu seç. Kapalı modüllerin widget’ı listede yok.</p>{:else}
         <StartTabs {tabs} current={searching ? null : here.id} {motion} onpick={t => pick(t)} onedit={here.id === 'home' && !searching ? editWidgets : undefined} onsettings={() => openSettings()} power={powerOpen} onpower={() => (powerOpen = !powerOpen)} />
-        {#if powerOpen}<PowerMenu {motion} onrun={id => void power(id)} onclose={() => ((powerOpen = false), box?.focus({ preventScroll: true }))} />{/if}
+        {#if powerOpen}<PowerMenu {motion} dockOn={view.dockOn} onrun={id => void power(id)} onclose={() => ((powerOpen = false), box?.focus({ preventScroll: true }))} />{/if}
         {/if}
       </div>
     </div>

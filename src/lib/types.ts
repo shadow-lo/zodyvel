@@ -51,6 +51,10 @@ export interface AgentSession {
   background?: BackgroundTask[];
   /** Ajan yanıtladı ama arka plan işi sürüyor: durum "running" kalır, iş bitince araç kendiliğinden devam eder. */
   holding?: boolean;
+  /** Kullanıcı turu durdurdu (adım yazısı dile göre değişir, karşılaştırılmaz). */
+  stopped?: boolean;
+  /** Limit yenilenince kendiliğinden sürdü. */
+  resumed?: boolean;
   /** Bu istekte otomatik modun engellediği işlemler, eskiden yeniye. */
   denied?: DeniedAction[];
   /** İzin kipi: "default", "plan", "acceptEdits", "bypassPermissions"… */
@@ -637,7 +641,7 @@ export interface Battery {
   minutesLeft: number | null;
 }
 
-export type ShortcutAction = 'toggle' | 'approve' | 'deny' | 'mute' | 'write' | 'approval' | 'terminal' | 'stop' | 'search' | 'tabs' | 'ask' | 'widgets';
+export type ShortcutAction = 'toggle' | 'approve' | 'deny' | 'mute' | 'write' | 'approval' | 'terminal' | 'stop' | 'search' | 'tabs' | 'ask' | 'widgets' | 'ring';
 
 /** Ses çalınan olaylar (Rust sound.rs Cue ile aynı). */
 export type SoundCue = 'attention' | 'done' | 'error' | 'timer' | 'hello';
@@ -687,6 +691,8 @@ export interface HomePrefs {
 
 export interface Settings {
   version: 1;
+  /** Arayüz dili: 'auto' (Windows ile aynı) ya da lib/i18n LANGS kimliği. Eski dosyada yoksa Türkçe. */
+  language?: string;
   modules: {
     agents: boolean; music: boolean; system: boolean; today: boolean; modes: boolean; agenda: boolean; brain?: boolean; phone?: boolean;
     /** T1: "AI kullanmıyorum" (lib/modules.ts setNoAi). Açıkken AI modülleri kapalı ve kilitli. */
@@ -716,10 +722,6 @@ export interface Settings {
     lastSeenVersion: string;
     /** Kokpit'in günlük selam ekranının en son gösterildiği yerel gün ('2026-12-05'; K5). '' = hiç. */
     greetDay: string;
-    /** Özel gün sürprizi: 25 ve 26 Aralık'ta adada günde bir kez kısa bir Noel ağacı döner (lib/tree.ts). */
-    tree: boolean;
-    /** Ağacın en son gösterildiği yerel gün. '' = hiç. */
-    treeDay: string;
     /** Güncelleyene bir kez sorulan kış daveti (lib/winter.ts): 'due' sorulacak, 'done' bitti. */
     winterAsk: '' | 'due' | 'done';
     /** Kokpit kurulum listesinin biten satırları (peek.ts SETUP_ROWS). */
@@ -730,6 +732,8 @@ export interface Settings {
     barOpen: boolean;
     /** Müzik çalarken ses çubukları hareket eder; duraklatılınca düz durur. Eski dosyalarda yoksa açık. */
     eqAnim?: boolean;
+    /** Mikrofon ve kamera noktası (src-tauri/src/privacy.rs). Eski dosyalarda yoksa açık. */
+    privacyDot?: boolean;
     /** Hangi ekranda: birincil, seçilen ekran (yoksa birincil) ya da imlecin olduğu ekran. */
     screen: ScreenMode;
     /** Seçilen ekranın Windows aygıt adı (screen === 'fixed'). */
@@ -748,10 +752,12 @@ export interface Settings {
     /** Eski görünüm sorusu kalktı; her zaman true. */
     lookAsked: boolean;
     /** Tema (Faz 2b, K1): 'zody' üzerine gelince mini AI; 'clock' en solda Saat ana ekranı; 'cockpit' AI önde,
-     *  sayfalar Kokpit · Bağlam · Medya · Gün · Araçlar · Zody (lib/groups.ts groupsFor); 'tabs' Sekmeler (varsayılan); 'pixel' Sekmeler düzeni, piksel çizim. */
+     *  sayfalar Kokpit · Bağlam · Medya · Gün · Araçlar · Zody (lib/groups.ts groupsFor); 'tabs' Sekmeler (varsayılan); 'sade' Sekmeler'in küçük, tek konulu hâli; 'pixel' Sekmeler düzeni, piksel çizim. */
     layout: Layout;
     /** Piksel temasının rengi (Görünüm › Renk): 'silver' Gümüş (varsayılan), 'candy' Şeker ya da 'winter' Kış. Yalnız o temada etkili. */
     pixelTone?: PixelToneId;
+    /** Çember menünün görünümü; `same` seçili temaya uyar. */
+    ringTheme?: RingThemeChoice;
     /** Kokpit selamındaki ad (K2: "İyi akşamlar"); boş: yalnız selam. En çok 24 karakter (Rust kırpar). */
     name: string;
     /** Ada zemini (Görünüm): true buzlu cam, false düz. Şimdilik yalnız camı olan temada (Sekmeler) etkili. */
@@ -778,6 +784,10 @@ export interface Settings {
   notch: NotchPrefs;
   /** Windows bildirimleri Ada'da (Ayarlar › Bildirimler): varsayılan kapalı, uygulamalar tek tek seçilir. Rust WinNotePrefs. */
   winNotes?: WinNotePrefs;
+  /** Adada Discord ve WhatsApp mesaj kartları: varsayılan kapalı. Rust MessagePrefs. */
+  messages?: MessagePrefs;
+  /** Adada Discord ve WhatsApp aramaları: varsayılan kapalı. Rust CallPrefs. */
+  calls?: CallPrefs;
   /** Zody asistanı (Faz 12, Deneysel): model seçimi. */
   brain?: { model: 'auto' | 'fast' | 'long'; access?: 'closed' | 'low' | 'mid'; /** Dosya kopyalama/taşıma için izinli klasörler (Faz 13b). */ allowedFolders?: string[]; /** Uygulama açarken onay kartını atla (varsayılan kapalı = kartlı). */ appOpenNoConfirm?: boolean; /** J3: Zody işleri GitHub okuyabilir (yalnız kendi komutu değiştirir). */ githubJobs?: boolean; /** N1: Zody'nin nöbeti (yalnız kendi komutu değiştirir). */ autoWatch?: boolean };
   /** Telefon dosya aktarımı (G8a): tek dosyanın en büyük boyutu (MB). */
@@ -825,6 +835,23 @@ export interface StartWidgets {
   hidden: boolean;
 }
 
+export interface CallPrefs {
+  on: boolean;
+  discord: boolean;
+  whatsapp: boolean;
+}
+
+/** Mesaj kartı çıkan uygulamalar (Rust MsgApp). */
+export type MsgApp = 'discord' | 'whatsapp';
+
+export interface MessagePrefs {
+  on: boolean;
+  discord: boolean;
+  whatsapp: boolean;
+  /** Kartta yalnız ad yazar. */
+  hideText: boolean;
+}
+
 export interface WinNotePrefs {
   on: boolean;
   apps: NoteApp[];
@@ -858,10 +885,11 @@ export interface ClockPrefs {
   note: string;
 }
 
-/** Tema = düzen (Görünüm): Zody, Saat ya da Kokpit (K1; AI oturumları önde, design/tema-kokpit.html). */
-export type Layout = 'zody' | 'clock' | 'cockpit' | 'tabs' | 'pixel';
+/** Tema = düzen (Görünüm); kayıt ve özellikler lib/theme.ts THEME_DEFS. */
+export type Layout = 'zody' | 'clock' | 'cockpit' | 'tabs' | 'sade' | 'pixel';
 /** Piksel temasının renkleri (lib/pixel.ts PIXEL_TONES; Rust `PIXEL_TONES` ile aynı). */
 export type PixelToneId = 'silver' | 'candy' | 'winter';
+export type RingThemeChoice = 'same' | 'kara' | 'piksel';
 
 /** Sekme çubuğundaki uygulama kısayolu. `target`: .exe/.lnk yolu ya da http(s) adresi. */
 export interface AppShortcut {
@@ -959,6 +987,8 @@ export interface Features {
   lyrics: boolean;
   /** "Zody'ye sor" mini çubuğu: kısayolla ada açılmadan tek satır. Kapalıyken kısayol ve pencere yok. */
   askBar: boolean;
+  /** Çember menü: kısayolla imlecin yerinde açılan dilimli yuvarlak. Varsayılan kapalı; kapalıyken kısayol ve pencere yok. */
+  ringMenu: boolean;
   /** Su ve mola modülü: hedef su saatlerine yayılır, geride kalınca en çok waterEveryMin'de bir hatırlatılır (tam ekran ve
    * rahatsız etmede hiç); çentikte "İçtim" ile bardak sayılır (Rust water.rs, DPAPI). Kapalıyken zamanlama yok. */
   water: boolean;
@@ -1094,16 +1124,18 @@ export type ZodyMood = 'idle' | 'working' | 'attention' | 'done' | 'error' | 'mu
 export const defaultSettings: Settings = {
   version: 1,
   modules: { agents: true, music: true, system: true, today: true, modes: true, agenda: true, brain: false, phone: false, noAi: false, aiRestore: [], order: [] },
-  island: { hoverDelayMs: 140, reduceMotion: false, motion: 'full', sound: true, flash: true, hover: 'auto', peek: true, reveal: 'hover', greet: true, welcomed: false, lastSeenVersion: '', greetDay: '', tree: true, treeDay: '', winterAsk: '', setup: [], setupPending: false, barOpen: true, screen: 'primary', screenId: '', size: 100, volumeOsd: false, eqAnim: true },
+  island: { hoverDelayMs: 140, reduceMotion: false, motion: 'full', sound: true, flash: true, hover: 'auto', peek: true, reveal: 'hover', greet: true, welcomed: false, lastSeenVersion: '', greetDay: '', winterAsk: '', setup: [], setupPending: false, barOpen: true, screen: 'primary', screenId: '', size: 100, volumeOsd: false, eqAnim: true, privacyDot: true },
   sounds: { pack: 'zody', attention: true, done: true, error: true, timer: true, hello: false, respectQuiet: true, custom: {} },
-  appearance: { theme: 'gece', surface: 'siyah', look: 'new', lookAsked: true, layout: 'tabs', name: '', glass: true, tabsMigrated: true, tabsHome: 'ai', pixelTone: 'silver', home: { preset: 'daily', daily: ['music', 'day', 'weather', 'water'], work: ['ai', 'day', 'limit', 'music'] } },
-  shortcuts: { toggle: 'Ctrl+Alt+Z', approve: 'Ctrl+Alt+Enter', deny: 'Ctrl+Alt+Backspace', mute: 'Ctrl+Alt+M', write: 'Ctrl+Alt+Y', approval: 'Ctrl+Alt+O', terminal: 'Ctrl+Alt+T', stop: 'Ctrl+Alt+X', search: 'Ctrl+Shift+Space', tabs: 'Ctrl+Tab', ask: 'Ctrl+Alt+A', widgets: 'Ctrl+Alt+W' },
+  appearance: { theme: 'gece', surface: 'siyah', look: 'new', lookAsked: true, layout: 'tabs', name: '', glass: true, tabsMigrated: true, tabsHome: 'ai', pixelTone: 'silver', ringTheme: 'same', home: { preset: 'daily', daily: ['music', 'day', 'weather', 'water'], work: ['ai', 'day', 'limit', 'music'] } },
+  shortcuts: { toggle: 'Ctrl+Alt+Z', approve: 'Ctrl+Alt+Enter', deny: 'Ctrl+Alt+Backspace', mute: 'Ctrl+Alt+M', write: 'Ctrl+Alt+Y', approval: 'Ctrl+Alt+O', terminal: 'Ctrl+Alt+T', stop: 'Ctrl+Alt+X', search: 'Ctrl+Shift+Space', tabs: 'Ctrl+Tab', ask: 'Ctrl+Alt+A', widgets: 'Ctrl+Alt+W', ring: 'Alt+Q' },
   features: defaultFeatures(),
   git: { folders: [] },
   apps: [],
   clock: { cards: ['music', 'ai', 'agenda', 'shelf'], showTime: true, note: '' },
   notch: { live: true, hover: 'peek', timer: true, mode: true, ai: true, music: true, miniAi: true, miniMusic: true, miniTimer: true, minimal: false },
   winNotes: { on: false, apps: [] },
+  messages: { on: false, discord: true, whatsapp: true, hideText: false },
+  calls: { on: false, discord: true, whatsapp: true },
   phoneFiles: { maxMb: 200 },
   sites: { urls: [] },
   limits: { first: '', second: '', secondDir: '' },
@@ -1156,6 +1188,7 @@ export function defaultFeatures(): Features {
     miniMenu: false,
     lyrics: false,
     askBar: true,
+    ringMenu: false,
     water: true,
     waterEveryMin: 60,
     waterGoal: 8,

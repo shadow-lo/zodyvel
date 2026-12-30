@@ -1,7 +1,8 @@
 // Zody beyni (Faz 12) için saf mantık: model seçimi, durum metinleri, cevabın sohbet cevabına çevrilmesi.
 // Beyin bu fazda hiçbir eylem yapmaz: cevap yalnız metin (adım yok), öneriler "şunu yapmamı ister misin" diye gelir.
 
-import { normalize } from './commands';
+import { grammar } from './komut';
+import { fold, has } from './komut/ortak';
 import type { Reply } from './chat';
 
 export type ModelPref = 'auto' | 'fast' | 'long';
@@ -13,15 +14,13 @@ export const MODEL_LABELS: Record<ModelPref, { label: string; note: string }> = 
   long: { label: 'Uzun işler', note: 'Sonnet: uzun, ayrıntılı cevaplar' },
 };
 
-/** Bu uzunluktan ya da şu sözcüklerden biri varsa iş "uzun" sayılır. */
+/** Bu uzunluktan ya da dil dosyasının `long` sözlerinden biri varsa iş "uzun" sayılır. */
 const LONG_CHARS = 160;
-const LONG_WORDS = ['yaz', 'planla', 'analiz', 'özetle', 'karşılaştır', 'açıkla', 'tasarla', 'düzelt', 'kod', 'çevir', 'fikir'];
 
 export function pickModel(text: string, pref: ModelPref | undefined): ModelId {
   if (pref === 'fast' || pref === 'long') return pref;
   if (text.length > LONG_CHARS) return 'long';
-  const words = normalize(text).split(' ');
-  return words.some(w => LONG_WORDS.some(l => w === l || w.startsWith(l))) ? 'long' : 'fast';
+  return has(fold(text, grammar.id), grammar.long) ? 'long' : 'fast';
 }
 
 /** Rust'tan gelen `brain_status` (brain/mod.rs Durumu). */

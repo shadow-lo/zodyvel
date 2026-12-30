@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::webview::Color;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+use crate::lang::{tr, trf};
 use crate::sound::{self, Cue};
 use crate::{shortcuts, tray};
 
@@ -149,15 +150,13 @@ pub struct IslandPrefs {
     pub volume_osd: bool,
     /// Müzik çalarken ses çubukları hareket eder; duraklatılınca düz durur (Ayarlar › Ada). Hareket "Kapalı" ise hep düz.
     pub eq_anim: bool,
+    /// Mikrofon ve kamera noktası (privacy.rs): kapalıyken izleme iş parçacığı ve kayıtlar yok.
+    pub privacy_dot: bool,
     /// En son açılışta görülen sürüm ("0.7.1"); güncelleme sonrası bir kereliğe "güncellendi" notu için. Boş: ilk açılış.
     pub last_seen_version: String,
     /// Kokpit'in her gün selam ekranının en son gösterildiği gün ("2026-12-05", yerel saat; K5). Boş: hiç
     /// gösterilmedi. Biçim tutmazsa boşalır (selam bir kez daha görünür, başka zarar yok).
     pub greet_day: String,
-    /// Özel gün sürprizi (Ayarlar › Ada): 25 ve 26 Aralık'ta adada günde bir kez kısa bir Noel ağacı döner.
-    pub tree: bool,
-    /// Ağacın en son gösterildiği gün (yerel saat, `greet_day` ile aynı biçim). Boş: hiç gösterilmedi.
-    pub tree_day: String,
     /// Güncelleyene bir kez sorulan kış daveti (src/lib/winter.ts): "" bakılmadı, "due" sorulacak, "done" bitti.
     pub winter_ask: String,
     /// Kokpit kurulum listesinin biten satırları: "name", "agents", "practice", "reveal".
@@ -199,10 +198,9 @@ impl Default for IslandPrefs {
             size: 100,
             volume_osd: false,
             eq_anim: true,
+            privacy_dot: true,
             last_seen_version: String::new(),
             greet_day: String::new(),
-            tree: true,
-            tree_day: String::new(),
             winter_ask: String::new(),
             setup: Vec::new(),
             setup_pending: false,
@@ -361,6 +359,9 @@ pub struct Features {
     /// "Zody'ye sor" mini çubuğu (ask.rs): kısayolla ada açılmadan tek satır; hesap yerel, gerisi Zody sohbet yolu.
     /// Kapalıyken kısayol kaydedilmez, pencere kurulmaz (açıksa kapanır), adadaki köprü kodu yüklenmez.
     pub ask_bar: bool,
+    /// Çember menü (cember/mod.rs): kısayolla imlecin yerinde açılır. Varsayılan KAPALI; kapalıyken kısayol, pencere ve
+    /// iş parçacığı yok. Listesi ayar klasöründeki `ring.json`'dadır.
+    pub ring_menu: bool,
     /// Su ve mola modülü: hedef su saatlerine yayılır; geride kalınca Zody en çok `water_every_min`'de bir hatırlatır
     /// (tam ekran/sunum ve rahatsız etme açıkken hiç); çentikte "İçtim" ile bardak sayılır (water.rs, DPAPI). Kapalıyken zamanlama
     /// yok, dosyaya dokunulmaz.
@@ -460,6 +461,7 @@ impl Default for Features {
             mini_menu: false,
             lyrics: false,
             ask_bar: true,
+            ring_menu: false,
             water: true,
             water_every_min: 60,
             water_goal: 8,
@@ -514,11 +516,13 @@ pub struct Appearance {
     /// Eski görünüm sorusu kalktı; her zaman true.
     pub look_asked: bool,
     /// Tema = düzen (Faz 2b, K1): "zody" (üzerine gelince mini AI), "clock" (Saat ana ekranı), "cockpit" (AI oturumları
-    /// önde; sayfa sırası src/lib/groups.ts) "tabs" (Sekmeler, varsayılan)
+    /// önde; sayfa sırası src/lib/groups.ts) "tabs" (Sekmeler, varsayılan), "sade" (Sekmeler'in küçük hâli)
     /// ya da "pixel" (Sekmeler düzeni, piksel çizim). Bilinmeyen değer "tabs" olur.
     pub layout: String,
     /// Piksel temasının rengi (Görünüm › Renk): `PIXEL_TONES`. Yalnız o temada etkili; yoksa ya da bilinmiyorsa "silver".
     pub pixel_tone: String,
+    /// Çember menünün teması (Ayarlar › Çember menü): `RING_THEMES`. "same" Zodyvel'in temasını izler.
+    pub ring_theme: String,
     /// Kokpit selamındaki ad (K2); boş: yalnız selam. Kırpılır, en çok MAX_NAME karakter.
     pub name: String,
     /// Ada zemini (Görünüm › Ada zemini): `true` buzlu cam, `false` düz. Şimdilik yalnız camı olan temada
@@ -536,6 +540,9 @@ pub struct Appearance {
     #[serde(default)]
     pub home: HomePrefs,
 }
+
+/// src/ring/types.ts `RingThemeId` ve "same".
+const RING_THEMES: [&str; 3] = ["same", "kara", "piksel"];
 
 /// Karşılama Ekranı'nda seçilebilen parçalar; kimlikler src/lib/home.ts ile aynı.
 const HOME_PIECES: [&str; 6] = ["music", "day", "weather", "water", "ai", "limit"];
@@ -581,7 +588,7 @@ pub const MAX_NAME: usize = 24;
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "tabs".into(), name: String::new(), glass: true, tabs_migrated: true, tabs_home: "ai".into(), home: HomePrefs::default(), pixel_tone: PIXEL_TONES[0].into() }
+        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "tabs".into(), name: String::new(), glass: true, tabs_migrated: true, tabs_home: "ai".into(), home: HomePrefs::default(), pixel_tone: PIXEL_TONES[0].into(), ring_theme: RING_THEMES[0].into() }
     }
 }
 
@@ -686,6 +693,8 @@ pub struct Shortcuts {
     pub ask: String,
     /// Masaüstü widget çekmecesi (modül kapalıyken kaydedilmez).
     pub widgets: String,
+    /// Çember menü (özellik kapalıyken kaydedilmez). Ctrl+Alt+Q olmaz: Türkçe Q klavyede AltGr+Q `@` yazar.
+    pub ring: String,
 }
 
 impl Default for Shortcuts {
@@ -703,6 +712,7 @@ impl Default for Shortcuts {
             tabs: "Ctrl+Tab".into(),
             ask: "Ctrl+Alt+A".into(),
             widgets: "Ctrl+Alt+W".into(),
+            ring: "Alt+Q".into(),
         }
     }
 }
@@ -711,6 +721,8 @@ impl Default for Shortcuts {
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub version: u32,
+    /// Arayüz dili (lang.rs): "auto" ya da dil kimliği. Alanı olmayan eski dosya Türkçe kalır.
+    pub language: String,
     pub modules: Modules,
     pub island: IslandPrefs,
     pub sounds: Sounds,
@@ -726,6 +738,10 @@ pub struct Settings {
     pub notch: NotchPrefs,
     /// Windows bildirimleri Ada'da: varsayılan kapalı, uygulamalar tek tek seçilir (win_notes.rs).
     pub win_notes: crate::win_notes::WinNotePrefs,
+    /// Adada Discord ve WhatsApp mesaj kartları: varsayılan kapalı (win_notes.rs).
+    pub messages: crate::win_notes::MessagePrefs,
+    /// Adada Discord ve WhatsApp aramaları: varsayılan kapalı (calls).
+    pub calls: crate::calls::CallPrefs,
     /// Zody asistanı ayarları (Faz 12).
     pub brain: BrainPrefs,
     /// Telefon ↔ bilgisayar dosya aktarımı (G8a).
@@ -775,6 +791,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 1,
+            language: "tr".into(),
             modules: Modules::default(),
             island: IslandPrefs::default(),
             sounds: Sounds::default(),
@@ -786,6 +803,8 @@ impl Default for Settings {
             clock: ClockPrefs::default(),
             notch: NotchPrefs::default(),
             win_notes: crate::win_notes::WinNotePrefs::default(),
+            messages: crate::win_notes::MessagePrefs::default(),
+            calls: crate::calls::CallPrefs::default(),
             brain: BrainPrefs::default(),
             phone_files: PhoneFiles::default(),
             sites: SitesPrefs::default(),
@@ -796,9 +815,14 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Hiç ayar dosyası yokken (yeni kurulum). Görünüm tek (K2), varsayılanla aynı.
+    /// Mikrofon izleyicisinin tüketicileri (privacy.rs).
+    pub fn privacy_wants(&self) -> crate::privacy::Wants {
+        crate::privacy::Wants { dot: self.island.privacy_dot, calls: self.calls.wanted() }
+    }
+
+    /// Hiç ayar dosyası yokken (yeni kurulum). Görünüm tek (K2), varsayılanla aynı; dil Windows'unkidir.
     fn fresh() -> Self {
-        Self::default()
+        Self { language: "auto".into(), ..Self::default() }
     }
 
     /// Bir kerelik Sekmeler geçişi (17.12.2026): eski dosyada `tabs_migrated` yoksa tema ne olursa olsun
@@ -841,11 +865,17 @@ impl Settings {
         if !(self.features.widgets && self.features.widgets_drawer) {
             keys.widgets.clear();
         }
+        if !self.features.ring_menu {
+            keys.ring.clear();
+        }
         keys
     }
 
     fn sanitized(mut self) -> Self {
         self.version = 1;
+        if !crate::lang::valid(&self.language) {
+            self.language = "tr".into();
+        }
         self.modules.phone &= crate::phone::AVAILABLE;
         self.island.hover_delay_ms = self.island.hover_delay_ms.clamp(60, 800);
         if !matches!(self.island.hover.as_str(), "auto" | "ai" | "last") {
@@ -868,7 +898,6 @@ impl Settings {
         self.island.last_seen_version = self.island.last_seen_version.trim().chars().take(32).collect();
         self.island.size = crate::display::clamp_size(self.island.size);
         self.island.greet_day = clean_day(&self.island.greet_day);
-        self.island.tree_day = clean_day(&self.island.tree_day);
         if !["", "due", "done"].contains(&self.island.winter_ask.as_str()) {
             self.island.winter_ask = "done".into();
         }
@@ -903,11 +932,14 @@ impl Settings {
             self.appearance.tabs_home = "ai".into();
         }
         self.appearance.home.sanitize();
-        if !matches!(self.appearance.layout.as_str(), "zody" | "clock" | "cockpit" | "tabs" | "pixel") {
+        if !matches!(self.appearance.layout.as_str(), "zody" | "clock" | "cockpit" | "tabs" | "sade" | "pixel") {
             self.appearance.layout = defaults.layout;
         }
         if !PIXEL_TONES.contains(&self.appearance.pixel_tone.as_str()) {
             self.appearance.pixel_tone = defaults.pixel_tone;
+        }
+        if !RING_THEMES.contains(&self.appearance.ring_theme.as_str()) {
+            self.appearance.ring_theme = defaults.ring_theme;
         }
         let name: String = self.appearance.name.chars().filter(|c| !c.is_control()).collect();
         self.appearance.name = name.trim().chars().take(MAX_NAME).collect::<String>().trim_end().to_string();
@@ -1066,6 +1098,16 @@ impl Settings {
         {
             keys.widgets.clear();
         }
+        keys.ring = shortcuts::normalize(&keys.ring);
+        if !keys.ring.is_empty()
+            && [
+                &keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal, &keys.stop, &keys.search, &keys.tabs, &keys.ask,
+                &keys.widgets,
+            ]
+            .contains(&&keys.ring)
+        {
+            keys.ring.clear();
+        }
         self
     }
 }
@@ -1084,6 +1126,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<Settings> {
     if current.migrate_tabs() && let Err(e) = save(&path, &current) {
         crate::debuglog::line(format!("Sekmeler geçişi kaydedilemedi: {e}"));
     }
+    crate::lang::set(&current.language);
     app.manage(Store { path, current: Mutex::new(current.clone()), write: Mutex::new(()) });
     Ok(current)
 }
@@ -1110,7 +1153,7 @@ fn load(path: &Path) -> Settings {
             Err(e) => crate::debuglog::line(format!("Ayar dosyası bozuk (satır {}, sütun {})", e.line(), e.column())),
         },
     }
-    set_aside(path);
+    set_aside(path, "settings");
     let saved = fs::read(&backup).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
     crate::debuglog::line(if saved.is_some() { "Ayarlar son sağlam kopyadan yüklendi" } else { "Sağlam ayar kopyası yok; varsayılanlar yüklendi" });
     saved.unwrap_or_default()
@@ -1127,9 +1170,10 @@ fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
     fs::read(path)
 }
 
-/// Okunamayan dosyayı yanına kopyalar (olmazsa taşır): sonraki kayıt onu ezse de içeriği kurtarılabilir.
-fn set_aside(path: &Path) {
-    let slot = |n: u32| path.with_file_name(format!("settings.bozuk-{n}.json"));
+/// Okunamayan dosyayı yanına kopyalar (olmazsa taşır): sonraki kayıt onu ezse de içeriği kurtarılabilir. `stem`:
+/// dosyanın uzantısız adı.
+pub(crate) fn set_aside(path: &Path, stem: &str) {
+    let slot = |n: u32| path.with_file_name(format!("{stem}.bozuk-{n}.json"));
     let to = (1..MAX_BAD).map(slot).find(|p| !p.exists()).unwrap_or_else(|| slot(MAX_BAD));
     if fs::copy(path, &to).is_err() && let Err(e) = fs::rename(path, &to) {
         crate::debuglog::line(format!("Bozuk ayar dosyası kenara alınamadı: {:?}", e.kind()));
@@ -1144,7 +1188,7 @@ fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
 }
 
 /// Önce geçici dosyaya yaz, sonra yer değiştir: yarım kalmış dosya oluşmaz.
-fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, path)
@@ -1162,7 +1206,7 @@ pub fn data_dir(app: &AppHandle) -> Option<PathBuf> {
 
 /// Geçerli ayarları değiştirip kaydeder ve her yere yayar (arayüz dışından: sustur kısayolu, tepsi, ses yükleme).
 pub fn modify(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
-    let store = app.try_state::<Store>().ok_or("Ayarlar hazır değil.")?;
+    let store = app.try_state::<Store>().ok_or(tr("Ayarlar hazır değil."))?;
     let _turn = store.write.lock().unwrap_or_else(|p| p.into_inner());
     let prev = current(app);
     let mut next = prev.clone();
@@ -1190,9 +1234,9 @@ pub async fn update_settings(app: AppHandle, patch: serde_json::Value) -> Result
 
 fn apply_patch(app: &AppHandle, patch: &serde_json::Value) -> Result<Settings, String> {
     if !patch.is_object() {
-        return Err("Geçersiz ayar yaması.".into());
+        return Err(tr("Geçersiz ayar yaması.").into());
     }
-    let store = app.try_state::<Store>().ok_or("Ayarlar hazır değil.")?;
+    let store = app.try_state::<Store>().ok_or(tr("Ayarlar hazır değil."))?;
     let _turn = store.write.lock().unwrap_or_else(|p| p.into_inner());
     let prev = current(app);
     let next = patched(&prev, patch)?;
@@ -1204,7 +1248,7 @@ fn apply_patch(app: &AppHandle, patch: &serde_json::Value) -> Result<Settings, S
 fn patched(prev: &Settings, patch: &serde_json::Value) -> Result<Settings, String> {
     let mut value = serde_json::to_value(prev).map_err(|e| e.to_string())?;
     merge_patch(&mut value, patch);
-    let mut next: Settings = serde_json::from_value(value).map_err(|_| "Ayar yaması okunamadı.".to_owned())?;
+    let mut next: Settings = serde_json::from_value(value).map_err(|_| tr("Ayar yaması okunamadı.").to_owned())?;
     next.brain.access = prev.brain.access.clone();
     next.brain.remote_experimental = prev.brain.remote_experimental;
     next.brain.github_jobs = prev.brain.github_jobs;
@@ -1244,11 +1288,12 @@ fn apply(app: &AppHandle, store: &Store, prev: &Settings, next: Settings) -> Res
     // Yüklenen ses kaldırıldıysa dosyası da silinir.
     let dropped: Vec<Cue> =
         sound::CUES.into_iter().filter(|c| prev.sounds.custom.contains_key(c.name()) && !next.sounds.custom.contains_key(c.name())).collect();
-    save(&store.path, &next).map_err(|e| format!("Ayarlar kaydedilemedi: {e}"))?;
+    save(&store.path, &next).map_err(|e| trf!("Ayarlar kaydedilemedi: {0}", e))?;
     *store.current.lock().unwrap_or_else(|p| p.into_inner()) = next.clone();
     for cue in dropped {
         sound::remove_custom(app, cue);
     }
+    crate::lang::changed(app, &next.language);
     reconfigure(app, prev, &next);
     let _ = app.emit("settings://changed", &next);
     Ok(next)
@@ -1284,7 +1329,14 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
     if next.island.volume_osd != prev.island.volume_osd {
         crate::osd::configure(app, next.island.volume_osd);
     }
-    if next.win_notes != prev.win_notes {
+    // Önce arama izleyicisi: mikrofon bilgisi açılır açılmaz ona gelir.
+    if next.calls != prev.calls {
+        crate::calls::configure(app, &next.calls);
+    }
+    if next.privacy_wants() != prev.privacy_wants() {
+        crate::privacy::configure(app, next.privacy_wants());
+    }
+    if next.win_notes != prev.win_notes || next.messages != prev.messages {
         crate::win_notes::configure(app);
     }
     if next.start.enabled != prev.start.enabled {
@@ -1325,6 +1377,11 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
     // Zody'ye sor kapanınca çubuk penceresi hemen kapanır (kısayol yukarıda bırakıldı).
     if pf.ask_bar && !f.ask_bar {
         crate::ask::close(app);
+    }
+    if f.ring_menu != pf.ring_menu {
+        crate::cember::configure(app, f.ring_menu);
+    } else if f.ring_menu && crate::cember::offered(prev) != crate::cember::offered(next) {
+        crate::cember::reload();
     }
     // Masaüstü widget'ları: kapanınca pencere yok edilir.
     if f.widgets != pf.widgets || (f.widgets && f.widgets_desktop != pf.widgets_desktop) {
@@ -1371,7 +1428,7 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
 pub fn open_data_folder(app: AppHandle) -> Result<(), String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    if crate::win::shell_open(&dir.to_string_lossy()) { Ok(()) } else { Err("Klasör açılamadı.".into()) }
+    if crate::win::shell_open(&dir.to_string_lossy()) { Ok(()) } else { Err(tr("Klasör açılamadı.").into()) }
 }
 
 /// Async olmalı: Windows'ta eşzamanlı komut ana iş parçacığında çalışır ve orada pencere kurmak
@@ -1402,7 +1459,7 @@ pub fn open_window(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App("settings.html".into()))
-        .title("Zodyvel · Ayarlar")
+        .title(tr("Zodyvel · Ayarlar"))
         .inner_size(900.0, 640.0)
         .min_inner_size(760.0, 520.0)
         .background_color(Color(16, 17, 25, 255))
@@ -1414,10 +1471,13 @@ pub fn open_window(app: &AppHandle) {
             crate::dock::winwatch::show_own(&window);
             // Kısayol kaydı sırasında pencere kapanırsa kısayollar bırakılmış kalmasın.
             let app = app.clone();
-            window.on_window_event(move |event| {
-                if let WindowEvent::Destroyed = event {
+            window.on_window_event(move |event| match event {
+                WindowEvent::Destroyed => {
                     shortcuts::set_paused(&app, false);
+                    crate::cember::edit::close();
                 }
+                WindowEvent::DragDrop(drag) => crate::cember::edit::on_drag(&app, drag),
+                _ => {}
             });
         }
         Err(error) => eprintln!("Ayarlar penceresi açılamadı: {error}"),
@@ -1534,6 +1594,20 @@ mod tests {
     }
 
     #[test]
+    fn ring_menu_is_off_by_default_and_key_follows_switch() {
+        let old: Settings = serde_json::from_str(r#"{"version":1,"features":{"askBar":true}}"#).unwrap();
+        let mut s = old.sanitized();
+        assert!(!s.features.ring_menu);
+        assert_eq!((s.shortcuts.ring.as_str(), s.active_shortcuts().ring.as_str()), ("Alt+Q", ""));
+        s.features.ring_menu = true;
+        assert_eq!(s.active_shortcuts().ring, "Alt+Q");
+        // Kullanıcı bu birleşimi daha önce başka işe verdiyse o iş onda kalır.
+        s.shortcuts.widgets = "alt+q".into();
+        let s = s.sanitized();
+        assert_eq!((s.shortcuts.widgets.as_str(), s.shortcuts.ring.as_str()), ("Alt+Q", ""));
+    }
+
+    #[test]
     fn phone_stays_off_while_unavailable() {
         let old: Settings = serde_json::from_str(r#"{"modules":{"phone":true}}"#).unwrap();
         assert_eq!(old.sanitized().modules.phone, crate::phone::AVAILABLE);
@@ -1623,6 +1697,7 @@ mod tests {
             tabs: "ctrl+TAB".into(),
             ask: "ctrl+alt+O".into(),
             widgets: "ctrl+alt+o".into(),
+            ring: "ALT+ctrl+o".into(),
         };
         let s = Settings { shortcuts, ..Settings::default() }.sanitized();
         assert_eq!(
@@ -1640,6 +1715,7 @@ mod tests {
                 tabs: "Ctrl+Tab".into(),
                 ask: String::new(),
                 widgets: String::new(),
+                ring: String::new(),
             }
         );
     }
@@ -1820,6 +1896,9 @@ mod tests {
         assert_eq!(cockpit.appearance.layout, "cockpit", "Kokpit teması korunur");
         let tabs = Settings { appearance: Appearance { layout: "tabs".into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
         assert_eq!(tabs.appearance.layout, "tabs", "Sekmeler teması (T2) korunur");
+        let sade: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"layout":"sade","theme":"orman"}}"#).unwrap();
+        let sade = sade.sanitized();
+        assert_eq!((sade.appearance.layout.as_str(), sade.appearance.theme.as_str()), ("sade", "orman"), "Sade teması ve vurgu rengi korunur");
         assert_eq!(tabs.appearance.pixel_tone, "silver", "Piksel rengi varsayılanı Gümüş");
         assert_eq!(old.appearance.pixel_tone, "silver", "alanı olmayan eski dosya açılır");
         let pixel: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"layout":"pixel","pixelTone":"candy"}}"#).unwrap();
@@ -1831,6 +1910,8 @@ mod tests {
             let kept = Settings { appearance: Appearance { pixel_tone: tone.into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
             assert_eq!(kept.appearance.pixel_tone, tone, "her Piksel rengi korunur");
         }
+        let ring = |theme: &str| Settings { appearance: Appearance { ring_theme: theme.into(), ..Appearance::default() }, ..Settings::default() }.sanitized().appearance.ring_theme;
+        assert_eq!(["same", "kara", "piksel", "buz", ""].map(ring), ["same", "kara", "piksel", "same", "same"], "çember menünün teması");
         assert_eq!(tabs.appearance.tabs_home, "ai", "açılış ekranı varsayılanı AI Yöneticisi");
         let home: Settings = serde_json::from_str(r#"{"version":1,"appearance":{"tabsHome":"welcome"}}"#).unwrap();
         assert_eq!(home.sanitized().appearance.tabs_home, "welcome", "Karşılama Ekranı korunur");
@@ -1855,20 +1936,6 @@ mod tests {
         let odd: Settings = serde_json::from_str(r#"{"version":1,"start":{"enabled":true,"look":"x"}}"#).unwrap();
         let odd = odd.sanitized().start;
         assert_eq!((odd.enabled, odd.look.as_str()), (true, "island"));
-    }
-
-    #[test]
-    fn tree_defaults_on_and_day_sanitizes() {
-        // Eski dosyada alanlar yok: sürpriz açık, daha gösterilmemiş; öbür ayarlar korunur.
-        let old: Settings = serde_json::from_str(r#"{"version":1,"island":{"welcomed":true,"greet":false}}"#).unwrap();
-        assert!(old.island.tree);
-        assert_eq!(old.island.tree_day, "");
-        assert!(!old.island.greet);
-        let read = |json: &str| serde_json::from_str::<Settings>(json).unwrap().sanitized().island;
-        let kept = read(r#"{"version":1,"island":{"tree":false,"treeDay":"2026-12-25"}}"#);
-        assert!(!kept.tree);
-        assert_eq!(kept.tree_day, "2026-12-25");
-        assert_eq!(read(r#"{"version":1,"island":{"treeDay":"25 Aralık"}}"#).tree_day, "");
     }
 
     #[test]

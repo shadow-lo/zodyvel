@@ -286,7 +286,7 @@ pub fn parse_record(text: &str, session: &str) -> Option<Desktop> {
 /// klasörün kendi manifestine bakılır (ev klasöründeki ilgisiz bir package.json'a çıkılmasın). Geçici
 /// klasörler klasör adıyla ("Geçici klasör") kalır.
 fn manifest_name(cwd: &Path) -> Option<String> {
-    if super::describe::project(&cwd.to_string_lossy()) == super::describe::TEMP_NAME {
+    if super::describe::project(&cwd.to_string_lossy()) == crate::lang::tr(super::describe::TEMP_NAME) {
         return None;
     }
     manifest_in(cwd)

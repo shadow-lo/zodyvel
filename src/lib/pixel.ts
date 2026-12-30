@@ -196,6 +196,9 @@ const MAPS = {
   rain: '...####.... ..#....##.. .#.......#. .#.......#. ..#######.. ........... ..#..#..#.. .#..#..#...',
   snow: '...####.... ..#....##.. .#.......#. .#.......#. ..#######.. ........... ..#...#.... ....#...#..',
   storm: '...####.... ..#....##.. .#.......#. .#.......#. ..#######.. .....##.... ....##..... .....##.... ....#......',
+  // Arama kartı (island/parts/CallGlyph.svelte)
+  mic: '....###.... ....###.... ....###.... ..#.###.#.. ..#.###.#.. ..#.###.#.. ..##...##.. ...#####... .....#..... .....#..... ...#####...',
+  hang: '........... ........... ........... ..#######.. .#########. ###.....### ###.....### ##.......## ........... ........... ...........',
   // 7 kare
   ok: '......# .....## #...##. ##.##.. .###... ..#....',
   x: '##...## .##.##. ..###.. ..###.. .##.##. ##...##',
@@ -231,15 +234,18 @@ export type PixelIcon = keyof typeof MAPS;
 export const PIXEL_ICONS = Object.keys(MAPS) as PixelIcon[];
 export const iconRows = (name: PixelIcon): string[] => rows(MAPS[name]);
 
-const icons = new Map<PixelIcon, { n: 7 | 11; d: string }>();
-/** Simgenin ızgarası (viewBox 0 0 n n) ve yolu; dikeyde ortalı. */
-export function iconPath(name: PixelIcon): { n: 7 | 11; d: string } {
-  let hit = icons.get(name);
+const icons = new Map<string, { n: 7 | 11; d: string }>();
+/** Simgenin ızgarası (viewBox 0 0 n n) ve yolu; dikeyde ortalı. `cut`: üstü çizili; köşegen dolu, iki yanı boş. */
+export function iconPath(name: PixelIcon, cut = false): { n: 7 | 11; d: string } {
+  const key = cut ? `${name}/` : name;
+  let hit = icons.get(key);
   if (!hit) {
     const map = iconRows(name);
     const n = map[0]!.length === 11 ? 11 : 7;
-    hit = { n, d: cells(map, 1, '#', 0, Math.round((n - map.length) / 2)) };
-    icons.set(name, hit);
+    const top = Math.round((n - map.length) / 2);
+    const line = (y: number) => [...(map[y - top] ?? '.'.repeat(n))].map((c, x) => (x === y ? '#' : Math.abs(x - y) === 1 ? '.' : c)).join('');
+    hit = { n, d: cut ? cells(Array.from({ length: n }, (_, y) => line(y)), 1) : cells(map, 1, '#', 0, top) };
+    icons.set(key, hit);
   }
   return hit;
 }

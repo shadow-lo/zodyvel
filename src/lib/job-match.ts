@@ -2,6 +2,10 @@
 // başlatmaz, yalnız "şunu anladım" önerisi üretir. İşi sohbetteki başlatma kartının "Başlat" düğmesi açar
 // (yazı ya da ses kendi kendine iş başlatamaz). Eşleşmezse null: sohbet zinciri sıradaki beyne geçer.
 
+import { t } from './i18n';
+import { grammar } from './komut';
+import { fold, has } from './komut/ortak';
+import type { Grammar } from './komut/tur';
 import type { GithubFeed, JobEffort, JobLevel, JobModel } from './jobs';
 
 export type TemplateId = 'forks' | 'issues' | 'pulls' | 'report' | 'free';
@@ -17,7 +21,7 @@ export interface JobTemplate {
   effort: JobEffort;
   /** Kartta gösterilen kaba süre. */
   eta: string;
-  /** İsteğin altına eklenen talimat (AI'a). */
+  /** İsteğin altına eklenen talimat (AI'a): çevrilmez, Rust `jobs::small` ile aynı metin. */
   brief: string;
 }
 
@@ -25,7 +29,7 @@ export interface JobTemplate {
 const FORK_BRIEF = 'Forkları önem (işe yarar mı) ve güvenlik riski açısından değerlendir.';
 
 export const TEMPLATES: Record<TemplateId, JobTemplate> = {
-  forks: { id: 'forks', name: 'Fork analizi', level: 'yaz', feed: 'forks', model: 'sonnet', effort: 'medium', eta: '2–10 dk', brief: FORK_BRIEF },
+  forks: { id: 'forks', name: 'Fork analizi', level: 'yaz', feed: 'forks', model: 'sonnet', effort: 'medium', eta: t('2–10 dk'), brief: FORK_BRIEF },
   issues: {
     id: 'issues',
     name: 'Issue özeti',
@@ -33,7 +37,7 @@ export const TEMPLATES: Record<TemplateId, JobTemplate> = {
     feed: 'issues',
     model: 'sonnet',
     effort: 'low',
-    eta: '2–5 dk',
+    eta: t('2–5 dk'),
     brief: "Ekteki açık issue'ları kısa bir listede özetle: her biri tek satır (ne istiyor, ne kadar acil). Benzerleri grupla. En sona tek satır yaz: \"Sıradaki adım: …\" (tek, somut bir iş).",
   },
   pulls: {
@@ -43,7 +47,7 @@ export const TEMPLATES: Record<TemplateId, JobTemplate> = {
     feed: 'pulls',
     model: 'sonnet',
     effort: 'low',
-    eta: '2–5 dk',
+    eta: t('2–5 dk'),
     brief: "Ekteki açık PR'ları kısa bir listede özetle: her biri tek satır (ne değiştiriyor, hazır mı, risk var mı). En sona tek satır yaz: \"Sıradaki adım: …\" (tek, somut bir iş).",
   },
   report: {
@@ -53,7 +57,7 @@ export const TEMPLATES: Record<TemplateId, JobTemplate> = {
     feed: 'repos',
     model: 'sonnet',
     effort: 'low',
-    eta: '2–5 dk',
+    eta: t('2–5 dk'),
     brief: 'Ekteki depo listesinden kısa bir durum raporu yaz: hangi depo canlı, nerede bekleyen iş (açık issue/PR, fork) var. Kısa tut, en sona tek satır yaz: "Sıradaki adım: …" (tek, somut bir iş).',
   },
   free: { id: 'free', name: 'Serbest iş', level: 'yaz', feed: null, model: 'sonnet', effort: 'medium', eta: 'birkaç dk', brief: '' },
@@ -71,16 +75,6 @@ export interface JobPlan {
   saved?: string;
 }
 
-/** Türkçe küçük harf, noktalama boşluğa (depo adındaki '/' korunur). */
-export function fold(text: string): string {
-  return text
-    .toLocaleLowerCase('tr')
-    .replace(/[’`´]/g, "'")
-    .replace(/[!?;,.:"“”()[\]{}…]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 // GitHub kuralı: sahip harf/rakam/tire (en çok 39), ad harf/rakam/._- (en çok 100). Rust `valid_repo` ile aynı.
 const REPO = /(?:^|[\s(])([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100})(?=$|[\s),!?;:]|\.(?:\s|$))/;
 
@@ -95,36 +89,29 @@ export function repoIn(text: string): string {
 export function guessRepo(text: string, repos: readonly string[]): string {
   const direct = repoIn(text);
   if (direct) return direct;
-  const t = ` ${fold(text)} `;
+  const words = ` ${fold(text, grammar.id)} `;
   return repos.find(r => {
     const name = (r.split('/')[1] ?? '').toLocaleLowerCase('tr');
-    return name.length >= 3 && t.includes(name);
+    return name.length >= 3 && words.includes(name);
   }) ?? '';
 }
 
-// İş fiilleri: "incele", "analiz et", "özetle", "bak", "tara", "listele", "rapor"…
-const VERB = /(incele|analiz|özetle|özet|bak|tara|kontrol|listele|değerlendir|göz at|ne var|neler var|rapor)/;
-const FORK = /\bfork/;
-const ISSUE = /\bissue|sorun kayıt|hata kayıt/;
-const PULL = /\bpr\b|\bpr'|pull request|çekme isteğ/;
-const REPORT = /(durum rapor|proje(lerimin|min|nin)? durum|depo(larımın|larım|mun)? durum|projeler(im)? ne alemde|haftalık rapor)/;
-// Serbest iş yalnız açık işaretle: "iş: …", "görev: …", "arka planda …", "araştır". Diğer cümleler sohbete kalır.
-const FREE_PREFIX = /^(zody\s*[,:]?\s*)?(iş|görev)\s*:\s*(.+)$/is;
-const FREE_CUE = /(arka planda|araştır)/;
-
 /** Cümleyi bir iş önerisine çevirir; iş gibi değilse null. */
-export function matchJob(raw: string): JobPlan | null {
+export function matchJob(raw: string, g: Grammar = grammar): JobPlan | null {
+  const w = g.job;
   const ask = raw.trim().slice(0, 500);
   if (ask.length < 4) return null;
-  const t = fold(ask);
+  const t = fold(ask, g.id);
   const repo = repoIn(ask);
-  const prefixed = ask.match(FREE_PREFIX);
-  if (prefixed) return { template: 'free', ask: prefixed[3]!.trim(), repo };
-  if (FORK.test(t) && VERB.test(t)) return { template: 'forks', ask, repo };
-  if (PULL.test(t) && VERB.test(t)) return { template: 'pulls', ask, repo };
-  if (ISSUE.test(t) && VERB.test(t)) return { template: 'issues', ask, repo };
-  if (REPORT.test(t)) return { template: 'report', ask, repo };
-  if (FREE_CUE.test(t)) return { template: 'free', ask, repo };
+  // Serbest iş yalnız açık işaretle: "iş: …", "görev: …", "arka planda …", "araştır". Diğer cümleler sohbete kalır.
+  const free = ask.match(w.prefix)?.groups?.text?.trim();
+  if (free) return { template: 'free', ask: free, repo };
+  const review = has(t, w.review);
+  if (review && has(t, w.fork)) return { template: 'forks', ask, repo };
+  if (review && has(t, w.pull)) return { template: 'pulls', ask, repo };
+  if (review && has(t, w.issue)) return { template: 'issues', ask, repo };
+  if (w.report && has(t, w.report)) return { template: 'report', ask, repo };
+  if (w.cue && has(t, w.cue)) return { template: 'free', ask, repo };
   return null;
 }
 
@@ -132,8 +119,8 @@ export function matchJob(raw: string): JobPlan | null {
 export const ALL_REPOS = "*";
 
 /** "Projelerimdeki forklar", "tüm depolarımın forkları" gibi cümleler bütün depoları ister. */
-export function wantsAllRepos(text: string): boolean {
-  return /(projelerim|depolarım|tüm|bütün|hepsi)/.test(fold(text));
+export function wantsAllRepos(text: string, g: Grammar = grammar): boolean {
+  return has(fold(text, g.id), g.job.all);
 }
 
 /** Karttaki seçim. J7: `account` 0 otomatik (daha boş olan), 1, 2; `afterReset` limit eşik üstündeyse açılınca başlar. */

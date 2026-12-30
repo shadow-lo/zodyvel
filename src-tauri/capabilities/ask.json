@@ -13,6 +13,7 @@
     "allow-ask-island",
     "allow-ask-send",
     "allow-ask-size",
-    "allow-get-settings"
+    "allow-get-settings",
+    "allow-lang-get"
   ]
 }

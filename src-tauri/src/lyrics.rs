@@ -19,6 +19,7 @@ use windows::Foundation::Uri;
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior};
 use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage};
 use windows::core::HSTRING;
+use crate::lang::{key, tr};
 
 const HOST: &str = "https://lrclib.net";
 /// LRCLIB'nin süresi çalan şarkıdan en çok bu kadar farklı olan kaydı kabul edilir.
@@ -26,7 +27,7 @@ const DURATION_TOLERANCE_S: f64 = 3.0;
 /// Bellekteki son şarkı sayısı (sözler küçük; diske yazılmaz).
 const CACHE_SIZE: usize = 16;
 const TIMEOUT: Duration = Duration::from_secs(12);
-const NET_ERROR: &str = "Şarkı sözlerine ulaşılamıyor.";
+const NET_ERROR: &str = key("Şarkı sözlerine ulaşılamıyor.");
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -253,7 +254,7 @@ fn cache_key(title: &str, artist: &str, duration_ms: u64) -> String {
 /// GET `https://lrclib.net{path}`; 404 → `Ok(None)`.
 fn get(path: &str) -> Result<Option<String>, String> {
     if !path.starts_with("/api/") || path.contains("://") {
-        return Err(NET_ERROR.into());
+        return Err(tr(NET_ERROR).into());
     }
     let run = || -> windows::core::Result<Option<(u16, String)>> {
         let filter = HttpBaseProtocolFilter::new()?;
@@ -286,7 +287,7 @@ fn get(path: &str) -> Result<Option<String>, String> {
     match run() {
         Ok(Some((200, body))) => Ok(Some(body)),
         Ok(Some((404, _))) => Ok(None),
-        _ => Err(NET_ERROR.into()),
+        _ => Err(tr(NET_ERROR).into()),
     }
 }
 
@@ -361,7 +362,7 @@ pub async fn music_lyrics(app: AppHandle, title: String, artist: String, duratio
     let settings = crate::settings::current(&app);
     if !settings.features.lyrics || !settings.modules.music {
         forget();
-        return Err("Şarkı sözleri kapalı.".into());
+        return Err(tr("Şarkı sözleri kapalı.").into());
     }
     let key = cache_key(&title, &artist, duration_ms);
     if let Some(hit) = cached(&key) {

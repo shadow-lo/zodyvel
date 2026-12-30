@@ -14,6 +14,7 @@ use tauri::{AppHandle, State};
 
 use super::apps::{self, FOLDER, MAX_NAME, Pin, blocking, clean_pins};
 use super::{Msg, send};
+use crate::lang::{tr, trf};
 use crate::agents::AgentHub;
 use crate::{settings, win};
 
@@ -54,7 +55,7 @@ fn put(list: &[ProjectApps], project: &str, apps: Vec<Pin>) -> Vec<ProjectApps> 
 
 fn enabled(app: &AppHandle) -> Result<settings::Settings, String> {
     let current = apps::enabled(app)?;
-    if current.modules.agents && !current.modules.no_ai { Ok(current) } else { Err("AI oturumları kapalı (Ayarlar › Modüller).".into()) }
+    if current.modules.agents && !current.modules.no_ai { Ok(current) } else { Err(tr("AI oturumları kapalı (Ayarlar › Modüller).").into()) }
 }
 
 fn chosen(list: &[ProjectApps], project: &str) -> Vec<Pin> {
@@ -66,10 +67,10 @@ fn chosen(list: &[ProjectApps], project: &str) -> Vec<Pin> {
 pub async fn start_project_set(app: AppHandle, project: String, ids: Vec<String>) -> Result<(), String> {
     enabled(&app)?;
     if !apps::valid(&project, MAX_NAME) {
-        return Err("Geçersiz proje.".into());
+        return Err(tr("Geçersiz proje.").into());
     }
     if ids.len() > MAX_PROJECT_APPS {
-        return Err(format!("Bir projeyle en çok {MAX_PROJECT_APPS} uygulama açılabilir."));
+        return Err(trf!("Bir projeyle en çok {0} uygulama açılabilir.", MAX_PROJECT_APPS));
     }
     blocking(move || {
         let index = apps::index();
@@ -87,7 +88,7 @@ pub async fn start_project_set(app: AppHandle, project: String, ids: Vec<String>
 pub async fn start_project_open(app: AppHandle, project: String) -> Result<(), String> {
     let list = chosen(&enabled(&app)?.start.projects, &project);
     if list.is_empty() {
-        return Err("Bu proje için uygulama seçilmemiş.".into());
+        return Err(tr("Bu proje için uygulama seçilmemiş.").into());
     }
     let opened = blocking(move || {
         let mut opened = 0;
@@ -102,24 +103,24 @@ pub async fn start_project_open(app: AppHandle, project: String) -> Result<(), S
         opened
     })
     .await?;
-    if opened == 0 { Err("Uygulamalar açılamadı.".into()) } else { Ok(()) }
+    if opened == 0 { Err(tr("Uygulamalar açılamadı.").into()) } else { Ok(()) }
 }
 
 /// Projenin klasörünü Gezgin'de açar. Klasör açık oturumdan okunur; arayüze gitmez, saklanmaz.
 #[tauri::command]
 pub async fn start_project_folder(app: AppHandle, hub: State<'_, Arc<AgentHub>>, project: String) -> Result<(), String> {
     enabled(&app)?;
-    let folder = hub.folder_where(|category, title| project_of(category, title) == project).ok_or("Projenin klasörü bilinmiyor.")?;
+    let folder = hub.folder_where(|category, title| project_of(category, title) == project).ok_or(tr("Projenin klasörü bilinmiyor."))?;
     // Klasör değilse açılmaz: oturumun bildirdiği yol bir programı çalıştırmasın.
     if !blocking(move || Path::new(&folder).is_absolute() && Path::new(&folder).is_dir() && win::shell_open(&folder)).await? {
-        return Err("Klasör açılamadı.".into());
+        return Err(tr("Klasör açılamadı.").into());
     }
     send(Msg::Close { restore: false });
     Ok(())
 }
 
 /// Oturumun projesi: klasör ya da proje adı, yoksa sohbetin adı (arayüzde model.ts `projectOf`).
-fn project_of<'a>(category: &'a str, title: &'a str) -> &'a str {
+pub(crate) fn project_of<'a>(category: &'a str, title: &'a str) -> &'a str {
     if category.is_empty() { title } else { category }
 }
 

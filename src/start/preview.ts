@@ -48,5 +48,5 @@ export function view(search: string): StartView {
   const look = p.get('look') === 'band' ? 'band' : 'island';
   const dock = p.has('dock');
   const floating = look === 'island' && dock;
-  return { look, floating, head: 20, side: look === 'island' ? 16 : 0, foot: floating ? 12 : 0, dock: look === 'band' && dock ? 94 : 0, glass: false, shot: false };
+  return { look, floating, head: 20, side: look === 'island' ? 16 : 0, foot: floating ? 12 : 0, dock: look === 'band' && dock ? 94 : 0, dockOn: dock, glass: false, shot: false };
 }

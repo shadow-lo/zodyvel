@@ -23,6 +23,7 @@ export const START_PIXELS = {
   image: ['image', '#8fe8b4'],
   down: ['download', '#8be6e0'],
   power: ['power', '#ff9fc6'],
+  dock: ['pc', '#8fc6ff'],
   lock: ['lock', '#ffd97a'],
   sleep: ['moon', '#c7b4ff'],
   restart: ['restart', '#8be6e0'],
