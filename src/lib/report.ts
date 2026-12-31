@@ -15,7 +15,7 @@ export interface ReportInfo {
 
 /** Rapora yazılan özellikler: aç/kapa, sayı ve bilinen seçenekler. Serbest metin, liste ve konum yazılmaz; yeni bir
  *  metin ayarı burada adı geçmeden rapora giremez. */
-const CHOICES: readonly string[] = ['limitResume', 'notchSide', 'notchStyle', 'widgetLook', 'drawerScope'];
+const CHOICES: readonly string[] = ['limitResume', 'notchSide', 'notchStyle', 'widgetLook', 'drawerScope', 'drawerKind', 'railFace', 'railSystemFace', 'gaugesFace'];
 const PRIVATE: readonly string[] = ['weatherLat', 'weatherLon'];
 const reported = ([key, value]: [string, unknown]) =>
   typeof value === 'boolean' || (typeof value === 'number' && !PRIVATE.includes(key)) || (typeof value === 'string' && CHOICES.includes(key));

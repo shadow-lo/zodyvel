@@ -11,12 +11,20 @@ export * from './data-core.svelte';
 /** Widget'lara giden asgari ajan görüntüsü (Rust `widget_agents`: onay, cevap, dosya içermez). */
 interface AgentsView {
   agents: AgentSession[];
+  waiting?: boolean;
 }
 
 /** AI + limit widget'ı için. */
 export function watchAi(): () => void {
-  void call<AgentsView>('widgets_agents').then(s => s && (wd.agents = s.agents));
-  const stops = [on<AgentsView>('agents://summary', s => (wd.agents = s.agents)), watchLimits()];
+  const apply = (s: AgentsView | undefined) => {
+    if (!s) return;
+    wd.agents = s.agents;
+    wd.waiting = s.waiting ?? false;
+  };
+  let left = 2;
+  const read = () => --left || (wd.aiRead = true);
+  void call<AgentsView>('widgets_agents').then(s => (apply(s), read()));
+  const stops = [on<AgentsView>('agents://summary', apply), watchLimits(read)];
   return () => stops.forEach(stop => stop());
 }
 

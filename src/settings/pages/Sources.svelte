@@ -5,7 +5,7 @@
   // Mail ve GitHub kutucuğu seçilince altında kurulumu açılır (MailSetup / GithubSetup). Bağlantı bilgileri
   // Windows Kimlik Bilgisi Yöneticisi'nde durur; ayar dosyasına yazılmaz.
   import { onMount } from 'svelte';
-  import Zody from '../../mascot/Zody.svelte';
+  import Crew from '../../mascot/Crew.svelte';
   import { data } from '../../lib/store.svelte';
   import { hub, sourceState, watchSources } from '../../lib/sources.svelte';
   import { SOURCE_NAMES, TILE_COLORS, type SourceId, type SourceState, type TileKind } from '../../lib/sources';
@@ -87,7 +87,7 @@
   <div class="tiles">
     {#each tiles as t (t.id)}
       <button class="tile" class:on={t.on} class:open={open === t.id} onclick={t.pick} aria-expanded={t.id === 'mail' || t.id === 'github' ? open === t.id : undefined}>
-        <Zody body={TILE_COLORS[t.id]} size={30} />
+        <Crew who={t.id} body={TILE_COLORS[t.id]} size={30} />
         <span class="tt"><span class="nm">{t.name}</span><small class={t.line.tone}>{t.line.text}</small></span>
       </button>
     {/each}

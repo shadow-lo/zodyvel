@@ -1,8 +1,8 @@
 import { mount } from 'svelte';
 import '../styles/base.css';
 import './widgets.css';
-import Drawer from './Drawer.svelte';
+import DrawerRoot from './DrawerRoot.svelte';
 import { watchLang } from '../lib/i18n/watch';
 
 watchLang();
-mount(Drawer, { target: document.getElementById('app')! });
+mount(DrawerRoot, { target: document.getElementById('app')! });

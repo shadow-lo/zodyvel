@@ -3,6 +3,8 @@
 import { onMount } from 'svelte';
 import { inTauri } from '../lib/ipc';
 import { watchAi, watchBase, watchMusic, watchNobet, watchSystem, watchToday, watchWater, watchWeather, wd } from './data.svelte';
+import { gaugeInput } from './gauge-data.svelte';
+import { needs } from './gauges';
 import { WIDGET_IDS, type WidgetId } from './model';
 
 /** Hava yalnız Özellikler'de açılıp şehir seçilince (kapalıyken kart da istek de yok). */
@@ -20,11 +22,14 @@ export function missingWidgets(list: readonly WidgetId[] | null): readonly Widge
 
 export function useStreams(ids: () => readonly WidgetId[], themed = true): void {
   const any = (...wanted: WidgetId[]) => wanted.some(id => ids().includes(id));
-  const hasAi = $derived(any('ai', 'limit'));
+  // Göstergeler yalnız görünen halkalarının verisini ister.
+  const rings = $derived(needs(ids(), gaugeInput()));
+  const hasAi = $derived(any('ai', 'limit') || rings.ai);
   // Bugün verisi (ajanda, yapılacaklar, Zodymetre) üç widget'ta ortak; bir kez istenir.
   const hasToday = $derived(any('clock', 'todos', 'timer', 'calendar'));
   const hasMusic = $derived(any('music'));
-  const hasSystem = $derived(any('system'));
+  const hasSystem = $derived(any('system') || rings.system);
+  const hasTemps = $derived(any('system') || rings.temps);
   const hasGithub = $derived(any('github'));
   const hasWater = $derived(any('water'));
   const hasWeather = $derived(any('weather'));
@@ -34,7 +39,7 @@ export function useStreams(ids: () => readonly WidgetId[], themed = true): void 
   $effect(() => (hasAi ? watchAi() : undefined));
   $effect(() => (hasToday ? watchToday() : undefined));
   $effect(() => (hasMusic ? watchMusic() : undefined));
-  $effect(() => (hasSystem ? watchSystem() : undefined));
+  $effect(() => (hasSystem ? watchSystem(hasTemps) : undefined));
   $effect(() => (hasGithub ? watchNobet() : undefined));
   $effect(() => (hasWater && wd.waterOn ? watchWater() : undefined));
   // Hava: modül ya da şehir değişince eski değer atılır, izleyici yeniden kurulur.

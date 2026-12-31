@@ -10,9 +10,13 @@
   import { call, inTauri, on } from '../../lib/ipc';
   import { motionLevel, osReducedMotion } from '../../lib/motion';
   import { data } from '../../lib/store.svelte';
-  import type { Features, WidgetLook, WidgetPlace } from '../../lib/types';
+  import type { DrawerKind, Features, WidgetLook, WidgetPlace } from '../../lib/types';
   import { isWidget, merge, resolve, SIZES, sizeName, toScreen, withSize, type Place, type SizeName } from '../../widgets/layout';
-  import { WIDGET_IDS, WIDGET_NAMES, type WidgetId } from '../../widgets/model';
+  import { NUB_HEIGHT } from '../../widgets/rail/layout';
+  import { AI_FACES, closed, OPENS, opens, railPrefs, SYSTEM_FACES } from '../../widgets/rail/kinds';
+  import { GAUGE_FACES, groups, ringOf, shut as shutGauge } from '../../widgets/gauges';
+  import { GAUGE_WIDGETS, WIDGET_IDS, WIDGET_NAMES, type WidgetId } from '../../widgets/model';
+  import { second } from '../../widgets/rail/ai';
   import { go, update } from '../state.svelte';
 
   const f = $derived(data.settings.features);
@@ -40,6 +44,26 @@
       if (!onDesktop) s.features.widgetsEdge = true;
     });
   }
+
+  // ── Çentikte ne açılır ──
+  /** Şimdi açılan: seçilenin modülü sonradan kapatıldıysa widget'lar. */
+  const kind = $derived(opens(data.settings));
+  /** AI ya da bilgisayar rayı açılıyor: çentik kısa ve noktalı, biçim ayarı beklemede (Rust notch.rs). */
+  const rail = $derived(kind !== 'widgets');
+  /** Modülü kapalı görünümler tıklanamaz; nedeni altta yazar. */
+  const shut = $derived(closed(data.settings.modules));
+  const can = (id: DrawerKind) => f.widgets && !shut.some(s => s.id === id);
+  const LIMITS = 'Claude limit kartları';
+  /** Açılanın notu; şimdi görünmüyorsa nedeni ve açılacağı yer. */
+  const opening = $derived.by((): { text: string; link?: string; open?: () => void } => {
+    if (!f.widgets) return { text: "Çentik widget'larla birlikte kapalı." };
+    if (desktop) return { text: "Widget'lar masaüstündeyken kenarda çentik olmaz. Görmek için bir üst satırda “Kenardaki çentikte”yi seç." };
+    if (!f.widgetsEdge) return { text: 'Kenar çentiği kapalı. Aşağıdaki Çekmece bölümünden aç.' };
+    if (kind === 'ai' && !f.planLimit) return { text: 'Hangi AI çalışıyor, hangisi bekliyor. Kalan limiti de görmek için aç:', link: LIMITS, open: () => go('ozellikler', LIMITS) };
+    if (kind === 'ai') return { text: 'Hangi AI çalışıyor, hangisi bekliyor, limitinden ne kaldı. Tıklayınca penceresi öne gelir.' };
+    if (kind === 'system') return { text: 'İşlemci, ekran kartı ve bellek; kullanımı ve sıcaklığı. Yalnız çentik açıkken ölçülür.' };
+    return { text: 'Widget kartlarının çekmecesi.' };
+  });
 
   // ── Ekran modeli ──
   let screens = $state.raw<MapScreen[]>([]);
@@ -83,6 +107,10 @@
   const shown = (ids: readonly WidgetId[], places: readonly WidgetPlace[]) => resolve(ids.filter(usable), places, screens);
   const places = $derived(shown(list, saved));
   const spare = $derived(WIDGET_IDS.filter(id => usable(id) && !list.includes(id)));
+  /** İkinci AI aracı hesabı var mı; yoksa göstergesi önerilmez (eklenmişse listede kalır). */
+  const two = $derived(second({ prefs: railPrefs(data.settings), accounts: data.limits, agents: [], now: 0 }));
+  const offer = $derived(groups(spare, data.settings.modules, two));
+  const listed = $derived(groups(WIDGET_IDS, data.settings.modules, two || (desktop ? list : f.drawerList).includes('gauge-claude2')));
   const unfit = $derived(screens.length ? list.filter(id => usable(id) && !places.some(p => p.id === id)) : []);
   const chosen = $derived(places.find(p => p.id === picked) ?? places[0] ?? null);
 
@@ -145,9 +173,9 @@
   let bendTimer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
   const notchAt = $derived<NotchAt>(bend ?? { side: f.notchSide, y: f.notchY });
-  /** Gerçek boyu (Rust notch.rs `Config::size`): ince 124; Kısayollar'da açık modüllerin simgesi kadar. */
+  /** Gerçek boyu (Rust notch.rs `Config::size`): ray 60, ince 124; Kısayollar'da açık modüllerin simgesi kadar. */
   const cells = $derived(f.notchStyle === 'shortcuts' ? (data.settings.modules.today ? 2 : 0) + (data.settings.modules.music ? 1 : 0) + (f.water ? 1 : 0) : 0);
-  const notchHeight = $derived(cells ? 34 + 41.5 * cells : 124);
+  const notchHeight = $derived(rail ? NUB_HEIGHT : cells ? 34 + 41.5 * cells : 124);
 
   function turn(at: NotchAt | null, how: 'live' | 'done' | 'soon'): void {
     clearTimeout(bendTimer);
@@ -202,9 +230,31 @@
     ...(f.planLimit ? {} : { limit: 'Claude limit kartları kapalı; Özellikler sayfasından açılır.' }),
     ...(data.settings.modules.agenda ? {} : { calendar: 'Ajanda modülü kapalı; planlar görünmez.' }),
     ...(f.water ? {} : { water: 'Su ve mola kapalı.' }),
+    ...Object.fromEntries(GAUGE_WIDGETS.flatMap(id => {
+      const ring = ringOf(id);
+      const why = ring && shutGauge(ring, data.settings.modules);
+      return why ? [[id, `${why.title}.`]] : [];
+    })),
     ...(data.settings.modules.today ? {} : { todos: 'Bugün modülü kapalı.', timer: 'Bugün modülü kapalı.' }),
   });
 </script>
+
+{#snippet offered(id: WidgetId, name: string, why?: string)}
+  <div class="row" class:disabled={!!why}>
+    <span class="tx">{name}{#if why}<small>{why}</small>{/if}</span>
+    <button class="btn" data-add={id} disabled={!!why} aria-label="{WIDGET_NAMES[id]}: masaüstüne ekle" onclick={() => add(id)}>Ekle</button>
+  </div>
+{/snippet}
+{#snippet line(id: WidgetId, name: string, off = false)}
+  <div class="line">
+    <span>{name}{#if missing[id]}<small>{missing[id]}{#if id === 'weather'}&nbsp;<button class="link" onclick={() => go('ozellikler', 'Hava durumu')}>Hava durumu</button>{/if}</small>{/if}</span>
+    {#if desktop}
+      <input class="switch" type="checkbox" role="switch" aria-label="{WIDGET_NAMES[id]}: masaüstü" checked={list.includes(id)} disabled={off && !list.includes(id)} onchange={e => (e.currentTarget.checked ? add(id) : remove(id))} />
+    {:else}
+      <input class="switch" type="checkbox" role="switch" aria-label="{WIDGET_NAMES[id]}: çekmece" checked={f.drawerList.includes(id)} disabled={off && !f.drawerList.includes(id)} onchange={e => toggleDrawer(id, e.currentTarget.checked)} />
+    {/if}
+  </div>
+{/snippet}
 
 <header class="page-head">
   <h1>Widget'lar</h1>
@@ -228,6 +278,49 @@
     </span>
     <span class="seg" role="radiogroup" aria-label="Widget'ların yeri">
       {#each PLACES as [on, name] (name)}<button type="button" role="radio" disabled={!f.widgets} aria-checked={desktop === on} class:on={desktop === on} onclick={() => settleAt(on)}>{name}</button>{/each}
+    </span>
+  </div>
+  <div class="row" class:disabled={!f.widgets}>
+    <span class="ic"><Icon name="island" /></span>
+    <span class="tx">
+      <b>Çentikte ne açılsın</b>
+      <small>{opening.text}{#if opening.link}&nbsp;<button class="link" onclick={opening.open}>{opening.link}</button>{/if}</small>
+      {#if f.widgets}{#each shut as s (s.id)}<small><strong>{s.name}:</strong> {s.why}&nbsp;<button class="link" onclick={() => go('moduller', s.row)}>Modüller</button></small>{/each}{/if}
+    </span>
+    <span class="seg" role="radiogroup" aria-label="Çentikte ne açılsın">
+      {#each OPENS as { id, name } (id)}<button type="button" role="radio" disabled={!can(id)} aria-checked={kind === id} class:on={kind === id} onclick={() => set('drawerKind', id)}>{name}</button>{/each}
+    </span>
+  </div>
+  {#if __LOGO__}
+    <div class="row" class:disabled={!can('ai')}>
+      <span class="ic"><Icon name="ai" /></span>
+      <span class="tx">
+        <b>AI görünümü</b>
+        <small>Çentikte AI açılınca halkaların ortasında Zody ya da Claude ve Codex logosu durur.</small>
+      </span>
+      <span class="seg" role="radiogroup" aria-label="AI görünümü">
+        {#each AI_FACES as [id, name] (id)}<button type="button" role="radio" disabled={!can('ai')} aria-checked={f.railFace === id} class:on={f.railFace === id} onclick={() => set('railFace', id)}>{name}</button>{/each}
+      </span>
+    </div>
+  {/if}
+  <div class="row" class:disabled={!can('system')}>
+    <span class="ic"><Icon name="chart" /></span>
+    <span class="tx">
+      <b>Bilgisayar görünümü</b>
+      <small>Çentikte Bilgisayar açılınca halkaların ortasında simge ya da derece durur.</small>
+    </span>
+    <span class="seg" role="radiogroup" aria-label="Bilgisayar görünümü">
+      {#each SYSTEM_FACES as [id, name] (id)}<button type="button" role="radio" disabled={!can('system')} aria-checked={f.railSystemFace === id} class:on={f.railSystemFace === id} onclick={() => set('railSystemFace', id)}>{name}</button>{/each}
+    </span>
+  </div>
+  <div class="row">
+    <span class="ic"><Icon name="ring" /></span>
+    <span class="tx">
+      <b>Göstergelerin ortası</b>
+      <small>Gösterge widget'larında işlemci, ekran kartı ve bellek halkalarının ortasında simge ya da derece durur. Hangi halkaların görüneceğini Düzenle açıkken karttan seç.</small>
+    </span>
+    <span class="seg" role="radiogroup" aria-label="Göstergelerin ortası">
+      {#each GAUGE_FACES as [id, name] (id)}<button type="button" role="radio" disabled={!f.widgets} aria-checked={f.gaugesFace === id} class:on={f.gaugesFace === id} onclick={() => set('gaugesFace', id)}>{name}</button>{/each}
     </span>
   </div>
   <div class="row">
@@ -305,26 +398,26 @@
               {/if}
             </div>
             <div class="box">
-              {#each spare as id (id)}
-                <div class="row">
-                  <span class="tx">{WIDGET_NAMES[id]}</span>
-                  <button class="btn" data-add={id} aria-label="{WIDGET_NAMES[id]}: masaüstüne ekle" onclick={() => add(id)}>Ekle</button>
-                </div>
-              {:else}
+              {#each offer.plain as id (id)}{@render offered(id, WIDGET_NAMES[id])}{/each}
+              {#if offer.gauges.length}
+                <div class="row"><span class="tx"><strong>Göstergeler</strong></span></div>
+                {#each offer.gauges as g (g.id)}{@render offered(g.id, g.name, g.why)}{/each}
+              {/if}
+              {#if !offer.plain.length && !offer.gauges.length}
                 <div class="row"><span class="tx"><strong>Eklenecek widget yok</strong><small>Kaldırdıkların burada görünür.</small></span></div>
-              {/each}
+              {/if}
             </div>
           </div>
         {:else}
           <div class="side one">
             <div class="box">
-              <div class="row" class:disabled={!notchOn}>
+              <div class="row" class:disabled={!notchOn || rail}>
                 <span class="tx">
                   <b>Çentik biçimi</b>
-                  <small>İnce: siyah bir çıkıntı, bütün çekmeceyi açar. Kısayollar: yapılacaklar, müzik, sayaç ve su; üzerine geldiğin tek widget açılır.</small>
+                  <small>{rail ? "AI ve Bilgisayar'da çentik kısa ve noktalıdır; biçim yalnız Widget'lar seçiliyken uygulanır." : 'İnce: siyah bir çıkıntı, bütün çekmeceyi açar. Kısayollar: yapılacaklar, müzik, sayaç ve su; üzerine geldiğin tek widget açılır.'}</small>
                 </span>
                 <span class="seg" role="radiogroup" aria-label="Çentik biçimi">
-                  {#each STYLES as [id, name] (id)}<button type="button" role="radio" disabled={!notchOn} aria-checked={f.notchStyle === id} class:on={f.notchStyle === id} onclick={() => set('notchStyle', id)}>{name}</button>{/each}
+                  {#each STYLES as [id, name] (id)}<button type="button" role="radio" disabled={!notchOn || rail} aria-checked={f.notchStyle === id} class:on={f.notchStyle === id} onclick={() => set('notchStyle', id)}>{name}</button>{/each}
                 </span>
               </div>
               <div class="row">
@@ -398,16 +491,11 @@
   <section class="group">
     <h3>{desktop ? 'Masaüstündeki' : 'Çekmecedeki'} widget'lar</h3>
     <div class="list">
-      {#each WIDGET_IDS as id (id)}
-        <div class="line">
-          <span>{WIDGET_NAMES[id]}{#if missing[id]}<small>{missing[id]}{#if id === 'weather'}&nbsp;<button class="link" onclick={() => go('ozellikler', 'Hava durumu')}>Hava durumu</button>{/if}</small>{/if}</span>
-          {#if desktop}
-            <input class="switch" type="checkbox" role="switch" aria-label="{WIDGET_NAMES[id]}: masaüstü" checked={list.includes(id)} onchange={e => (e.currentTarget.checked ? add(id) : remove(id))} />
-          {:else}
-            <input class="switch" type="checkbox" role="switch" aria-label="{WIDGET_NAMES[id]}: çekmece" checked={f.drawerList.includes(id)} onchange={e => toggleDrawer(id, e.currentTarget.checked)} />
-          {/if}
-        </div>
-      {/each}
+      {#each listed.plain as id (id)}{@render line(id, WIDGET_NAMES[id])}{/each}
+    </div>
+    <h3>Göstergeler</h3>
+    <div class="list">
+      {#each listed.gauges as g (g.id)}{@render line(g.id, g.name, !!g.why)}{/each}
     </div>
     <div class="row">
       <span class="ic"><Icon name="motion" /></span>
@@ -558,8 +646,11 @@
   .box .seg button {
     padding: 0 9px;
   }
-  .box .seg button:disabled:not(.on) {
+  /* Bütünü soluk satırda düğme bir daha soldurulmaz. */
+  .box .seg button:disabled:not(.on),
+  .row:not(.disabled) > .seg button:disabled:not(.on) {
     opacity: 0.45;
+    pointer-events: none;
   }
   /* Dar kutuda açıklama kesilmesin. */
   .box .tx small {

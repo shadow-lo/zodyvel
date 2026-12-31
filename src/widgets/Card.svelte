@@ -4,6 +4,8 @@
   import AiCard from './cards/AiCard.svelte';
   import CalendarCard from './cards/CalendarCard.svelte';
   import ClockCard from './cards/ClockCard.svelte';
+  import GaugeCard from './cards/GaugeCard.svelte';
+  import GaugesCard from './cards/GaugesCard.svelte';
   import GithubCard from './cards/GithubCard.svelte';
   import LimitCard from './cards/LimitCard.svelte';
   import MusicCard from './cards/MusicCard.svelte';
@@ -15,7 +17,8 @@
   import WeatherCard from './cards/WeatherCard.svelte';
   import type { WidgetId } from './model';
 
-  let { id }: { id: WidgetId } = $props();
+  /** `editing`: düzenleme açık; seçimi kartın üstünde yapılan kart onu gösterir. */
+  let { id, editing = false }: { id: WidgetId; editing?: boolean } = $props();
 </script>
 
 {#if id === 'ai'}<AiCard />
@@ -29,4 +32,6 @@
 {:else if id === 'github'}<GithubCard />
 {:else if id === 'weather'}<WeatherCard />
 {:else if id === 'calendar'}<CalendarCard />
-{:else if id === 'water'}<WaterCard />{/if}
+{:else if id === 'water'}<WaterCard />
+{:else if id === 'gauges'}<GaugesCard {editing} />
+{:else}<GaugeCard {id} />{/if}

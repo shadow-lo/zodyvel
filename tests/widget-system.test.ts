@@ -35,6 +35,12 @@ describe('systemWidget', () => {
     expect(rows[2]).toMatchObject({ key: 'gpu0', value: '%40' });
   });
 
+  it('derece yalnız varsa; ısınma Rust\'tan', () => {
+    const gpu = { name: 'RTX', util: 5, vramUsedGb: 0, vramTotalGb: 0 };
+    const rows = systemWidget({ cpu: 1, cpuTemp: 61.6, ramUsedGb: 1, ramTotalGb: 16, gpus: [{ ...gpu, temp: 93, hot: true }, { ...gpu, noTemp: 'asleep' }] })!;
+    expect(rows.map(r => [r.temp, r.heated])).toEqual([['62°', false], [undefined, undefined], ['93°', true], [undefined, undefined]]);
+  });
+
   it('kart adı kısaltma', () => {
     expect(gpuLabel('AMD Radeon(TM) Graphics')).toBe('Radeon');
     expect(gpuLabel('Intel(R) UHD Graphics')).toBe('Intel UHD');

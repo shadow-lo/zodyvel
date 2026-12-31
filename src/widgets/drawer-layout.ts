@@ -1,7 +1,7 @@
 // Çekmecenin yerleşimi: 368 px genişliğinde, aşağı doğru uzayan bir tuval. Masaüstü düzeninden tamamen ayrıdır
 // (ayar `drawerPlaces`). Widget istenen yere konur, ötekiler yer açar; hiçbir kart üst üste binmez ve arada boşluk
 // kalmaz (her kart kendi sütununda yukarı yaslanır). Saf, testli (tests/widget-drawer.test.ts).
-import type { WidgetPlace } from '../lib/types';
+import type { DrawerKind, WidgetPlace } from '../lib/types';
 import { GRID, resize, SIZES, SPEC, type Box, type Grip, type Place, type Screen, type SizeName } from './layout';
 import type { WidgetId } from './model';
 
@@ -68,6 +68,8 @@ export const heightOf = (places: readonly Box[]): number => places.reduce((h, p)
 export interface DrawerView {
   /** Açılış sırası; kapanış haberinde geri gönderilir. */
   turn: number;
+  /** Ne açılıyor: widget paneli ya da ray. */
+  kind: DrawerKind;
   side: 'left' | 'right';
   /** Yalnız bu widget (Kısayollar çentiği); null: bütün çekmece. */
   only: WidgetId | null;
@@ -79,6 +81,8 @@ export interface DrawerView {
   /** Panelin kalabileceği aralık. */
   top: number;
   bottom: number;
+  /** Bu derlemede marka logosu var mı (raydaki "Görünüm" seçeneği). */
+  logo: boolean;
 }
 
 /** Panelin üst kenarı: çentiğin ortasına hizalı, aralığın dışına taşmaz. */

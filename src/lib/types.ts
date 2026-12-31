@@ -61,6 +61,8 @@ export interface AgentSession {
   mode: string | null;
   /** Oturumun klasörü. */
   folder: string | null;
+  /** Hangi AI aracı hesabının oturumu (limit kartı); yalnız widget pencerelerine gider. */
+  account?: 1 | 2;
   /** Şu an çalışan alt ajan sayısı. */
   subagents: number;
   /** Sıradaki notlar, eskiden yeniye. */
@@ -767,6 +769,8 @@ export interface Settings {
     /** Sekmeler teması › Açılış ekranı (Görünüm): ilk sekme 'ai' AI Yöneticisi (ayrıntı, varsayılan) ya da 'welcome'
      *  Karşılama Ekranı (Zody'li mini sahne; tıklayınca ayrıntı). Diğer temalarda kullanılmaz. */
     tabsHome?: 'ai' | 'welcome';
+    /** Tatlı Zody'ler: her AI ve servis kendi karakteriyle çizilir (mascot/characters.ts). Varsayılan kapalı: bugünkü Zody. */
+    cuteZody?: boolean;
     /** Karşılama Ekranı'nın parçaları (lib/home.ts): seçili diziliş ve iki dizilişin parçaları, sırayla. */
     home?: HomePrefs;
   };
@@ -1025,12 +1029,33 @@ export interface Features {
   widgetsDrawer: boolean;
   /** Kenar çentiği bütün uygulamaların üstünde mi, yalnız ekranda açık uygulama penceresi yokken mi görünsün. */
   drawerScope: 'everywhere' | 'desktop';
+  /** Çentikte ne açılır: widget çekmecesi, AI geçişi ya da bilgisayar görünümü. Kısayol hep widget çekmecesini açar. */
+  drawerKind: DrawerKind;
+  /** AI geçişinde halkaların ortası. Logosuz derlemede Rust hep 'zody' yapar (`DrawerView.logo`). */
+  railFace: 'zody' | 'logo';
+  /** AI geçişinde hangi halkalar, hangi sırayla (widgets/rail/ai.ts). */
+  railAi: RailRing[];
+  /** Bilgisayar görünümünde halkaların ortası: simge (derece altta) ya da derece. */
+  railSystemFace: 'icon' | 'temp';
+  /** Bilgisayar görünümünde hangi halkalar, hangi sırayla (widgets/rail/system.ts). */
+  railSystem: RailRing[];
+  /** Gösterge widget'larında halkaların ortası; raydan bağımsız, masaüstü ve çekmecede ortak. */
+  gaugesFace: 'icon' | 'temp';
+  /** "Göstergeler" kartında hangi halkalar, hangi sırayla (widgets/gauges.ts). */
+  gauges: RailRing[];
   /** Çekmecenin kendi listesi ve yerleşimi; masaüstündekinden bağımsız (widgets/drawer-layout.ts). */
   drawerList: string[];
   drawerPlaces: WidgetPlace[];
 }
 
 export type WidgetLook = 'island' | 'black' | 'color';
+/** Rust `widgets/kind.rs` `Kind`. */
+export type DrawerKind = 'widgets' | 'ai' | 'system';
+/** Çentikteki rayın bir halkası; sırası listedeki yeridir (Rust `widgets/rings.rs` `Ring`). */
+export interface RailRing {
+  id: string;
+  on: boolean;
+}
 
 /** Bir widget'ın masaüstündeki yeri: ekranının sol üstüne göre mantıksal piksel (Rust widgets/place.rs `Place`). */
 export interface WidgetPlace {
@@ -1126,7 +1151,7 @@ export const defaultSettings: Settings = {
   modules: { agents: true, music: true, system: true, today: true, modes: true, agenda: true, brain: false, phone: false, noAi: false, aiRestore: [], order: [] },
   island: { hoverDelayMs: 140, reduceMotion: false, motion: 'full', sound: true, flash: true, hover: 'auto', peek: true, reveal: 'hover', greet: true, welcomed: false, lastSeenVersion: '', greetDay: '', winterAsk: '', setup: [], setupPending: false, barOpen: true, screen: 'primary', screenId: '', size: 100, volumeOsd: false, eqAnim: true, privacyDot: true },
   sounds: { pack: 'zody', attention: true, done: true, error: true, timer: true, hello: false, respectQuiet: true, custom: {} },
-  appearance: { theme: 'gece', surface: 'siyah', look: 'new', lookAsked: true, layout: 'tabs', name: '', glass: true, tabsMigrated: true, tabsHome: 'ai', pixelTone: 'silver', ringTheme: 'same', home: { preset: 'daily', daily: ['music', 'day', 'weather', 'water'], work: ['ai', 'day', 'limit', 'music'] } },
+  appearance: { theme: 'gece', surface: 'siyah', look: 'new', lookAsked: true, layout: 'tabs', name: '', glass: true, tabsMigrated: true, tabsHome: 'ai', cuteZody: false, pixelTone: 'silver', ringTheme: 'same', home: { preset: 'daily', daily: ['music', 'day', 'weather', 'water'], work: ['ai', 'day', 'limit', 'music'] } },
   shortcuts: { toggle: 'Ctrl+Alt+Z', approve: 'Ctrl+Alt+Enter', deny: 'Ctrl+Alt+Backspace', mute: 'Ctrl+Alt+M', write: 'Ctrl+Alt+Y', approval: 'Ctrl+Alt+O', terminal: 'Ctrl+Alt+T', stop: 'Ctrl+Alt+X', search: 'Ctrl+Shift+Space', tabs: 'Ctrl+Tab', ask: 'Ctrl+Alt+A', widgets: 'Ctrl+Alt+W', ring: 'Alt+Q' },
   features: defaultFeatures(),
   git: { folders: [] },
@@ -1209,6 +1234,13 @@ export function defaultFeatures(): Features {
     widgetsDesktop: true,
     widgetsDrawer: false,
     drawerScope: 'everywhere',
+    drawerKind: 'widgets',
+    railFace: 'zody',
+    railAi: ['claude1', 'claude2', 'codex'].map(id => ({ id, on: true })),
+    railSystemFace: 'icon',
+    railSystem: ['cpu', 'gpu', 'ram'].map(id => ({ id, on: true })),
+    gaugesFace: 'icon',
+    gauges: ['cpu', 'gpu', 'ram', 'claude1', 'claude2', 'codex'].map((id, i) => ({ id, on: i < 4 })),
     drawerList: ['ai', 'limit', 'clock', 'todos', 'music', 'timer', 'note', 'system', 'github', 'weather', 'calendar', 'water'],
     drawerPlaces: [],
   };

@@ -6,6 +6,8 @@ import { dil } from './scripts/dil/eklenti.mjs';
 // Ada ve ayarlar ayrı sayfalar: ayarlar penceresi yalnız açıldığında yüklenir.
 export default defineConfig({
   plugins: [dil(), svelte()],
+  // Marka logoları yalnız ZODYVEL_LOGO=1 ile derlenir (Rust `logo` özelliğiyle birlikte); yayın derlemesine girmez.
+  define: { __LOGO__: JSON.stringify(process.env.ZODYVEL_LOGO === '1') },
   clearScreen: false,
   server: { host: '127.0.0.1', port: 1420, strictPort: true },
   build: {

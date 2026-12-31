@@ -16,7 +16,8 @@
   // kipinde) hap bu pencereye büyür. Mini AI 540×140, Mini Oynatıcı 420×112, Mini Kronometre 420×128.
   // Boşta hiçbir şey kıpırdamaz: saniyelik sayaç yalnız pencere açıkken ve bir şey sürerken çalışır,
   // ilerleme çizgisi yalnız transform (scaleX) ile güncellenir.
-  import Zody from '../../mascot/Zody.svelte';
+  import Crew from '../../mascot/Crew.svelte';
+  import { characterOf } from '../../mascot/characters';
   import { holdJobs, jobName } from '../../lib/agent-hold';
   import { clockText } from '../../lib/clock-cards';
   import { toolName } from '../../lib/format';
@@ -107,7 +108,7 @@
 <div class="mini {kind}" class:still={reduce} style:width="{size.w}px">
   {#if kind === 'ai' && session}
     <span class="field" style:--c={tone} aria-hidden="true"></span>
-    <Zody {mood} size={64} body={px?.on ? '#b9c0dc' : 'var(--wa-16)'} eyeColor={tone} />
+    <Crew who={characterOf(session.tool)} {mood} size={64} body={px?.on ? '#b9c0dc' : 'var(--wa-16)'} eyeColor={tone} />
     <div class="txt">
       <span class="eyebrow">{statusText} · {elapsed}</span>
       <b class="title">{session.project}</b>

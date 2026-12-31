@@ -12,6 +12,7 @@
 //! - `endtask`: menüdeki "Görevi sonlandır" (ayarla açılır, varsayılan kapalı).
 //! - `hide` + `tuck` (D3): büyütülmüş ve tam ekran pencerede (ya da her zaman) alt kenara çekilme, oyunda kaybolma.
 //! - `tray` + `badges` (D6): saatin yanında tepsi simgeleri ("^" taşma menüsü panelde) ve bildirim rozetleri.
+//! - `press`: tepsi simgesine basınca tıkı, Windows'un çekmecesi görünmeden uygulamaya iletme.
 //!
 //! Sabitler ayrı bir liste değil: `settings.apps` (apps.rs), Sekmeler temasının Sabitler sekmesi ve üst çubuk
 //! şeridiyle ortak. Dock yalnız kimlikle işlem ister; açılacak hedef her zaman ayardan okunur.
@@ -32,17 +33,18 @@ pub mod marker;
 pub mod menu;
 pub mod panels;
 pub mod power;
+pub mod press;
 pub mod quit;
+pub mod relaunch;
 pub mod screens;
 pub mod tasks;
 pub mod tray;
 pub mod tuck;
 pub mod watchdog;
 pub mod winwatch;
-// Cila: Win+1…9, ekrana göre süzme, pencere önizleme kartı (`peek` pencereyi, `preview` DWM görüntüsünü yönetir).
+// Cila: Win+1…9, pencere önizleme kartı (`peek` pencereyi, `preview` DWM görüntüsünü yönetir).
 mod hotkeys;
 pub mod peek;
-mod permon;
 mod preview;
 
 use std::collections::{BTreeMap, HashMap};
@@ -73,8 +75,6 @@ pub struct DockPrefs {
     pub screens: screens::Screens,
     /// Görünüm (D5): kapsül (varsayılan), üç ada ya da çubuk.
     pub style: DockStyle,
-    /// Her ekranın dock'unda yalnız o ekrandaki pencereler (yalnız `screens = All` iken anlamlı; varsayılan kapalı).
-    pub screen_windows: bool,
     /// Boy: büyük (76 px) ya da küçük (48 px, Windows çubuğu kadar).
     pub size: DockSize,
     /// Dock'taki widget karoları, soldan sağa (`TILE_IDS`); sığmayan çizilmez.
@@ -106,7 +106,6 @@ impl Default for DockPrefs {
             auto_hide: Default::default(),
             screens: Default::default(),
             style: Default::default(),
-            screen_windows: false,
             size: DockSize::default(),
             widgets: ["music", "weather", "water", "system"].map(String::from).to_vec(),
             looks: BTreeMap::new(),
@@ -218,11 +217,6 @@ pub fn tile_labels(app: &AppHandle) -> Vec<String> {
 
 pub fn is_dock(label: &str) -> bool {
     screens::is_dock_label(label, LABEL)
-}
-
-/// Ekrana göre süzme etkin mi (saf, testli): ayar açık ve dock her ekranda.
-pub fn per_screen(prefs: &DockPrefs) -> bool {
-    prefs.enabled && prefs.screen_windows && prefs.screens == screens::Screens::All
 }
 
 /// Win+1…9 çalışsın mı (saf, testli): dock açık ve Windows çubuğu gizliyken. Windows çubuğu kipinde (dock kapalı ya
@@ -406,19 +400,8 @@ fn apply(app: &AppHandle, prefs: DockPrefs) {
     } else {
         close_window(app);
     }
-    winwatch::set_screens(screen_targets(&prefs));
     crate::island::dock_changed(true);
     let _ = app.emit("dock://state", state);
-}
-
-/// Süzülmüş kipte her dock penceresi ve ekranı; kip kapalıysa `None` (herkese aynı liste).
-fn screen_targets(prefs: &DockPrefs) -> Option<Vec<winwatch::Screen>> {
-    per_screen(prefs).then(|| {
-        screens::wanted(&win::monitors(), prefs.screens, LABEL)
-            .into_iter()
-            .map(|(label, monitor)| winwatch::Screen { primary: label == LABEL, label, monitor: monitor.id })
-            .collect()
-    })
 }
 
 /// Win+1…9: kanca iş parçacığı basışları kanala yazar, ayrı bir iş parçacığı dock tıklamasıyla aynı işi yapar (kanca
@@ -439,9 +422,7 @@ fn start_keys(app: &AppHandle) -> Option<winkey::Digits> {
 }
 
 fn on_press(app: &AppHandle, press: winkey::Press) {
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    let items = winwatch::items_near(unsafe { GetForegroundWindow() }.0 as u64);
-    if let Some(act) = hotkeys::act(&items, press, winwatch::front(), &winwatch::recent()) {
+    if let Some(act) = hotkeys::act(&winwatch::items(), press, winwatch::front(), &winwatch::recent()) {
         let _ = perform(app, &act.key, act.click);
         winwatch::poke();
     }
@@ -589,8 +570,6 @@ pub(crate) fn display_changed() {
         let prefs = current_prefs(&app);
         if prefs.enabled {
             sync_windows(&app, prefs.screens);
-            // Ekran kimlikleri ve etiketler değişmiş olabilir.
-            winwatch::set_screens(screen_targets(&prefs));
         }
         explorer::sweep_secondary();
     });
@@ -601,10 +580,6 @@ pub(crate) fn display_changed() {
 
 /// Ana dock'a giden düğme listesini diğer ekranların dock'larına kopyalar (`dock://tasks-all`).
 fn relay_tasks(app: &AppHandle, payload: &str) {
-    // Ekrana göre süzülürken her dock kendi listesini winwatch'tan alır.
-    if winwatch::filtered() {
-        return;
-    }
     let labels: Vec<String> = dock_labels(app).into_iter().filter(|l| l != LABEL).collect();
     if labels.is_empty() {
         return;
@@ -923,9 +898,9 @@ fn open_search(app: &AppHandle) {
 
 /// Dock düğmeleri (sabitler + açık uygulamalar). Sonraki değişiklikler `dock://tasks` olayıyla gelir.
 #[tauri::command]
-pub fn dock_tasks(window: WebviewWindow) -> Vec<tasks::Item> {
+pub fn dock_tasks() -> Vec<tasks::Item> {
     winwatch::poke();
-    winwatch::items_at(window.label())
+    winwatch::items()
 }
 
 fn pin_id(key: &str) -> Option<&str> {
@@ -946,13 +921,18 @@ fn window_source(key: &str) -> Option<(String, Option<String>)> {
 
 /// Sabitlenmemiş açık uygulamanın açılabilir hedefi (kendi listemizden, arayüzden yol alınmaz). Masaüstü
 /// uygulamasında exe yolu; Mağaza uygulamasında (exe çerçeve süreci ya da WindowsApps altında) AUMID.
+/// Penceresi yardımcı bir sürecinse uygulamanın kendisi seçilir (`relaunch.rs`).
 fn loose_target(key: &str) -> Option<String> {
     let (exe, aumid) = window_source(key)?;
     let lower = exe.to_lowercase();
     let packaged = exe.is_empty() || lower.ends_with("\\applicationframehost.exe") || lower.contains("\\windowsapps\\");
-    let store = aumid.map(|id| format!("shell:AppsFolder\\{id}")).filter(|t| crate::apps::store_aumid(t).is_some());
+    let store = aumid.as_ref().map(|id| format!("shell:AppsFolder\\{id}")).filter(|t| crate::apps::store_aumid(t).is_some());
     match store {
         Some(target) if packaged => Some(target),
+        _ if !exe.is_empty() && !packaged => {
+            let window = winwatch::item(key).and_then(|i| i.windows.first().copied());
+            Some(window.map_or_else(|| exe.clone(), |hwnd| relaunch::target(hwnd, &exe, aumid.as_deref())))
+        }
         _ if !exe.is_empty() => Some(exe),
         other => other,
     }
@@ -968,11 +948,10 @@ fn launch(app: &AppHandle, key: &str) -> Result<(), String> {
 
 /// Düğmeye tıklama: penceresi yoksa açar, varsa (birden çoksa en son kullanılanı) öne getirir, öndeyse küçültür,
 /// birden çok penceresi varken biri öndeyse gezer.
-/// Süzülmüş kipte yalnız tıklanan dock'un ekranındaki pencereler arasında gezilir.
 #[tauri::command]
-pub fn dock_click(app: AppHandle, window: WebviewWindow, key: String) -> Result<(), String> {
+pub fn dock_click(app: AppHandle, key: String) -> Result<(), String> {
     peek::hide(&app);
-    let windows = winwatch::item_at(window.label(), &key).map(|i| i.windows).unwrap_or_default();
+    let windows = winwatch::item(&key).map(|i| i.windows).unwrap_or_default();
     let result = perform(&app, &key, tasks::click(&windows, winwatch::front(), &winwatch::recent()));
     winwatch::poke();
     result
@@ -1014,7 +993,10 @@ pub fn dock_close(key: String) {
 #[tauri::command]
 pub fn dock_pin(app: AppHandle, key: String) -> Result<(), String> {
     let target = loose_target(&key).ok_or(tr("Bu uygulama sabitlenemiyor."))?;
-    let name = winwatch::item(&key).map(|i| i.name).unwrap_or_default();
+    let item = winwatch::item(&key);
+    let window = item.as_ref().and_then(|i| i.windows.first().copied()).zip(winwatch::source(&key));
+    let told = window.filter(|(_, (exe, _))| !exe.is_empty()).and_then(|(hwnd, (exe, _))| relaunch::name(hwnd, &exe, &target));
+    let name = told.or(item.map(|i| i.name)).unwrap_or_default();
     crate::apps::add(&app, target, name).map(|_| ())
 }
 
@@ -1025,12 +1007,12 @@ pub fn dock_unpin(app: AppHandle, key: String) -> Result<(), String> {
     settings::modify(&app, |s| s.apps.retain(|a| a.id != id)).map(|_| ())
 }
 
-/// Sürükle-bırak sıralama: sabit `to` sırasına taşınır. Sabitlenmemiş açık uygulamada `to`, o dock'ta görünen
+/// Sürükle-bırak sıralama: sabit `to` sırasına taşınır. Sabitlenmemiş açık uygulamada `to`, görünen
 /// sabitlenmemiş düğmeler arasındaki sıradır (sıra winwatch'ta tutulur, ayara yazılmaz).
 #[tauri::command]
-pub fn dock_move(app: AppHandle, window: WebviewWindow, key: String, to: usize) -> Result<(), String> {
+pub fn dock_move(app: AppHandle, key: String, to: usize) -> Result<(), String> {
     let Some(id) = pin_id(&key).map(str::to_owned) else {
-        return if winwatch::move_loose(window.label(), &key, to) { Ok(()) } else { Err(tr("Düğme bulunamadı.").into()) };
+        return if winwatch::move_loose(&key, to) { Ok(()) } else { Err(tr("Düğme bulunamadı.").into()) };
     };
     settings::modify(&app, |s| {
         if let Some(from) = s.apps.iter().position(|a| a.id == id) {
@@ -1049,6 +1031,8 @@ pub async fn dock_icon(app: AppHandle, key: String) -> Result<Option<String>, St
     let Some((exe, aumid)) = window_source(&key) else { return Ok(None) };
     let dir = settings::data_dir(&app).map(|d| d.join("icons"));
     tauri::async_runtime::spawn_blocking(move || {
+        // Pencere yardımcı sürecinse simge uygulamanın kendisinden (Steam: steam.exe).
+        let exe = loose_target(&key).filter(|t| crate::apps::is_program(t)).unwrap_or(exe);
         aumid
             .and_then(|id| icons::item_icon_url(&format!("shell:AppsFolder\\{id}")))
             .or_else(|| (!exe.is_empty()).then(|| crate::apps::icon_url(&exe, dir.as_deref(), true)).flatten())
@@ -1638,12 +1622,70 @@ fn build_panel(app: &AppHandle, w: f64, h: f64) -> Result<WebviewWindow, String>
             let app = handle.app_handle();
             if editing() && fly(|f| f.open && f.kind == "tiles") {
                 keep_for_dock(app);
-            } else {
+            } else if !held() {
                 close_panel(app, true);
             }
         }
     });
     Ok(window)
+}
+
+/// Tutulan "^" panellerinin `turn`u: simgesine basılan panel odak kaybıyla kapanmaz, çünkü tıkı uygulamaya ileten Gezgin
+/// odağı kendine alır. Uygulamanın menüsü ya da penceresi gelince kapanır (`tray.rs`).
+static HELD: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+fn held() -> bool {
+    fly(|f| f.open && HELD.lock().unwrap_or_else(|p| p.into_inner()).contains(&f.turn))
+}
+
+/// Tepsi simgesine basılırken açık olan panel. "^" paneli bu nesne yaşadıkça odak kaybıyla kapanmaz.
+pub(crate) struct Hold {
+    app: AppHandle,
+    /// 0: açık olan "^" paneli değil (kısa menümüz ya da hiçbiri).
+    turn: u64,
+}
+
+impl Hold {
+    fn new(app: &AppHandle) -> Self {
+        let turn = fly(|f| if f.open && f.kind == FLYOUT_TRAY.0 { f.turn } else { 0 });
+        if turn != 0 {
+            HELD.lock().unwrap_or_else(|p| p.into_inner()).push(turn);
+        }
+        Hold { app: app.clone(), turn }
+    }
+
+    /// "^" panelini animasyonuyla kapatır.
+    fn close(&self) {
+        if self.turn != 0 && fly(|f| f.open && f.turn == self.turn) {
+            close_panel(&self.app, false);
+        }
+    }
+
+    /// Kısa menümüzü hemen gizler (kapanış animasyonu bitti). Uygulamaya ön plan hakkı verildikten sonra çağrılır: hak
+    /// o menünün odağından gelir.
+    fn hide_menu(&self) {
+        if self.turn == 0 && fly(|f| f.open) {
+            dock_flyout_hide(self.app.clone());
+        }
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if self.turn == 0 {
+            return;
+        }
+        {
+            let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(at) = held.iter().position(|t| *t == self.turn) {
+                held.swap_remove(at);
+            }
+        }
+        // Panel odağını bu arada yitirdiyse artık onu kapatacak olay gelmez.
+        if !held() && visible_flyout() != win::foreground() {
+            self.close();
+        }
+    }
 }
 
 fn front_raw() -> isize {
@@ -1816,20 +1858,18 @@ mod tests {
 
     #[test]
     fn polish_switches() {
-        use super::{DockPrefs, per_screen, screens::Screens, wants_keys};
+        use super::{DockPrefs, wants_keys};
         let on = DockPrefs { enabled: true, ..DockPrefs::default() };
         // Win+n: yalnız dock Windows çubuğunun yerindeyken.
         assert!(wants_keys(&on));
         assert!(!wants_keys(&DockPrefs::default()));
         assert!(!wants_keys(&DockPrefs { keep_windows_bar: true, ..on.clone() }));
-        // Ekrana göre süzme yalnız her ekranda dock varken.
-        assert!(!per_screen(&DockPrefs { screen_windows: true, ..on.clone() }));
-        assert!(per_screen(&DockPrefs { screen_windows: true, screens: Screens::All, ..on.clone() }));
-        assert!(!per_screen(&DockPrefs { screens: Screens::All, ..on.clone() }));
-        assert!(!per_screen(&DockPrefs { screen_windows: true, screens: Screens::All, enabled: false, ..on }));
         // Eski kayıt yeni alan olmadan okunur.
         let old: DockPrefs = serde_json::from_str(r#"{"enabled":true,"screens":"all"}"#).unwrap();
-        assert!(!old.screen_windows);
+        // Kaldırılan "yalnız o ekranın pencereleri" ayarı açık kalmış kayıt da okunur, öbür seçimler kalır, alan yeniden yazılmaz.
+        let removed: DockPrefs = serde_json::from_str(r#"{"enabled":true,"screens":"all","screenWindows":true}"#).unwrap();
+        assert_eq!(removed, old);
+        assert!(!serde_json::to_string(&removed).unwrap().contains("screenWindows"));
         assert!(!old.zody_here, "Zody eskisi gibi üstte açılır");
         assert!(old.search_button, "arama tuşu eskisi gibi görünür");
         assert!(!old.end_task, "Görevi sonlandır kapalı gelir");

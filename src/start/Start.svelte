@@ -29,7 +29,7 @@
   import WidgetBody from './WidgetBody.svelte';
   import WidgetZone from './WidgetZone.svelte';
   import { Board } from './board.svelte';
-  import { ask, dropFiles, needApps, needFiles, onIsland, openApp, openFile, openFolder, openProject, openProjectFolder, openSettings, openUrl, openWindows, needWindows, power, readChanges, readWork, release, revealApp, savePins, saveProject, saveWidgets, sd, searchWeb, watch, watchAsk, watchLoad, windowsList } from './data.svelte';
+  import { ask, dropFiles, needApps, needFiles, onIsland, openApp, openFile, openFolder, openProject, openProjectFolder, openSettings, openUrl, openWindows, needWindows, power, readChanges, readWork, release, revealApp, savePins, saveProject, saveWidgets, sd, searchWeb, WINDOWS_HOME, watch, watchAsk, watchLoad, windowsList } from './data.svelte';
   import { aiOn, feedsOf, MAX_PINS, neighbour, PROJECT_APPS, projectList, searchRows, togglePin, type Arrow, type Feeds, type FolderId, type MenuItem, type Pin, type ProjectApps, type RecentFile, type Row, type StartApp } from './model';
   import { paintGround, type GroundSize } from './pixel-start';
   import { nameOf, neededFeeds, type WidgetId, type ZoneId } from './widgets';
@@ -582,7 +582,7 @@
       </div>
       <div class="foot" data-rise>
         {#if board.editing}<p class="hint">Sürükleyip sırala, basıp boyunu seç. Kapalı modüllerin widget’ı listede yok.</p>{:else}
-        <StartTabs {tabs} current={searching ? null : here.id} {motion} onpick={t => pick(t)} onedit={here.id === 'home' && !searching ? editWidgets : undefined} onsettings={() => openSettings()} power={powerOpen} onpower={() => (powerOpen = !powerOpen)} />
+        <StartTabs {tabs} current={searching ? null : here.id} {motion} onpick={t => pick(t)} onedit={here.id === 'home' && !searching ? editWidgets : undefined} onsettings={() => openSettings()} onwindows={() => void openWindows(WINDOWS_HOME)} power={powerOpen} onpower={() => (powerOpen = !powerOpen)} />
         {#if powerOpen}<PowerMenu {motion} dockOn={view.dockOn} onrun={id => void power(id)} onclose={() => ((powerOpen = false), box?.focus({ preventScroll: true }))} />{/if}
         {/if}
       </div>

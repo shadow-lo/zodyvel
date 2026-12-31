@@ -1,7 +1,7 @@
 // Arama dizini: sayfaların kaynağı derleme sırasında metin olarak alınır (`?raw`), satırlar lib/search.ts'de
 // ayıklanır. Çalışma anında sayfalar çizilmez; dizin ilk aramada bir kez kurulur.
 
-import { buildIndex, fold, type Entry } from '../lib/search';
+import { buildIndex, fold, withoutLogo, type Entry } from '../lib/search';
 import { lang, t } from '../lib/i18n';
 import { MODULE_GROUPS, MODULES } from '../lib/modules';
 import { PIXEL_TONES } from '../lib/pixel';
@@ -12,6 +12,8 @@ import type { Page } from './state.svelte';
 const raw = import.meta.glob('./pages/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 /** Sayfaya gömülü bölümler: satırları o sayfanın aramasına eklenir (şimdilik yok). */
 const EMBEDDED: Partial<Record<string, string>> = {};
+
+const drawn = (source: string): string => (__LOGO__ ? source : withoutLogo(source));
 
 /** Kaynak Türkçedir: satır yazıları, eklentinin kurduğu anahtarla ("{0}" yer tutuculu) seçili dile çevrilir. */
 function translated(source: string): string {
@@ -28,7 +30,7 @@ let cached: Entry[] | null = null;
 
 export function index(): Entry[] {
   if (!cached) {
-    const sources = Object.fromEntries(PAGES.map(p => [p.id, translated((raw[`./pages/${SOURCES[p.id]}.svelte`] ?? '') + (EMBEDDED[p.id] ?? ''))]));
+    const sources = Object.fromEntries(PAGES.map(p => [p.id, translated(drawn(raw[`./pages/${SOURCES[p.id]}.svelte`] ?? '') + (EMBEDDED[p.id] ?? ''))]));
     // Tema adları ve modüller kodla üretildiği için kaynaktan okunamaz; elle eklenir.
     const themes = [
       ...LAYOUTS.map(l => ({ page: 'gorunum', group: 'Tema', title: l.name, hint: l.note })),

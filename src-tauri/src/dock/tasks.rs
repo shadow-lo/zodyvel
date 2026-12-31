@@ -7,6 +7,8 @@
 
 use serde::Serialize;
 
+use super::relaunch::exe_key;
+
 /// Bir üst düzey pencere (winwatch.rs doldurur).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WinInfo {
@@ -15,6 +17,8 @@ pub struct WinInfo {
     /// Sürecin exe yolu (okunamazsa boş).
     pub exe: String,
     pub aumid: Option<String>,
+    /// Uygulamanın kendi bildirdiği, argümansız açılış exe'si (Steam: pencere `steamwebhelper.exe`'nin, bu `steam.exe`).
+    pub relaunch: Option<String>,
     pub visible: bool,
     /// Başka sanal masaüstünde ya da askıdaki Mağaza penceresi (`DWMWA_CLOAKED`).
     pub cloaked: bool,
@@ -46,9 +50,18 @@ pub fn pin_key(target: &str, lnk_target: Option<&str>) -> Option<String> {
     }
     let lower = target.to_lowercase();
     if lower.ends_with(".exe") {
-        return Some(format!("exe:{lower}"));
+        return Some(exe_key(target));
     }
-    lnk_target.filter(|t| t.to_lowercase().ends_with(".exe")).map(|t| format!("exe:{}", t.to_lowercase()))
+    lnk_target.filter(|t| t.to_lowercase().ends_with(".exe")).map(exe_key)
+}
+
+/// Pencereye uyan sabit: önce kimliği, sonra bildirdiği açılış exe'si, sonra sürecinin exe'si.
+fn pin_of(pins: &[Pin], w: &WinInfo, group: &str) -> Option<usize> {
+    let exe = (!w.exe.is_empty()).then(|| exe_key(&w.exe));
+    [Some(group.to_owned()), w.relaunch.as_deref().map(exe_key), exe]
+        .into_iter()
+        .flatten()
+        .find_map(|key| pins.iter().position(|p| p.key.as_deref() == Some(key.as_str())))
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -90,8 +103,7 @@ pub fn build(pins: &[Pin], windows: &[WinInfo], active: Option<u64>, flashing: &
         let key = group_key(w);
         // Sabit hem grup anahtarıyla hem exe yoluyla eşleşir: exe'den sabitlenen ama kendi AUMID'sini veren
         // masaüstü uygulaması ikinci bir düğme açmaz.
-        let exe_key = format!("exe:{}", w.exe.to_lowercase());
-        let slot = match pins.iter().position(|p| p.key.as_deref().is_some_and(|k| k == key || (!w.exe.is_empty() && k == exe_key))) {
+        let slot = match pin_of(pins, w, &key) {
             Some(i) => i,
             None => match loose_keys.iter().position(|k| *k == key) {
                 Some(j) => pins.len() + j,
@@ -290,6 +302,42 @@ mod tests {
         let items = build(&pins, &[w], None, &[]);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].windows, [20]);
+    }
+
+    #[test]
+    fn pin_matches_app_whose_window_belongs_to_a_helper() {
+        let steam = WinInfo {
+            aumid: Some("Valve.Steam.Client".into()),
+            relaunch: Some(r"C:\Steam\steam.exe".into()),
+            ..win(30, r"C:\Steam\bin\steamwebhelper.exe")
+        };
+        let pin = |target: &str, lnk| [Pin { id: "app-1", name: "Steam", key: pin_key(target, lnk) }];
+        for pins in [pin(r"C:\Steam\Steam.exe", None), pin(r"C:\L\Steam.lnk", Some(r"C:\Steam\steam.exe")), pin(&steam.exe, None)] {
+            let items = build(&pins, std::slice::from_ref(&steam), None, &[]);
+            assert_eq!(items.len(), 1, "ikinci düğme açılmaz");
+            assert_eq!(items[0].windows, [30]);
+        }
+    }
+
+    #[test]
+    fn pin_survives_version_folder() {
+        for target in [r"C:\D\Discord.exe", r"C:\D\app-1.0.1\Discord.exe"] {
+            let pins = [Pin { id: "app-1", name: "Discord", key: pin_key(target, None) }];
+            let items = build(&pins, &[win(31, r"C:\D\app-1.0.2\Discord.exe")], None, &[]);
+            assert_eq!(items.len(), 1, "{target}");
+        }
+    }
+
+    #[test]
+    fn web_app_pin_beats_its_browser() {
+        let pins = [
+            Pin { id: "app-1", name: "Tarayıcı", key: Some(r"exe:c:\g\chrome.exe".into()) },
+            Pin { id: "app-2", name: "Web", key: Some("app:chrome._crx_abc".into()) },
+        ];
+        let w = WinInfo { aumid: Some("Chrome._crx_abc".into()), ..win(32, r"C:\G\chrome.exe") };
+        let items = build(&pins, &[w], None, &[]);
+        assert_eq!(items[1].windows, [32]);
+        assert!(items[0].windows.is_empty());
     }
 
     #[test]

@@ -36,7 +36,7 @@
       </div>
     </div>
   {:else}
-    <SadeEmpty title="Şu an bir şey çalmıyor." note="Şarkı başlayınca burada görünür." />
+    <SadeEmpty who="music" title="Şu an bir şey çalmıyor." note="Şarkı başlayınca burada görünür." />
   {/if}
 </div>
 

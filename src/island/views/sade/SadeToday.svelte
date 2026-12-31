@@ -57,7 +57,7 @@
             <span class="box">{#if t.done}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4.2 4.2 8.8-9.4" /></svg>{/if}</span><span class="cut">{t.text}</span>
           </button>
         {:else}
-          <SadeEmpty title="Açık iş yok" mood="done" />
+          <SadeEmpty who="agenda" title="Açık iş yok" mood="done" />
         {/each}
         <label class="job new"><span class="box" aria-hidden="true">+</span><input class="in" bind:this={box} bind:value={text} maxlength="200" placeholder={error ?? 'Yeni iş'} aria-label="Yeni iş" autocomplete="off" spellcheck="false" onfocus={startTyping} onkeydown={add} /></label>
       </div>

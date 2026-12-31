@@ -5,14 +5,21 @@
 //! - GPU: 3D motorlarının süreçler üzerinden toplamı; en yüksek motor. Yalnız `engtype_3D` örnekleri açılır
 //!   (joker sayaç yüzlerce örnek açıp her toplamada 10–50 ms CPU yiyordu, 1-P1-07); en çok 2 sn'de bir.
 //! - Uygulamalar: süreç adına göre gruplanmış özel bellek (ToolHelp + `GetProcessMemoryInfo`, PDH yok), 5 sn'de bir.
-//!
-//! - GPU kartları (W5, yalnız masaüstü widget'ı görünürken): kart başına 3D kullanımı (luid ile eşlenir) ve VRAM
-//!   (DXGI `QueryVideoMemoryInfo`). Sıcaklık yok: sürücü/yönetici izni olmadan güvenilir okunmuyor.
+//! - GPU kartları (yalnız bir sistem widget'ı görünürken): kart başına 3D kullanımı (luid ile eşlenir) ve kart belleği (`gpu.rs`).
+//! - Sıcaklık (yalnız dereceyi gösteren bir çekmece ya da masaüstü widget'ı varken): seçilen ekran kartının (`gpu.rs`) ve
+//!   işlemcinin (`zones.rs`) derecesi. Sürücü kurulmaz, yönetici izni istenmez; güvenilir bir değer yoksa alan hiç gönderilmez.
+//!   Çekmece birkaç saniye açık kalır, orada her ölçümde okunur. Masaüstü saatlerce açıktır: 10 saniyede bir, widget'lar
+//!   görünmüyorken ve tam ekranda hiç.
 //!
 //! Örnekleme yalnız ada ya da sistem widget'ı bu bilgileri gösterirken yapılır (`system_watch`, `widgets_system`); diğer zamanlarda iş
 //! parçacığı uyur ve hiçbir sayaç okunmaz. Sayaç adları İngilizce eklenir: Türkçe Windows'ta da çalışır.
 
+mod gpu;
+mod trips;
+mod zones;
+
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
@@ -31,12 +38,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3,
-    IDXGIFactory1,
-};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-use windows::core::Interface;
 use windows::core::{PCWSTR, w};
 
 use crate::lang::tr;
@@ -59,14 +61,61 @@ pub struct GpuInfo {
     pub name: String,
     /// 3D motoru kullanımı (%), en yüksek motor. Sayaç yoksa 0.
     pub util: f64,
+    /// Kart belleği (Görev Yöneticisi'ndeki sayı). Tümleşik kartta paylaşılan bellek de içindedir.
     pub vram_used_gb: f64,
     pub vram_total_gb: f64,
+    /// Yalnız `rail` kartında ve o uyanıkken (°C). Kart vermiyorsa alan yok.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temp: Option<u8>,
+    /// Derece kartın sınırına ulaştı: arayüz kırmızı gösterir.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hot: bool,
+    /// `rail` kartında derece yoksa nedeni.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_temp: Option<NoTemp>,
+    /// Halkası gösterilecek kart. Dereceyi gösteren yer yokken hiçbir kartta yok.
+    #[serde(skip_serializing_if = "is_false")]
+    pub rail: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+/// Bir parçanın derecesi (°C) ve sınırına ulaşıp ulaşmadığı.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Heat {
+    degrees: u8,
+    hot: bool,
+}
+
+/// Derece neden yok; arayüz kısaca yazar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoTemp {
+    /// Hangi bölgenin işlemci olduğu daha belli değil, ölçüm sürüyor.
+    Searching,
+    /// Ekran kartı uyuyor: sormak onu uyandırabilir.
+    Asleep,
+    /// Bilgisayar ya da kart sıcaklık vermiyor.
+    Missing,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemLoad {
     pub cpu: f64,
+    /// İşlemci derecesi, ısınması ve adı yalnız dereceyi gösteren bir yer varken gelir. Derece ancak güvenilir bir
+    /// bölge bulunduysa vardır (`zones.rs`); ad Windows'un verdiği ham addır ("AMD Ryzen 5 6600H with Radeon Graphics").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_temp: Option<u8>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub cpu_hot: bool,
+    /// Dereceyi gösteren yer varken derece yoksa nedeni.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_no_temp: Option<NoTemp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_name: Option<String>,
     pub ram_used_gb: f64,
     pub ram_total_gb: f64,
     pub gpu: Option<f64>,
@@ -77,15 +126,24 @@ pub struct SystemLoad {
     pub demo: bool,
 }
 
-/// `SystemHub::widgets` içinde Başlat menüsünün biti.
+/// `SystemHub::widgets` içinde masaüstü penceresinin biti.
+const DESKTOP: u8 = 1;
+/// Çekmecenin biti.
+const DRAWER: u8 = 2;
+/// Başlat menüsünün biti.
 const MENU: u8 = 16;
 /// Dock'un Sistem panelinin biti.
 const PANEL: u8 = 32;
+/// Çekmece sıcaklıkları da gösteriyor (bilgisayar rayı ya da göstergeler). Yalnız `DRAWER` ile birlikte anlamlıdır.
+const TEMPS: u8 = 64;
+/// Masaüstü sıcaklıkları da gösteriyor. Yalnız `DESKTOP` ile birlikte anlamlıdır.
+const DESKTOP_TEMPS: u8 = 128;
 
 pub struct SystemHub {
     /// 0: kimse bakmıyor · 1: CPU/RAM/GPU · 2: + en çok bellek kullanan uygulamalar
     watch: AtomicU8,
     /// Sistem widget'ı görünür mü: bit 1 masaüstü penceresi, bit 2 çekmece (W5), 4 ve 8 dock, 16 Başlat menüsü, 32 Dock paneli.
+    /// 64 ve 128: çekmece ve masaüstü sıcaklıkları da istiyor.
     widgets: AtomicU8,
     worker: thread::Thread,
 }
@@ -104,12 +162,13 @@ pub fn system_watch(app: AppHandle, hub: State<'_, Arc<SystemHub>>, level: u8) {
 }
 
 /// W5: widget penceresi sistem kartını gösteriyor (`on`) ya da göstermiyor (gizli/kapalı). Yalnız widget pencereleri çağırır.
-/// Kart yokken ya da pencere gizliyken ölçüm yapılmaz; modül kapalıysa hiç yapılmaz.
+/// Kart yokken ya da pencere gizliyken ölçüm yapılmaz; modül kapalıysa hiç yapılmaz. `temps`: çekmece ya da
+/// masaüstü işlemci ve ekran kartı derecesini de gösteriyor; başka pencereden gelirse yok sayılır.
 #[tauri::command]
-pub fn widgets_system(window: WebviewWindow, hub: State<'_, Arc<SystemHub>>, on: bool) {
+pub fn widgets_system(window: WebviewWindow, hub: State<'_, Arc<SystemHub>>, on: bool, temps: Option<bool>) {
     let bit = match window.label() {
-        crate::widgets::LABEL => 1u8,
-        crate::widgets::DRAWER => 2u8,
+        crate::widgets::LABEL => DESKTOP,
+        crate::widgets::DRAWER => DRAWER,
         // Dock karosu: ana dock ve diğer ekranlar ayrı (biri çekilince öbürünün ölçümü durmasın).
         crate::dock::LABEL => 4u8,
         crate::start::LABEL => MENU,
@@ -117,12 +176,23 @@ pub fn widgets_system(window: WebviewWindow, hub: State<'_, Arc<SystemHub>>, on:
         label if crate::dock::is_dock(label) => 8u8,
         _ => return,
     };
-    if on {
-        hub.widgets.fetch_or(bit, Ordering::SeqCst);
-    } else {
-        hub.widgets.fetch_and(!bit, Ordering::SeqCst);
-    }
+    hub.widgets.update(Ordering::SeqCst, Ordering::SeqCst, |mask| with_window(mask, bit, on, temps == Some(true)));
     hub.worker.unpark();
+}
+
+/// Pencerenin bildirdiği duruma göre yeni maske. Sıcaklık biti kendi penceresiyle birlikte yazılır ve silinir.
+fn with_window(mask: u8, bit: u8, on: bool, temps: bool) -> u8 {
+    let own = match bit {
+        DRAWER => DRAWER | TEMPS,
+        DESKTOP => DESKTOP | DESKTOP_TEMPS,
+        _ => bit,
+    };
+    let next = match (on, temps) {
+        (false, _) => 0,
+        (true, true) => own,
+        (true, false) => bit,
+    };
+    mask & !own | next
 }
 
 /// Bir widget penceresi var VE sistem kartını gösteriyor VE sistem modülü açık.
@@ -147,14 +217,31 @@ pub fn menu_watches(app: &AppHandle) -> bool {
 /// Masaüstü dışındaki yerler: çekmece, dock, Başlat menüsü. Gizli pencere durduğu için (çekmece 120 sn) arayüzün
 /// görünürlük bildirimine güvenilmez, Rust da bakar.
 fn other_wanted(app: &AppHandle, mask: u8) -> bool {
-    (mask & 2 != 0 && app.get_webview_window(crate::widgets::DRAWER).is_some_and(|w| w.is_visible().unwrap_or(false)))
+    drawer_wanted(app, mask)
         || (mask & 12 != 0 && !crate::dock::tile_labels(app).is_empty())
         || menu_wanted(mask, crate::start::is_open())
         || (mask & PANEL != 0 && crate::dock::panel_open("system"))
 }
 
+fn drawer_wanted(app: &AppHandle, mask: u8) -> bool {
+    mask & DRAWER != 0 && app.get_webview_window(crate::widgets::DRAWER).is_some_and(|w| w.is_visible().unwrap_or(false))
+}
+
+/// Sıcaklıklar şimdi nasıl okunmalı. Çekmece ve masaüstünden başka hiçbir yer sıcaklık okutmaz.
+fn temps_wanted(app: &AppHandle) -> Temps {
+    let mask = app.try_state::<Arc<SystemHub>>().map_or(0, |hub| hub.widgets.load(Ordering::SeqCst));
+    if mask & TEMPS != 0 && drawer_wanted(app, mask) {
+        Temps::Live
+    } else if mask & DESKTOP_TEMPS != 0 && desktop_wanted(app, mask) {
+        let shown = crate::widgets::desktop_seen(app) && !fullscreen_busy();
+        if shown { Temps::Slow } else { Temps::Keep }
+    } else {
+        Temps::Off
+    }
+}
+
 fn desktop_wanted(app: &AppHandle, mask: u8) -> bool {
-    mask & 1 != 0 && app.get_webview_window(crate::widgets::LABEL).is_some()
+    mask & DESKTOP != 0 && app.get_webview_window(crate::widgets::LABEL).is_some()
 }
 
 /// Ölçümü yalnız masaüstündeki widget istiyor ama hiçbir widget görünmüyor (büyütülmüş pencerenin altında).
@@ -261,6 +348,10 @@ fn run(app: AppHandle) {
     let mut widget_at: Option<Instant> = None;
     loop {
         let (island_level, widget_on) = (level(), widget());
+        let temps = if widget_on { temps_wanted(&app) } else { Temps::Off };
+        if temps == Temps::Off && let Some(sampler) = sampler.as_mut() {
+            sampler.stop_temps();
+        }
         if island_level == 0 && !widget_on {
             // Ada kapanınca sorgu 30 sn açık kalır (yeniden açılınca değer hemen gelsin), sonra kapanır.
             if sampler.is_some() {
@@ -281,12 +372,17 @@ fn run(app: AppHandle) {
         }
         if sampler.is_none() {
             // CPU/GPU oran sayaçları iki ölçüm arasındaki farkı kullanır: ilk değerden önce kısa bekleme.
-            sampler = Some(Sampler::new());
+            sampler = Some(Sampler::new(crate::settings::data_dir(&app).map(|dir| dir.join(zones::FILE))));
             thread::sleep(Duration::from_millis(300));
         }
         let full = island_level >= 2;
         let widget_due = widget_on && widget_at.is_none_or(|at| at.elapsed() >= Duration::from_millis(1900));
-        if let Some(load) = sampler.as_mut().and_then(|s| s.sample(full, widget_due)) {
+        let extra = match (widget_on, widget_due) {
+            (false, _) => Extra::Off,
+            (true, false) => Extra::Wait,
+            (true, true) => Extra::Cards(temps),
+        };
+        if let Some(load) = sampler.as_mut().and_then(|s| s.sample(full, extra)) {
             if island_level > 0 {
                 let _ = app.emit_to("island", "system://load", &load);
             }
@@ -328,6 +424,45 @@ const GPU_EVERY: Duration = Duration::from_millis(1900);
 /// Uygulama listesi en çok bu aralıkla yenilenir.
 const APPS_EVERY: Duration = Duration::from_secs(5);
 
+/// Masaüstünde sıcaklık en çok bu aralıkla okunur (ölçümler 2 saniyede bir gelir).
+const TEMPS_EVERY: Duration = Duration::from_millis(9500);
+
+/// Sıcaklıklar nasıl okunacak.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Temps {
+    /// Gösteren yok: sayaçlar bırakılır.
+    Off,
+    /// Masaüstü istiyor ama widget'lar şimdi görünmüyor: okunmaz, son değer durur.
+    Keep,
+    /// Masaüstü: 10 saniyede bir, arada son değer.
+    Slow,
+    /// Çekmece açık: her ölçümde.
+    Live,
+}
+
+impl Temps {
+    /// Bu ölçümde okunmalı mı. `since`: son okumadan beri geçen süre. `searching`: işlemcinin bölgesi daha aranıyor;
+    /// arama hızlı oynamaya bakar, 10 saniyede bir okumakla göremez. En çok dört dakika sürer.
+    fn due(self, since: Option<Duration>, searching: bool) -> bool {
+        match self {
+            Temps::Off | Temps::Keep => false,
+            Temps::Live => true,
+            Temps::Slow => searching || since.is_none_or(|since| since >= TEMPS_EVERY),
+        }
+    }
+}
+
+/// Bir ölçümde CPU, RAM ve GPU yüzdesine ek olarak ne okunacağı.
+#[derive(Clone, Copy, PartialEq)]
+enum Extra {
+    /// Widget yok: kart listesi de bırakılır.
+    Off,
+    /// Widget var, sırası gelmedi (ada saniyede bir ölçüyor).
+    Wait,
+    /// Kart başına kullanım ve bellek, istenirse sıcaklıklar.
+    Cards(Temps),
+}
+
 struct Sampler {
     cpu: Option<(Query, PDH_HCOUNTER)>,
     gpu: Option<(Query, PDH_HCOUNTER)>,
@@ -335,14 +470,21 @@ struct Sampler {
     /// Kart başına en yüksek 3D motoru (luid anahtarlı, küçük harf).
     gpu_by_luid: HashMap<String, f64>,
     gpu_at: Instant,
-    /// DXGI kartları: yalnız widget istediğinde bir kez sayılır.
-    adapters: Option<Vec<GpuAdapter>>,
+    /// Kartlar yalnız widget istediğinde bir kez sayılır.
+    cards: Option<gpu::Cards>,
+    /// İşlemci derecesi: yalnız dereceyi gösteren yer varken durur.
+    cpu_heat: Option<zones::CpuHeat>,
+    /// İşlemcinin son derecesi (ya da neden olmadığı) ve okunduğu an.
+    cpu_read: Option<(Instant, Result<Heat, NoTemp>)>,
+    gpu_heat_at: Option<Instant>,
+    /// Bu bilgisayarın işlemci bölgesinin saklandığı dosya.
+    heat_file: Option<PathBuf>,
     apps: Vec<AppUsage>,
     apps_at: Option<Instant>,
 }
 
 impl Sampler {
-    fn new() -> Self {
+    fn new(heat_file: Option<PathBuf>) -> Self {
         let cpu = Query::open().and_then(|q| {
             let c = q
                 .add(w!("\\Processor Information(_Total)\\% Processor Utility"))
@@ -355,10 +497,34 @@ impl Sampler {
             q.collect();
             Some((q, c))
         });
-        Self { cpu, gpu, gpu_last: None, gpu_by_luid: HashMap::new(), gpu_at: Instant::now(), adapters: None, apps: Vec::new(), apps_at: None }
+        Self {
+            cpu,
+            gpu,
+            gpu_last: None,
+            gpu_by_luid: HashMap::new(),
+            gpu_at: Instant::now(),
+            cards: None,
+            cpu_heat: None,
+            cpu_read: None,
+            gpu_heat_at: None,
+            heat_file,
+            apps: Vec::new(),
+            apps_at: None,
+        }
     }
 
-    fn sample(&mut self, with_apps: bool, with_gpus: bool) -> Option<SystemLoad> {
+    /// Dereceyi gösteren kalmadı: sıcaklık sayaçları bırakılır, ekran kartı sonraki sefer yeniden seçilir.
+    fn stop_temps(&mut self) {
+        (self.cpu_read, self.gpu_heat_at) = (None, None);
+        if let Some(heat) = self.cpu_heat.take() {
+            heat.close();
+        }
+        if let Some(cards) = self.cards.as_mut() {
+            cards.leave_rail();
+        }
+    }
+
+    fn sample(&mut self, with_apps: bool, extra: Extra) -> Option<SystemLoad> {
         let (query, cpu_counter) = self.cpu.as_ref()?;
         query.collect();
         let cpu = value(*cpu_counter).unwrap_or(0.0).clamp(0.0, 100.0);
@@ -374,15 +540,33 @@ impl Sampler {
         }
         let gpu = self.gpu.as_ref().and(self.gpu_last);
         let (ram_used_gb, ram_total_gb) = memory();
-        let gpus = if with_gpus {
-            let adapters = self.adapters.get_or_insert_with(list_adapters);
-            let mut gpus: Vec<GpuInfo> = adapters.iter().filter_map(|a| a.info(&self.gpu_by_luid)).collect();
-            gpus.sort_by(|a, b| b.util.total_cmp(&a.util));
-            gpus
-        } else {
-            self.adapters = None;
-            Vec::new()
+        let temps = if let Extra::Cards(temps) = extra { temps } else { Temps::Off };
+        let gpus = match extra {
+            Extra::Cards(_) => {
+                let ask = match temps {
+                    Temps::Off => gpu::Ask::Nothing,
+                    _ if !temps.due(self.gpu_heat_at.map(|at| at.elapsed()), false) => gpu::Ask::Last,
+                    Temps::Live => gpu::Ask::Same,
+                    _ => gpu::Ask::Choose,
+                };
+                if matches!(ask, gpu::Ask::Same | gpu::Ask::Choose) {
+                    self.gpu_heat_at = Some(Instant::now());
+                }
+                self.cards.get_or_insert_with(gpu::Cards::open).read(&self.gpu_by_luid, ask)
+            }
+            Extra::Wait => Vec::new(),
+            Extra::Off => {
+                self.cards = None;
+                Vec::new()
+            }
         };
+        if temps.due(self.cpu_read.map(|(at, _)| at.elapsed()), matches!(self.cpu_read, Some((_, Err(NoTemp::Searching))))) {
+            let zones = self.cpu_heat.get_or_insert_with(|| zones::CpuHeat::open(self.heat_file.clone()));
+            self.cpu_read = Some((Instant::now(), zones.read(cpu)));
+        }
+        let cpu_read = self.cpu_read.filter(|_| temps != Temps::Off).map(|(_, read)| read);
+        let cpu_name = self.cpu_heat.as_ref().filter(|_| temps != Temps::Off).and_then(zones::CpuHeat::name);
+        let cpu_heat = cpu_read.and_then(Result::ok);
 
         let top_apps = if with_apps {
             if self.apps_at.is_none_or(|at| at.elapsed() >= APPS_EVERY) {
@@ -395,7 +579,19 @@ impl Sampler {
             self.apps = Vec::new();
             Vec::new()
         };
-        Some(SystemLoad { cpu, ram_used_gb, ram_total_gb, gpu, gpus, top_apps, demo: false })
+        Some(SystemLoad {
+            cpu,
+            cpu_temp: cpu_heat.map(|h| h.degrees),
+            cpu_hot: cpu_heat.is_some_and(|h| h.hot),
+            cpu_no_temp: cpu_read.and_then(Result::err),
+            cpu_name,
+            ram_used_gb,
+            ram_total_gb,
+            gpu,
+            gpus,
+            top_apps,
+            demo: false,
+        })
     }
 }
 
@@ -520,52 +716,6 @@ pub fn gpu_by_luid_from(samples: &[(&str, f64)]) -> HashMap<String, f64> {
     out
 }
 
-struct GpuAdapter {
-    name: String,
-    luid: String,
-    adapter: IDXGIAdapter3,
-    dedicated: u64,
-}
-
-impl GpuAdapter {
-    fn info(&self, util: &HashMap<String, f64>) -> Option<GpuInfo> {
-        let mut mem = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-        unsafe { self.adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut mem) }.ok()?;
-        // Ayrı kartta VRAM = ayrılmış bellek; tümleşik kartta paylaşılan bellek bütçesi.
-        let total = if self.dedicated >= 512 * 1024 * 1024 { self.dedicated } else { mem.Budget };
-        let gb = |bytes: u64| (bytes as f64 / GIB * 10.0).round() / 10.0;
-        Some(GpuInfo {
-            name: self.name.clone(),
-            util: util.get(&self.luid).copied().unwrap_or(0.0),
-            vram_used_gb: gb(mem.CurrentUsage),
-            vram_total_gb: gb(total.max(mem.CurrentUsage)),
-        })
-    }
-}
-
-/// Yazılım (Microsoft Basic Render) kartları dışında DXGI kartları. Hata olursa boş liste: widget yalnız CPU/RAM gösterir.
-fn list_adapters() -> Vec<GpuAdapter> {
-    let mut out = Vec::new();
-    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return out };
-    let mut index = 0;
-    while let Ok(adapter) = unsafe { factory.EnumAdapters1(index) } {
-        index += 1;
-        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { continue };
-        if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
-            continue;
-        }
-        let Ok(adapter3) = adapter.cast::<IDXGIAdapter3>() else { continue };
-        let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
-        out.push(GpuAdapter {
-            name: String::from_utf16_lossy(&desc.Description[..len]).trim().to_owned(),
-            luid: format!("0x{:08x}_0x{:08x}", desc.AdapterLuid.HighPart as u32, desc.AdapterLuid.LowPart),
-            adapter: adapter3,
-            dedicated: desc.DedicatedVideoMemory as u64,
-        });
-    }
-    out
-}
-
 /// Süreç örneklerini ada göre toplar ("chrome", "chrome#1"…), en çok bellek kullanan `limit` tanesi.
 pub fn top_apps_from(samples: &[(&str, i64)], limit: usize) -> Vec<AppUsage> {
     // Uygulama sayılmayan sistem süreçleri. svchost onlarca ayrı hizmetin toplamıdır; tek satırda yanıltır.
@@ -659,6 +809,73 @@ mod tests {
     }
 
     #[test]
+    fn desktop_temperatures_are_read_every_ten_seconds() {
+        let secs = |n| Some(Duration::from_secs(n));
+        assert!(Temps::Slow.due(None, false), "ilk ölçüm beklemez");
+        assert!(!Temps::Slow.due(secs(8), false) && Temps::Slow.due(secs(10), false));
+        assert!(Temps::Slow.due(secs(2), true), "bölge aranırken her ölçüm");
+        assert!(Temps::Live.due(secs(1), false), "çekmece açıkken her ölçüm");
+        for off in [Temps::Off, Temps::Keep] {
+            assert!(!off.due(None, true) && !off.due(secs(60), false), "gösteren ya da gören yok");
+        }
+    }
+
+    #[test]
+    fn only_the_drawer_and_the_desktop_can_ask_for_temperatures() {
+        assert_eq!(with_window(0, DESKTOP, true, true), DESKTOP | DESKTOP_TEMPS);
+        assert_eq!(with_window(DESKTOP | DESKTOP_TEMPS | DRAWER | TEMPS, DESKTOP, true, false), DESKTOP | DRAWER | TEMPS, "çekmeceninki kalır");
+        assert_eq!(with_window(DESKTOP | DESKTOP_TEMPS | DRAWER | TEMPS, DRAWER, false, false), DESKTOP | DESKTOP_TEMPS, "masaüstününki kalır");
+        assert_eq!(with_window(DESKTOP | DESKTOP_TEMPS, DESKTOP, false, true), 0, "widget kaldırıldı");
+        assert_eq!(with_window(0, DRAWER, true, true), DRAWER | TEMPS);
+        assert_eq!(with_window(1 | DRAWER | TEMPS, DRAWER, true, false), 1 | DRAWER, "çekmece başka görünüme geçti");
+        assert_eq!(with_window(1 | DRAWER | TEMPS, DRAWER, false, true), 1, "çekmece kapandı");
+        assert_eq!(with_window(0, MENU, true, true), MENU, "başka pencere isteyemez");
+        assert_eq!(with_window(DRAWER | TEMPS | MENU, MENU, false, false), DRAWER | TEMPS, "başka pencere kapatamaz");
+    }
+
+    #[test]
+    fn temperature_fields_are_sent_only_when_read() {
+        let gpu = GpuInfo {
+            name: "Kart".into(),
+            util: 1.5,
+            vram_used_gb: 1.0,
+            vram_total_gb: 4.0,
+            temp: None,
+            hot: false,
+            no_temp: None,
+            rail: false,
+        };
+        let load = SystemLoad {
+            cpu: 5.5,
+            cpu_temp: None,
+            cpu_hot: false,
+            cpu_no_temp: None,
+            cpu_name: None,
+            ram_used_gb: 1.5,
+            ram_total_gb: 2.0,
+            gpu: None,
+            gpus: vec![gpu.clone()],
+            top_apps: Vec::new(),
+            demo: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&load).unwrap(),
+            r#"{"cpu":5.5,"ramUsedGb":1.5,"ramTotalGb":2.0,"gpu":null,"gpus":[{"name":"Kart","util":1.5,"vramUsedGb":1.0,"vramTotalGb":4.0}],"topApps":[],"demo":false}"#
+        );
+        let gpus = vec![GpuInfo { temp: Some(61), hot: true, rail: true, ..gpu }];
+        let load = SystemLoad { cpu_temp: Some(95), cpu_hot: true, cpu_name: Some("İşlemci".into()), gpus, ..load };
+        let json = serde_json::to_value(&load).unwrap();
+        assert!(json["cpuTemp"] == 95 && json["cpuHot"] == true && json["cpuName"] == "İşlemci", "{json}");
+        let card = &json["gpus"][0];
+        assert!(card["temp"] == 61 && card["hot"] == true && card["rail"] == true, "{card}");
+        let asleep = GpuInfo { no_temp: Some(NoTemp::Asleep), ..load.gpus[0].clone() };
+        let load = SystemLoad { cpu_no_temp: Some(NoTemp::Searching), gpus: vec![asleep], ..load };
+        let json = serde_json::to_value(&load).unwrap();
+        assert!(json["cpuNoTemp"] == "searching" && json["gpus"][0]["noTemp"] == "asleep", "{json}");
+        assert_eq!(serde_json::to_value(NoTemp::Missing).unwrap(), "missing");
+    }
+
+    #[test]
     fn away_after_a_minute_without_input_or_when_locked() {
         assert!(!is_away(0, false));
         assert!(!is_away(AWAY_MS - 1, false));
@@ -714,9 +931,9 @@ mod tests {
     /// Bu bilgisayarın gerçek sayaçlarını okur (Windows'a özgü proje).
     #[test]
     fn real_counters_are_readable() {
-        let mut sampler = Sampler::new();
+        let mut sampler = Sampler::new(None);
         std::thread::sleep(Duration::from_millis(500));
-        let load = sampler.sample(true, true).expect("PDH sorgusu açılmalı");
+        let load = sampler.sample(true, Extra::Cards(Temps::Live)).expect("PDH sorgusu açılmalı");
         println!(
             "cpu=%{:.1} ram={}/{} GB gpu={:?} uygulamalar={:?}",
             load.cpu,
@@ -727,7 +944,9 @@ mod tests {
         );
         assert!((0.0..=100.0).contains(&load.cpu));
         assert!(load.ram_total_gb > 0.5);
-        println!("gpus={:?}", load.gpus);
+        println!("işlemci={:?} {:?}° {:?} gpus={:?}", load.cpu_name, load.cpu_temp, load.cpu_no_temp, load.gpus);
+        assert_ne!(load.cpu_temp.is_some(), load.cpu_no_temp.is_some(), "derece yoksa nedeni var");
+        assert_eq!(load.gpus.iter().filter(|g| g.rail).count(), load.gpus.len().min(1), "rayda tek kart");
         assert!(!load.top_apps.is_empty());
     }
 

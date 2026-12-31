@@ -1,8 +1,10 @@
 //! Widget çentiği: her ekranın seçilen kenarında (sağ ya da sol) hep görünen küçük çıkıntı. Üzerine gidince (ya da
 //! tıklayınca) çekmece o kenardan açılır; yukarı/aşağı sürüklenince yüksekliği değişir ve hatırlanır.
 //!
-//! - İki biçim: "slim" yalnız ince siyah çıkıntı; "shortcuts" en çok dört simge ve sayı (yapılacaklar, müzik, sayaç,
+//! - İki biçim: "slim" yalnız ince, ada renginde çıkıntı; "shortcuts" en çok dört simge ve sayı (yapılacaklar, müzik, sayaç,
 //!   su), üzerine gelinen tek widget açılır. Modülü kapalı olanın simgesi yoktur; hepsi kapalıysa ince biçim çizilir.
+//! - Çentik ray açıyorsa (`Kind::rail`) biçim ayarı beklemede kalır: ortasında nokta olan kısa, siyah bir çıkıntı. AI
+//!   geçişinde onay ya da cevap bekleyen varken nokta sarıdır. Açık ray çıkıntının üstünü örter ve ona toplanarak kapanır.
 //! - WebView değildir: ekran başına bir küçük katmanlı Win32 penceresi. Saydam pikseller tıklamayı alttaki uygulamaya
 //!   geçirir, yalnız çizilen şekil fareyi alır.
 //! - Tek iş parçacığı, Windows mesajlarıyla çalışır (fare yoklaması yok). Yarım saniyede bir yalnız "bu ekranda tam
@@ -32,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
+use super::kind::Kind;
 use crate::display::Monitor;
 use crate::settings::Settings;
 use crate::win::{self, Hwnd, Rect};
@@ -47,15 +50,22 @@ const SLIDE_MS: u64 = 200;
 const SLOP: f64 = 5.0;
 
 // Ölçüler (mantıksal px, design/secilen-dock-widget-ada.html).
-const SLIM_W: f64 = 12.0;
+const SLIM: Body = Body { w: 12.0, radius: 6.0, shoulder: 7.0 };
 const SLIM_H: f64 = 124.0;
 /// Kısayollar gövdesinin genişliği; çekmece bunun yanında açılır.
 pub const BAR_W: f64 = 42.0;
 const BAR_PAD: f64 = 5.0;
 const CELL_H: f64 = 41.5;
-const RADIUS: f64 = 13.0;
 /// Gövdenin kenara bağlandığı içbükey omuz.
 const SHOULDER: f64 = 12.0;
+const BAR: Body = Body { w: BAR_W, radius: 13.0, shoulder: SHOULDER };
+/// Rayın kapalı hâli ve omuzlarıyla boyu. Sayfa rayı bu şekilden büyütür, kapatırken tam buna toplar: ölçüler ve nokta
+/// iki yerde aynı olmalı.
+const NUB: Body = Body { w: 14.0, radius: 7.0, shoulder: 8.0 };
+const NUB_H: f64 = 60.0;
+/// Noktanın ortasının kenardan uzaklığı ve yarıçapı.
+const DOT_AT: f64 = 7.0;
+const DOT_R: f64 = 3.0;
 /// Çentik ile kullanılabilir alanın üst/alt sınırı arası.
 const MARGIN: f64 = 16.0;
 
@@ -89,6 +99,8 @@ impl Cell {
 /// Çentiğin ayarlardan gelen hâli.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
+    /// Üzerine gelince ne açılır.
+    pub kind: Kind,
     pub side: Side,
     /// Kısayollar biçimindeki simgeler; boşsa ince biçim.
     pub cells: Vec<Cell>,
@@ -103,10 +115,13 @@ pub struct Config {
 impl Config {
     pub fn read(s: &Settings) -> Config {
         let (f, m) = (&s.features, &s.modules);
+        let kind = Kind::of(s);
+        let shortcuts = f.notch_style == "shortcuts" && !kind.rail();
         let cells = [(Cell::Todos, m.today), (Cell::Music, m.music), (Cell::Timer, m.today), (Cell::Water, f.water)];
         Config {
+            kind,
             side: if f.notch_side == "left" { Side::Left } else { Side::Right },
-            cells: if f.notch_style == "shortcuts" { cells.into_iter().filter(|(_, on)| *on).map(|(c, _)| c).collect() } else { Vec::new() },
+            cells: if shortcuts { cells.into_iter().filter(|(_, on)| *on).map(|(c, _)| c).collect() } else { Vec::new() },
             y: f.notch_y,
             desktop_only: f.drawer_scope == "desktop",
             animate: s.island.motion != "off",
@@ -118,7 +133,8 @@ impl Config {
     /// Pencerenin boyu (mantıksal px).
     pub fn size(&self) -> (f64, f64) {
         match self.cells.len() {
-            0 => (SLIM_W, SLIM_H),
+            0 if self.kind.rail() => (NUB.w, NUB_H),
+            0 => (SLIM.w, SLIM_H),
             n => (BAR_W, 2.0 * (BAR_PAD + SHOULDER) + CELL_H * n as f64),
         }
     }
@@ -219,6 +235,9 @@ struct Palette {
 }
 const TEXT: Rgb = [232.0, 232.0, 236.0];
 const TEXT_2: Rgb = [177.0, 182.0, 196.0];
+const WHITE: Rgb = [255.0; 3];
+/// `--amber`
+const AMBER: Rgb = [255.0, 200.0, 87.0];
 /// `--surface-3`: beyazın bu kadarı.
 const HOVER_FILL: f64 = 0.115;
 
@@ -232,6 +251,11 @@ impl Palette {
             },
         }
     }
+}
+
+/// Çıkıntıdaki nokta: beyaz, yalnız AI geçişinde `waiting` iken sarı. Widget çentiğinde nokta yok.
+fn dot(kind: Kind, waiting: bool) -> Option<Rgb> {
+    kind.rail().then_some(if kind == Kind::Ai && waiting { AMBER } else { WHITE })
 }
 
 fn cubic(p: [(f64, f64); 4], out: &mut Vec<(f64, f64)>) {
@@ -285,33 +309,28 @@ fn segment_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
 }
 
-/// İnce çentiğin `y` yüksekliğindeki eni: gövde ve omuz tek eğri.
-fn slim_reach(y: f64) -> f64 {
-    let y = y.min(SLIM_H - y);
-    if y >= 30.0 {
-        return SLIM_W;
-    }
-    // Eğri (kenardan uzaklık, y): (0,0) (0,15) (12,13) (12,30); y, t ile artar.
-    let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..24 {
-        let t: f64 = (lo + hi) / 2.0;
-        let u = 1.0 - t;
-        if 3.0 * u * u * t * 15.0 + 3.0 * u * t * t * 13.0 + t * t * t * 30.0 < y { lo = t } else { hi = t }
-    }
-    SLIM_W * (3.0 * (1.0 - lo) * lo * lo + lo * lo * lo)
+/// Ekran kenarından çıkan yuvarlak köşeli gövde.
+#[derive(Clone, Copy)]
+struct Body {
+    w: f64,
+    radius: f64,
+    shoulder: f64,
 }
 
-/// Kısayollar gövdesinin `y` yüksekliğindeki eni (`h`: omuzlarla birlikte boy).
-fn bar_reach(y: f64, h: f64) -> f64 {
-    let y = y.min(h - y);
-    if y < SHOULDER {
-        // Omuz: içbükey çeyrek daire, kenara teğet.
-        SHOULDER - (SHOULDER * SHOULDER - y * y).max(0.0).sqrt()
-    } else if y < SHOULDER + RADIUS {
-        let d = SHOULDER + RADIUS - y;
-        BAR_W - RADIUS + (RADIUS * RADIUS - d * d).max(0.0).sqrt()
-    } else {
-        BAR_W
+impl Body {
+    /// `y` yüksekliğindeki eni (`h`: omuzlarla birlikte boy).
+    fn reach(&self, y: f64, h: f64) -> f64 {
+        let Body { w, radius, shoulder } = *self;
+        let y = y.min(h - y).max(0.0);
+        if y < shoulder {
+            // Omuz: içbükey çeyrek daire, kenara teğet.
+            shoulder - (shoulder * shoulder - y * y).max(0.0).sqrt()
+        } else if y < shoulder + radius {
+            let d = shoulder + radius - y;
+            w - radius + (radius * radius - d * d).max(0.0).sqrt()
+        } else {
+            w
+        }
     }
 }
 
@@ -354,24 +373,40 @@ struct Mask {
 }
 
 /// Çentiğin tam (kaymamış) görüntüsü. `texts` simgelerle aynı sırada; `active`: üzerinde durulan ya da açık olan.
-fn render(config: &Config, scale: f64, texts: &[Mask], active: Option<usize>) -> (i32, i32, Vec<u32>) {
+fn render(config: &Config, scale: f64, texts: &[Mask], active: Option<usize>, dot: Option<Rgb>) -> (i32, i32, Vec<u32>) {
     let (lw, lh) = config.size();
     let (w, h) = ((lw * scale).round() as i32, (lh * scale).round() as i32);
-    let slim = config.cells.is_empty();
+    let (fw, fh) = (f64::from(w), f64::from(h));
+    let (slim, nub) = (config.cells.is_empty(), config.kind.rail());
     let mut c = Canvas { w, h, px: vec![[0.0; 4]; (w * h) as usize] };
-    let color = if slim { [0.0; 3] } else { config.palette.island };
+    // Ray her temada siyahtır; çekmece ada rengindedir, ince çıkıntı ona karışsın.
+    let color = if nub { [0.0; 3] } else { config.palette.island };
+    // Pikselin ekran kenarından uzaklığı (fiziksel px).
+    let from_edge = |x: f64| if config.side == Side::Right { fw - x } else { x };
     const SUB: i32 = 4;
     for y in 0..h {
         for x in 0..w {
             let mut hits = 0;
             for s in 0..SUB * SUB {
-                let at = |v: i32, sub: i32, size: i32, full: f64| (f64::from(v) + (f64::from(sub) + 0.5) / f64::from(SUB)) / f64::from(size) * full;
-                let py = at(y, s / SUB, h, lh);
-                let px = at(x, s % SUB, w, lw);
-                let from_edge = if config.side == Side::Right { lw - px } else { px };
-                hits += i32::from(from_edge <= if slim { slim_reach(py) } else { bar_reach(py, lh) });
+                let at = |v: i32, sub: i32| f64::from(v) + (f64::from(sub) + 0.5) / f64::from(SUB);
+                let (px, py) = (from_edge(at(x, s % SUB)), at(y, s / SUB));
+                hits += i32::from(if slim {
+                    // Kapanan ray ya da çekmece (sayfa) son karede bununla üst üste gelir: boy tam piksele esnetilmez.
+                    px / scale <= if nub { NUB } else { SLIM }.reach((py - fh / 2.0) / scale + lh / 2.0, lh)
+                } else {
+                    let py = py / fh * lh;
+                    px / fw * lw <= BAR.reach(py, lh)
+                });
             }
             c.over(x, y, color, f64::from(hits) / f64::from(SUB * SUB));
+        }
+    }
+    if let Some(ink) = dot {
+        for y in 0..h {
+            for x in 0..w {
+                let d = (from_edge(f64::from(x) + 0.5) - DOT_AT * scale).hypot(f64::from(y) + 0.5 - fh / 2.0);
+                c.over(x, y, ink, (0.5 + DOT_R * scale - d).clamp(0.0, 1.0));
+            }
         }
     }
     for (i, cell) in config.cells.iter().enumerate() {
@@ -509,6 +544,10 @@ pub const LOOK: usize = 4;
 const SCREENS: usize = 8;
 /// Windows fareyi bizden aldı.
 const LOST: usize = 16;
+/// Noktanın rengi değişti.
+const DOT: usize = 32;
+/// Ray, imleç çıkıntının üstündeyken kapandı.
+pub const STAY: usize = 64;
 
 /// Çalışan çentiğin iş parçacığı (yoksa 0).
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -516,6 +555,8 @@ static THREAD: AtomicU32 = AtomicU32::new(0);
 static OVER: AtomicBool = AtomicBool::new(false);
 /// Kısayollar biçimi çizili: sayı haberleri yalnız o zaman gönderilir.
 static WANTS_DATA: AtomicBool = AtomicBool::new(false);
+/// Onay ya da cevap bekleyen oturum var.
+static WAITING: AtomicBool = AtomicBool::new(false);
 
 pub fn poke(what: usize) {
     let id = THREAD.load(Ordering::Acquire);
@@ -527,6 +568,12 @@ pub fn poke(what: usize) {
 
 pub fn over() -> bool {
     OVER.load(Ordering::Acquire)
+}
+
+pub fn waiting(on: bool) {
+    if WAITING.swap(on, Ordering::AcqRel) != on {
+        poke(DOT);
+    }
 }
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -577,9 +624,9 @@ impl Strip {
     }
 
     /// Yeniden çizer; görünüyorsa hemen yansır.
-    fn draw(&mut self, config: &Config, labels: &[String], active: Option<usize>) {
+    fn draw(&mut self, config: &Config, labels: &[String], active: Option<usize>, dot: Option<Rgb>) {
         let texts: Vec<Mask> = labels.iter().map(|t| text_mask(t, self.monitor.scale)).collect();
-        self.art = render(config, self.monitor.scale, &texts, active).2;
+        self.art = render(config, self.monitor.scale, &texts, active, dot).2;
         if self.shown {
             self.paint(config.side, 1.0);
         }
@@ -636,8 +683,11 @@ impl Strip {
         }
     }
 
+    /// En öne alır; bu ekranda ray açıkken almaz (sayfa çıkıntının üstünü örter, fareyi de o alır).
     fn raise(&self) {
-        win::raise_topmost(Hwnd::new(self.hwnd));
+        if !super::rail_on(&self.monitor.id) {
+            win::raise_topmost(Hwnd::new(self.hwnd));
+        }
     }
 }
 
@@ -665,8 +715,8 @@ struct Notch<'a> {
     hover: Hover,
     press: Option<Press>,
     facts: Facts,
-    /// Son çizilen yazılar ve vurgu.
-    drawn: (Vec<String>, Vec<Option<usize>>),
+    /// Son çizilen yazılar, vurgu ve nokta.
+    drawn: (Vec<String>, Vec<Option<usize>>, Option<Rgb>),
 }
 
 impl Notch<'_> {
@@ -695,16 +745,22 @@ impl Notch<'_> {
             self.strips = monitors.into_iter().filter_map(Strip::new).collect();
             self.drawn = Default::default();
         }
+        // Açık ray çıkıntıya toplanarak kapanır: çıkıntı gittiyse ya da yer değiştirdiyse eski yerinde kalmasın.
+        let mut astray = !same && super::open_view().is_some_and(|(_, kind)| kind.rail());
         for s in &mut self.strips {
             s.area = area(&s.monitor);
             let rect = self.config.place(&s.monitor, s.area);
             if rect != s.rect {
                 s.move_to(rect);
+                astray |= super::rail_on(&s.monitor.id);
             }
+        }
+        if astray {
+            super::hide_open(self.app);
         }
     }
 
-    /// Yazı ya da vurgu değiştiyse yeniden çizer.
+    /// Yazı, vurgu ya da nokta değiştiyse yeniden çizer.
     fn draw(&mut self) {
         let labels = self.labels();
         let open = super::open_cell();
@@ -715,13 +771,14 @@ impl Notch<'_> {
                 hovered.or_else(|| open.as_ref().filter(|(m, _)| *m == self.strips[i].monitor.id).and_then(|(_, id)| find(id)))
             })
             .collect();
-        if self.drawn.0 == labels && self.drawn.1 == active && self.strips.iter().all(|s| !s.art.is_empty()) {
+        let next = (labels, active, dot(self.config.kind, WAITING.load(Ordering::Acquire)));
+        if self.drawn == next && self.strips.iter().all(|s| !s.art.is_empty()) {
             return;
         }
-        for (s, a) in self.strips.iter_mut().zip(&active) {
-            s.draw(&self.config, &labels, *a);
+        for (s, a) in self.strips.iter_mut().zip(&next.1) {
+            s.draw(&self.config, &next.0, *a, next.2);
         }
-        self.drawn = (labels, active);
+        self.drawn = next;
     }
 
     /// Tam ekranda ve masaüstü düzenlenirken gizli; "yalnız masaüstünde" seçiliyse o ekranda açık bir uygulama
@@ -730,7 +787,7 @@ impl Notch<'_> {
         if self.press.is_some() {
             return;
         }
-        let mut lost = false;
+        let (mut lost, mut rail) = (false, false);
         for (i, s) in self.strips.iter_mut().enumerate() {
             let blocked = super::EDIT.load(Ordering::Acquire)
                 || win::covered(s.monitor.rect)
@@ -739,10 +796,15 @@ impl Notch<'_> {
                     && !super::notch_dragged()
                     && super::layer::app_on(s.monitor.rect));
             lost |= blocked && s.shown && self.hover.over.is_some_and(|((strip, _), _)| strip == i);
+            // İğneli kart tam ekran uygulamanın üstünde kalmasın.
+            rail |= blocked && s.shown && super::rail_on(&s.monitor.id);
             s.show(!blocked, &self.config);
         }
         if lost {
             self.forget_mouse();
+        }
+        if rail {
+            super::drawer_close(self.app);
         }
     }
 
@@ -752,16 +814,27 @@ impl Notch<'_> {
         Some((i, cell_at(f64::from(y - s.rect.top) / s.monitor.scale, self.config.cells.len())))
     }
 
-    fn open(&mut self, (strip, cell): Target) {
+    /// `pressed`: basıldı; üstünde durunca açılanda yanlış.
+    fn open(&mut self, (strip, cell): Target, pressed: bool) {
         self.hover.spend();
         // Çekmece düzenlenirken çentik onu değiştirmez.
-        if super::DRAWER_EDIT.load(Ordering::Acquire) {
+        if super::DRAWER_EDIT.load(Ordering::Acquire) || (!pressed && super::keeps(self.config.kind)) {
             return;
         }
         if let Some(s) = self.strips.get(strip) {
-            super::drawer_open(self.app, &s.monitor, cell.and_then(|c| self.config.cells.get(c)).map(|c| c.id()));
+            super::drawer_open(self.app, &s.monitor, self.config.kind, cell.and_then(|c| self.config.cells.get(c)).map(|c| c.id()));
             s.raise();
         }
+    }
+
+    /// Ray, imleç çıkıntının üstündeyken kapandı (Esc): fare ayrılıp dönene kadar yeniden açılmaz.
+    fn stay(&mut self) {
+        let Some((x, y)) = win::cursor() else { return };
+        let Some(i) = self.strips.iter().position(|s| s.shown && s.rect.contains(x, y)) else { return };
+        self.hover.enter((i, None), Instant::now());
+        self.hover.spend();
+        OVER.store(true, Ordering::Release);
+        Self::track(self.strips[i].hwnd);
     }
 
     fn mouse(&mut self, msg: &MSG) {
@@ -809,7 +882,7 @@ impl Notch<'_> {
                 let over = self.strips.get(p.strip).is_some_and(|s| s.rect.contains(x, y));
                 self.release(&p, over);
                 if !p.moved && over {
-                    self.open((p.strip, p.cell));
+                    self.open((p.strip, p.cell), true);
                 }
                 let _ = unsafe { ReleaseCapture() };
             }
@@ -869,7 +942,7 @@ pub fn run(app: &AppHandle, alive: impl Fn() -> bool) {
         if flags & CONFIG != 0 {
             let config = super::notch_now(app);
             // Kenar ya da biçim değişince açık çekmece eski yerinde kalmaz.
-            if (config.side, &config.cells) != (n.config.side, &n.config.cells) {
+            if (config.kind, config.side, &config.cells) != (n.config.kind, n.config.side, &n.config.cells) {
                 super::hide_open(app);
                 n.strips.clear();
             }
@@ -911,11 +984,14 @@ pub fn run(app: &AppHandle, alive: impl Fn() -> bool) {
         if flags & LOOK != 0 {
             n.strips.iter().filter(|s| s.shown).for_each(Strip::raise);
         }
+        if flags & STAY != 0 {
+            n.stay();
+        }
         if n.press.is_none()
             && n.hover.left(Instant::now()).is_some_and(|d| d.is_zero())
             && let Some((at, _)) = n.hover.over
         {
-            n.open(at);
+            n.open(at, false);
         }
         flags = 0;
         // Bekleme: tik ya da açılma anı; araya giren ileti hemen uyandırır.
@@ -963,7 +1039,10 @@ mod tests {
         Monitor { id: format!("{left}"), rect: Rect { left, top, right: left + w, bottom: top + h }, scale, primary: left == 0 }
     }
     fn config(side: Side, cells: &[Cell], y: f64) -> Config {
-        Config { side, cells: cells.to_vec(), y, desktop_only: false, animate: true, palette: Palette::of("lacivert") }
+        Config { kind: Kind::Widgets, side, cells: cells.to_vec(), y, desktop_only: false, animate: true, palette: Palette::of("lacivert") }
+    }
+    fn nub(side: Side, y: f64) -> Config {
+        Config { kind: Kind::Ai, ..config(side, &[], y) }
     }
     fn alpha(px: &[u32], w: i32, x: i32, y: i32) -> u32 {
         px[(y * w + x) as usize] >> 24
@@ -973,13 +1052,12 @@ mod tests {
     fn sits_on_the_chosen_edge_of_every_screen() {
         // İkinci ekran solda, %150 ölçekli.
         for m in [monitor(0, 0, 1920, 1080, 1.0), monitor(-2560, -200, 2560, 1440, 1.5)] {
-            for cells in [&[][..], &ALL[..]] {
-                let right = config(Side::Right, cells, 46.0).place(&m, m.rect);
-                let left = config(Side::Left, cells, 46.0).place(&m, m.rect);
+            for of in [|side| config(side, &[], 46.0), |side| config(side, &ALL, 46.0), |side| nub(side, 46.0)] {
+                let right = of(Side::Right).place(&m, m.rect);
+                let left = of(Side::Left).place(&m, m.rect);
                 assert_eq!((right.right, left.left), (m.rect.right, m.rect.left));
                 assert_eq!((right.top, right.bottom), (left.top, left.bottom));
-                let width = if cells.is_empty() { SLIM_W } else { BAR_W };
-                assert_eq!(right.right - right.left, (width * m.scale).round() as i32);
+                assert_eq!(right.right - right.left, (of(Side::Right).size().0 * m.scale).round() as i32);
                 let center = f64::from(right.top + right.bottom) / 2.0;
                 assert!((percent(&m, center) - 46.0).abs() < 0.2, "yükseklik ekranın aynı yüzdesi");
             }
@@ -1038,15 +1116,15 @@ mod tests {
     }
 
     #[test]
-    fn slim_is_plain_black_and_lets_clicks_through_around_it() {
+    fn slim_is_one_plain_colour_and_lets_clicks_through_around_it() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
-            let (w, h, px) = render(&config(Side::Right, &[], 46.0), scale, &[], None);
-            assert_eq!((w, h), ((SLIM_W * scale).round() as i32, (SLIM_H * scale).round() as i32));
-            assert!(px.iter().all(|p| p & 0x00FF_FFFF == 0), "siyahtan başka renk yok");
+            let (w, h, px) = render(&config(Side::Right, &[], 46.0), scale, &[], None, None);
+            assert_eq!((w, h), ((SLIM.w * scale).round() as i32, (SLIM_H * scale).round() as i32));
+            assert!(px.iter().filter(|p| *p >> 24 == 255).all(|p| *p == 0xFF0A_1020), "çekmecenin renginden başka renk yok");
             assert_eq!(alpha(&px, w, 0, h / 2), 255);
             assert_eq!((alpha(&px, w, 0, 0), alpha(&px, w, 0, h - 1)), (0, 0), "köşeler saydam: tıklama alttaki uygulamaya geçer");
             // Sol kenarda ayna görüntüsü.
-            let (_, _, left) = render(&config(Side::Left, &[], 46.0), scale, &[], None);
+            let (_, _, left) = render(&config(Side::Left, &[], 46.0), scale, &[], None, None);
             for y in 0..h {
                 for x in 0..w {
                     assert!(alpha(&px, w, x, y).abs_diff(alpha(&left, w, w - 1 - x, y)) <= 1);
@@ -1060,12 +1138,12 @@ mod tests {
         let c = config(Side::Right, &ALL, 46.0);
         let texts: Vec<Mask> = ["5", "çalar", "25", "4"].iter().map(|t| text_mask(t, 1.0)).collect();
         assert!(texts.iter().all(|t| t.px.iter().any(|p| *p > 0.5)), "yazı çizildi");
-        let (w, h, px) = render(&c, 1.0, &texts, None);
+        let (w, h, px) = render(&c, 1.0, &texts, None, None);
         assert_eq!((w, h), (42, 200));
         assert_eq!(px[(100 * w + 1) as usize], 0xFF0A_1020, "zemin ada rengi");
         assert_eq!(alpha(&px, w, 0, 0), 0);
         assert!(px.iter().all(|p| [p >> 16, p >> 8, *p].iter().all(|v| v & 0xFF <= p >> 24)), "ön çarpımlı");
-        let (_, _, on) = render(&c, 1.0, &texts, Some(1));
+        let (_, _, on) = render(&c, 1.0, &texts, Some(1), None);
         let changed: Vec<i32> = (0..h).filter(|y| (0..w).any(|x| px[(y * w + x) as usize] != on[(y * w + x) as usize])).collect();
         let cell = (SHOULDER + BAR_PAD + CELL_H) as i32;
         assert!(!changed.is_empty() && changed.iter().all(|y| (cell..=cell + CELL_H as i32 + 1).contains(y)), "yalnız o simge değişir");
@@ -1073,7 +1151,7 @@ mod tests {
 
     #[test]
     fn sliding_stays_inside_the_window() {
-        let (w, h, px) = render(&config(Side::Right, &[], 46.0), 1.0, &[], None);
+        let (w, h, px) = render(&config(Side::Right, &[], 46.0), 1.0, &[], None, None);
         assert_eq!(shifted(&px, w, Side::Right, 1.0), px);
         for side in [Side::Left, Side::Right] {
             assert!(shifted(&px, w, side, 0.0).iter().all(|p| *p == 0));
@@ -1096,5 +1174,61 @@ mod tests {
             assert!(base.contains(&format!("--{name}: #{r:02x}{g:02x}{b:02x}")), "{name}");
         }
         assert!(base.contains(&format!("--surface-3: rgb(255 255 255 / {HOVER_FILL})")));
+        let [r, g, b] = AMBER.map(|v| v as u8);
+        assert!(base.contains(&format!("--amber: #{r:02x}{g:02x}{b:02x}")), "bekleyen onayın noktası");
+    }
+
+    #[test]
+    fn rail_takes_over_the_shape_and_gives_it_back() {
+        let mut s = Settings::default();
+        (s.modules.agents, s.modules.today, s.modules.music, s.features.water) = (true, true, true, true);
+        s.features.notch_style = "shortcuts".into();
+        let bar = Config::read(&s);
+        assert_eq!((bar.kind, bar.cells.len(), bar.offset()), (Kind::Widgets, 4, BAR_W));
+        s.features.drawer_kind = "ai".into();
+        let rail = Config::read(&s);
+        assert_eq!((rail.kind, rail.cells.len(), rail.offset(), rail.size()), (Kind::Ai, 0, 0.0, (14.0, 60.0)));
+        s.modules.agents = false;
+        assert_eq!(Config::read(&s), bar, "AI kapalıyken çentik eski hâlinde");
+    }
+
+    #[test]
+    fn nub_is_black_with_one_dot_and_lets_clicks_through_around_it() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let white = dot(Kind::Ai, false);
+            let (w, h, px) = render(&nub(Side::Right, 46.0), scale, &[], None, white);
+            assert_eq!((w, h), ((14.0 * scale).round() as i32, (60.0 * scale).round() as i32));
+            assert_eq!((alpha(&px, w, 0, 0), alpha(&px, w, 0, h - 1)), (0, 0), "köşeler saydam: tıklama alttaki uygulamaya geçer");
+            assert_eq!(alpha(&px, w, w - 1, h / 2), 255, "kenara bitişik");
+            // Nokta ortada, 6 px; dışında siyahtan başka renk yok.
+            let (cx, cy) = (f64::from(w) - 7.0 * scale, f64::from(h) / 2.0);
+            let ink = |x: i32, y: i32| px[(y * w + x) as usize] & 0x00FF_FFFF;
+            for y in 0..h {
+                for x in 0..w {
+                    let d = (f64::from(x) + 0.5 - cx).hypot(f64::from(y) + 0.5 - cy);
+                    if d <= 3.0 * scale - 0.5 {
+                        assert_eq!(ink(x, y), 0x00FF_FFFF, "{scale}: {x},{y}");
+                    } else if d >= 3.0 * scale + 0.5 {
+                        assert_eq!(ink(x, y), 0, "{scale}: {x},{y}");
+                    }
+                }
+            }
+            // Sol kenarda ayna görüntüsü.
+            let (_, _, left) = render(&nub(Side::Left, 46.0), scale, &[], None, white);
+            for y in 0..h {
+                for x in 0..w {
+                    let (a, b) = (px[(y * w + x) as usize], left[(y * w + w - 1 - x) as usize]);
+                    assert!([24, 16, 8, 0].iter().all(|n| (a >> n & 0xFF).abs_diff(b >> n & 0xFF) <= 1), "{scale}: {x},{y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dot_turns_amber_only_while_the_ai_waits() {
+        assert_eq!([dot(Kind::Widgets, false), dot(Kind::Widgets, true)], [None; 2], "widget çentiği değişmez");
+        assert_eq!((dot(Kind::Ai, false), dot(Kind::Ai, true)), (Some(WHITE), Some(AMBER)));
+        let (w, h, px) = render(&nub(Side::Right, 46.0), 1.0, &[], None, dot(Kind::Ai, true));
+        assert_eq!(px[(h / 2 * w + w - 7) as usize], 0xFFFF_C857);
     }
 }

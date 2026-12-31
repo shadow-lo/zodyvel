@@ -8,16 +8,14 @@
 //!   (`{6D809377-…}\WindowsApps\…` gibi); `SHGetKnownFolderPath` ile açılır.
 //! - **Tıklama**: UI Automation. Görev çubuğu gizliyken (`SW_HIDE`) `Shell_TrayWnd`'nin kendi öğesi çocuksuz görünür,
 //!   ama alt pencere `Windows.UI.Composition.DesktopWindowContentBridge` ağacı tam verir: öne çıkarılmış simgeler
-//!   (`NotifyItemIcon`), taşma düğmesi ve sistem düğmeleri (`SystemTrayIcon`). Taşmadaki simgeler yalnız taşma
-//!   penceresi (`TopLevelWindowForOverflowXamlIsland`) açıkken ağaçta vardır; kapalıyken öğeler sanallaştırılır.
-//!   - Sol tık: `Invoke` deseni (uygulamaya sol tık gider; denendi: Discord ana penceresi açıldı).
-//!   - Sağ tık: öğeye `SetFocus` + klavyeden Shift+F10 (bağlam menüsü tuşu). Denendi: Discord'un tepsi menüsü açıldı.
-//!     Sentetik fare tıkı gerekmedi.
-//!   - **Taşmadaki simgenin sağ tıkı Windows'un çekmecesini kendiliğinden açmaz** (21.12): uygulamanın menüsü
-//!     yalnız o çekmece açıkken çağrılabildiği için önce kendi kısa menümüz çıkar (`own_menu`); uygulamanın kendi
-//!     menüsü oradan, bilerek istenir. Çekmeceyi saydam yapıp gizlice açmak denenmedi ve seçilmedi: o sırada
-//!     çökersek Gezgin'in çekmecesi görünmez kalırdı.
-//!   - Taşmadaki simge için önce taşma düğmesine `Invoke` (pencere görünür biçimde açılır), öğeler ~25 ms'de gelir.
+//!   (`NotifyItemIcon`), taşma düğmesi ve sistem düğmeleri (`SystemTrayIcon`). Çekmecedeki (taşma) simgeler için de
+//!   aynısı geçerli. Tıkın nasıl iletildiği `press.rs`'te.
+//!   - Sol tık: uygulamanın kendi sol tıkı; Steam menüsünü, Discord penceresini açar (31.12). Yanıt gelmezse
+//!     açık penceresi öne alınır, o da yoksa uygulama başlatılır (`open_app`).
+//!   - Sağ tık: uygulamanın kendi menüsü, Windows'un çekmecesi görünmeden (31.12). Menü gelmezse kısa menümüz
+//!     (`own_menu`) açılır; Shift basılıyken doğrudan o.
+//!   - `click_icon` eski yoldur: Windows'un çekmecesini görünür açar, sağ tık yerine Shift+F10 basar. Yalnız sessiz yol
+//!     simgeyi bulamazsa ve istek açıkça uygulamanın menüsü ya da penceresiyse kullanılır.
 //!
 //! Her UIA işi kendi kısa ömürlü iş parçacığında (MTA) yapılır: Gezgin yanıt vermezse çağıran kilitlenmez.
 //!
@@ -44,9 +42,10 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
-    TreeScope_Descendants, UIA_InvokePatternId,
+    CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
+    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_InvokePatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
@@ -58,6 +57,8 @@ use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 
 use serde::Serialize;
 use tauri::{AppHandle, WebviewWindow};
+use super::Hold;
+use super::press::{self, Before};
 use crate::lang::tr;
 
 const KAYIT: &str = r"Control Panel\NotifyIconSettings";
@@ -68,6 +69,13 @@ const TASMA_BEKLE: Duration = Duration::from_millis(2000);
 
 /// Sol tıktan sonra uygulamanın penceresi için en çok bekleme.
 const PENCERE_BEKLE: Duration = Duration::from_secs(3);
+/// Uygulamanın sol tıka kendiliğinden yanıt vermesi için, çift tık süresinin üstüne tanınan pay (Steam menüsünü çift
+/// tık olmadığını anlayınca açar, ölçülen 0,15-0,2 sn). "^" paneli de en çok bu kadar açık kalır.
+const YANIT_PAYI: Duration = Duration::from_millis(600);
+/// Sağ tıktan sonra uygulamanın menüsü için en çok bekleme; gelmezse kısa menümüz açılır.
+const MENU_BEKLE: Duration = Duration::from_millis(1500);
+/// Menü kapanınca odak bu kadar sonra geri verilir: seçilen satır hemen ardından pencere açabilir.
+const ODAK_BEKLE: Duration = Duration::from_millis(350);
 
 /// Arka plan programı çalışırken tepside simgesi olmayan sürücü araçları: yerine, kuruluysa, uygulamaları gösterilir.
 /// (NVIDIA'nın tepsi simgesi kapatılabiliyor; programın kendisi başlatılsa da pencere açmaz.)
@@ -202,14 +210,15 @@ pub async fn dock_tray_list(app: AppHandle, since: Option<u64>) -> Result<TrayLi
     .map_err(|e| e.to_string())
 }
 
-/// Dock'taki tepsi simgesine sol/sağ tık. Sol tık: `open_app`. Sağ tık: görünür simgede Gezgin'in aynı düğmesine
-/// iletilir (UIA), taşmadakinde kendi kısa menümüz açılır.
+/// Dock'taki tepsi simgesine sol/sağ tık. Sol tık: `open_app`. Sağ tık: uygulamanın kendi menüsü (`app_menu`); gelmezse
+/// ya da `short` ise (Shift basılı) kısa menümüz.
 #[tauri::command]
 pub async fn dock_tray_click(
     app: AppHandle,
     window: WebviewWindow,
     id: String,
     right: bool,
+    short: Option<bool>,
     left: Option<f64>,
     width: Option<f64>,
 ) -> Result<(), String> {
@@ -220,59 +229,146 @@ pub async fn dock_tray_click(
         if right && super::toggled_off(&app, &format!("menu:tray:{id}")) {
             return Ok(());
         }
-        let icon = find(&id).ok_or(tr("Simge bulunamadı."))?;
-        if !right {
-            return open_app(&app, &icon).or_else(|_| {
-                failed(&app, &icon, tr("Açılamadı, yeniden dene"), left.zip(width).map(|(left, width)| (window, left, width)))
-            });
-        }
-        if icon.promoted && click_icon(&icon, Click::Right, false).is_ok() {
+        if !right && repeated(&id) {
             return Ok(());
         }
+        let icon = find(&id).ok_or(tr("Simge bulunamadı."))?;
         // Dock'taki simgede menü simgenin üstünde, taşma panelindekinde panelin yerinde açılır.
-        super::menu::open(&app, own_menu(&icon), left.zip(width).map(|(left, width)| (window, left, width)))
+        let at = left.zip(width).map(|(left, width)| (window, left, width));
+        let hold = Hold::new(&app);
+        if !right {
+            return open_app(&icon, &hold, false).or_else(|_| failed(&app, &icon, tr("Açılamadı, yeniden dene"), at));
+        }
+        if !short.unwrap_or(false) && app_menu(&icon, &hold) == Ok(true) {
+            return Ok(());
+        }
+        super::menu::open(&app, own_menu(&icon), at)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Simgenin uygulamasını açar. Açık penceresi varsa doğrudan öne gelir: simgeye basmak yetmiyordu, Windows arkadaki
-/// uygulamanın kendini öne almasını engelliyor ve yalnız taşma penceresi görünüp kayboluyordu. Penceresi yoksa simgenin
-/// sol tıkı iletilir ve gelen pencere öne alınır. Panel en son kapanır (ön plan hakkı onun odağından gelir).
-fn open_app(app: &AppHandle, icon: &TrayIcon) -> Result<(), String> {
+/// Kullanıcının çift tık süresi (Windows ayarı, varsayılan yarım saniye).
+fn double_click() -> Duration {
+    Duration::from_millis(unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() }.into())
+}
+
+/// Aynı simgeye çift tık tek sayılır: uygulamaların çoğu ilk tıkta açılır, ikincisinde kapanırdı.
+fn repeated(id: &str) -> bool {
+    static LEFT: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    let last = LEFT.lock().unwrap_or_else(|p| p.into_inner()).replace((id.to_owned(), Instant::now()));
+    last.is_some_and(|(old, at)| old == id && at.elapsed() < double_click())
+}
+
+/// Uygulamaya öne geçme hakkı verir. Hak şu an bizde: tıklama Zodyvel'e geldi, öndeki pencere de çoğu zaman onun.
+fn allow(icon: &TrayIcon) {
     use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
-    if is_app(icon) {
-        let opened = crate::win::shell_open(&icon.path);
-        super::dock_flyout_hide(app.clone());
-        return if opened { Ok(()) } else { Err(tr("Uygulama açılamadı.").into()) };
-    }
-    let raise = || super::winwatch::windows_of(&icon.path).first().is_some_and(|&hwnd| crate::win::raise(hwnd));
-    if raise() {
-        super::dock_flyout_hide(app.clone());
-        return Ok(());
-    }
     if let Some(pid) = super::winwatch::owner_of(&icon.path) {
         let _ = unsafe { AllowSetForegroundWindow(pid) };
     }
-    super::dock_flyout_hide(app.clone());
-    // Tepside simgesi yok: basılacak düğme de yok, uygulama doğrudan başlatılır.
-    if !shown_now(icon) && launch(icon) {
-        return Ok(());
+}
+
+/// Uygulamanın kendi sağ tık menüsünü açar. `Ok(false)`: tık iletildi ama menü gelmedi; `Err`: iletilemedi.
+fn app_menu(icon: &TrayIcon, hold: &Hold) -> Result<bool, String> {
+    if is_app(icon) {
+        return Err("tepside düğmesi yok".into());
     }
-    let before = super::winwatch::on_screen();
-    if let Err(why) = click_icon(icon, Click::Left, true) {
-        return if launch(icon) { Ok(()) } else { Err(why) };
+    let before = Before::now();
+    allow(icon);
+    hold.hide_menu();
+    press::press(icon, Click::Right).inspect_err(|why| crate::debuglog::line(format!("dock tepsi: sağ tık iletilemedi: {why}")))?;
+    let opened = before.react(MENU_BEKLE, || false, || hold.close());
+    if opened {
+        before.give_back(ODAK_BEKLE);
     }
-    // Pencere başka bir sürecin (Steam) ya da küçük bir panel olabilir: ekrana yeni gelen her pencere açıldı sayılır.
-    let start = Instant::now();
-    while start.elapsed() < PENCERE_BEKLE {
-        std::thread::sleep(Duration::from_millis(100));
-        let tray = overflow_window().map(|h| h.0 as u64);
-        if raise() || super::winwatch::on_screen().iter().any(|h| !before.contains(h) && Some(*h) != tray) {
-            return Ok(());
+    Ok(opened)
+}
+
+/// Uygulamanın pencereleri, bir andaki hâliyle.
+struct Shown {
+    /// Küçültülmemiş pencereleri.
+    open: Vec<u64>,
+    /// Görev çubuğunda yanıp sönenler: Windows, öne geçmek isteyen pencereye izin vermeyince de böyle yapar.
+    flashing: Vec<u64>,
+    /// Öndeki pencere onun mu.
+    front: bool,
+}
+
+impl Shown {
+    fn of(icon: &TrayIcon) -> Self {
+        use super::winwatch;
+        use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+        let all = winwatch::windows_of(&icon.path);
+        let (front, flashing) = (winwatch::front(), winwatch::flashing());
+        Shown {
+            front: front.is_some_and(|h| all.contains(&h)),
+            flashing: all.iter().copied().filter(|h| flashing.contains(h)).collect(),
+            open: all.into_iter().filter(|h| !unsafe { IsIconic(HWND(*h as usize as *mut _)) }.as_bool()).collect(),
         }
     }
-    launch(icon);
+}
+
+#[derive(Debug, PartialEq)]
+enum Answer {
+    Wait,
+    /// Penceresi geldi ama önde değil: öne alınır.
+    Raise(u64),
+    Done,
+}
+
+/// Uygulama sol tıka penceresiyle ne yanıt verdi (saf, testli). Penceresi açıkken menüsünü açan uygulamanın (Steam)
+/// penceresine dokunulmaz, tıkla penceresini gizleyen uygulama yeniden açılmaz.
+fn answer(before: &Shown, now: &Shown) -> Answer {
+    let new = |now: &[u64], before: &[u64]| now.iter().copied().find(|h| !before.contains(h));
+    if (now.front && !before.front) || (now.open.is_empty() && !before.open.is_empty()) {
+        return Answer::Done;
+    }
+    new(&now.open, &before.open).or_else(|| new(&now.flashing, &before.flashing)).map_or(Answer::Wait, Answer::Raise)
+}
+
+/// Simgenin sol tıkını iletir: uygulama Windows'ta ne yapıyorsa onu yapar, gelen penceresi öne alınır. Hiçbir şey
+/// yapmazsa açık penceresi öne gelir, o da yoksa uygulama başlatılır. `open` (menüdeki "Aç"): açık pencere, tık
+/// iletilmeden öne gelir.
+fn open_app(icon: &TrayIcon, hold: &Hold, open: bool) -> Result<(), String> {
+    let raise = || super::winwatch::windows_of(&icon.path).first().is_some_and(|&hwnd| crate::win::raise(hwnd));
+    if is_app(icon) {
+        let opened = crate::win::shell_open(&icon.path);
+        hold.hide_menu();
+        hold.close();
+        return if opened { Ok(()) } else { Err(tr("Uygulama açılamadı.").into()) };
+    }
+    // Tepside simgesi yoksa basılacak düğme de yok.
+    if (open && raise()) || (!shown_now(icon) && (raise() || launch(icon))) {
+        hold.hide_menu();
+        hold.close();
+        return Ok(());
+    }
+    let (before, was) = (Before::now(), Shown::of(icon));
+    allow(icon);
+    hold.hide_menu();
+    if let Err(why) = press::press(icon, Click::Left) {
+        crate::debuglog::line(format!("dock tepsi: sol tık iletilemedi: {why}"));
+        hold.close();
+        if raise() {
+            return Ok(());
+        }
+        if let Err(why) = click_icon(icon, Click::Left) {
+            return if launch(icon) { Ok(()) } else { Err(why) };
+        }
+    }
+    let answered = || match answer(&was, &Shown::of(icon)) {
+        Answer::Wait => false,
+        Answer::Raise(window) => crate::win::raise(window),
+        Answer::Done => true,
+    };
+    let first = double_click() + YANIT_PAYI;
+    let opened = before.react(first, answered, || hold.close()) || {
+        hold.close();
+        raise() || before.react(PENCERE_BEKLE.saturating_sub(first), raise, || ())
+    };
+    // Başlatılan uygulamanın penceresi gecikebilir: odak o zaman daha geç geri verilir.
+    let wait = if opened || !launch(icon) { ODAK_BEKLE } else { PENCERE_BEKLE };
+    before.give_back(wait);
     Ok(())
 }
 
@@ -340,8 +436,14 @@ fn tool_of(path: &str) -> Option<usize> {
 
 /// Simge şu an Windows'un tepsisinde mi (tek simge için; liste `in_tray`'i topluca sorar).
 fn shown_now(icon: &TrayIcon) -> bool {
-    let running = pids_of(&icon.path).into_iter().map(|pid| (pid, icon.path.to_lowercase())).collect();
-    in_tray(icon, windows_by_path(&running).get(&icon.path.to_lowercase()).map_or(&[], Vec::as_slice))
+    in_tray(icon, &windows_for(icon))
+}
+
+/// Simgenin uygulamasının pencereleri (gizliler ve yalnız ileti alanlar dahil): Windows simgeyi bunlardan biriyle tanır.
+pub(super) fn windows_for(icon: &TrayIcon) -> Vec<HWND> {
+    let path = icon.path.to_lowercase();
+    let running = pids_of(&icon.path).into_iter().map(|pid| (pid, path.clone())).collect();
+    windows_by_path(&running).remove(&path).unwrap_or_default()
 }
 
 /// Yolu `path` olan çalışan süreçler. Yolu okunamayan (yönetici olarak çalışan) süreçte exe adı yeter.
@@ -397,25 +499,72 @@ fn own_menu(icon: &TrayIcon) -> super::menu::View {
 /// Kısa menüden seçim. "Aç": açık penceresi varsa öne gelir, yoksa simgenin sol tıkı iletilir.
 pub fn menu_pick(app: &AppHandle, action: &str, id: &str) -> Result<(), String> {
     let icon = find(id);
-    if action != "tray-open" || icon.is_none() {
+    // Uygulamaya geçen seçimlerde menüyü `Hold` gizler: önce uygulamaya ön plan hakkı verilir.
+    if !matches!(action, "tray-open" | "tray-own") || icon.is_none() {
         super::dock_flyout_hide(app.clone());
     }
     let icon = icon.ok_or(tr("Simge bulunamadı."))?;
+    let hold = Hold::new(app);
     match action {
-        "tray-open" => open_app(app, &icon).or_else(|_| failed(app, &icon, tr("Açılamadı, yeniden dene"), None)),
+        "tray-open" => open_app(&icon, &hold, true).or_else(|_| failed(app, &icon, tr("Açılamadı, yeniden dene"), None)),
         "tray-reveal" => {
             super::icons::reveal(&icon.path);
             Ok(())
         }
-        "tray-own" => click_icon(&icon, Click::Right, true)
+        "tray-own" => app_menu(&icon, &hold)
             .map(|_| ())
+            .or_else(|_| click_icon(&icon, Click::Right))
             .or_else(|_| failed(app, &icon, tr("Kendi menüsü açılamadı, yeniden dene"), None)),
         _ => Ok(()),
     }
 }
 
+/// Çalışan uygulamaların kayıtları.
+struct Live {
+    icons: Vec<TrayIcon>,
+    /// Simge şu an tepside mi (`icons` ile aynı sırada).
+    shown: Vec<bool>,
+    /// Yolunu Windows'un vermediği (yönetici olarak çalışan) uygulamalar, küçük harf.
+    unreadable: HashSet<String>,
+}
+
 /// Çalışan uygulamaların tepsi simgeleri. Aynı yol birden çok kayıtta olabilir (UID farklı); hepsi döner.
 pub fn list() -> Vec<TrayIcon> {
+    let Live { icons, shown, unreadable } = live();
+    let tools = missing_tools(&icons, &shown);
+    let mut out = keep_shown(icons, shown, |path| {
+        super::quit::can_quit(path) && tool_of(path).is_none() && !unreadable.contains(&path.to_lowercase())
+    });
+    out.extend(tools.into_iter().flat_map(tool_apps));
+    out
+}
+
+/// Windows'un çekmecesindeki simge ve sıradaki yeri (Windows daha yazmadıysa None).
+pub(super) struct Seated {
+    pub order: Option<usize>,
+    pub icon: TrayIcon,
+}
+
+/// Windows'un çekmecesinde olması gereken simgeler, oradaki sırayla (sırası bilinmeyenler sonda).
+pub(super) fn drawer() -> Vec<Seated> {
+    let order = reg_raw(HKEY_CURRENT_USER, KAYIT, w!("UIOrderList"), RRF_RT_REG_BINARY).map(|b| ui_order(&b)).unwrap_or_default();
+    let Live { icons, shown, .. } = live();
+    let mut out: Vec<Seated> = icons
+        .into_iter()
+        .zip(shown)
+        .filter(|(icon, shown)| *shown && !icon.promoted)
+        .map(|(icon, _)| Seated { order: order.iter().position(|id| *id == icon.id), icon })
+        .collect();
+    out.sort_by_key(|s| s.order.unwrap_or(usize::MAX));
+    out
+}
+
+/// `UIOrderList`: simge kimlikleri (64 bit), çekmecedeki sırayla (saf, testli).
+fn ui_order(bytes: &[u8]) -> Vec<String> {
+    bytes.as_chunks::<8>().0.iter().map(|id| u64::from_le_bytes(*id).to_string()).collect()
+}
+
+fn live() -> Live {
     // Dock görünürken birkaç saniyede bir çalışır: süreçlerin yalnız adı tutanları açılır, kayıtların yalnız çalışan
     // uygulamalara ait olanlarının resmi okunur.
     let mut running: HashMap<u32, String> = HashMap::new();
@@ -439,14 +588,8 @@ pub fn list() -> Vec<TrayIcon> {
         paths.iter().map(|p| live.contains(&p.to_lowercase())).collect()
     });
     let windows = windows_by_path(&running);
-    let shown: Vec<bool> =
-        icons.iter().map(|i| in_tray(i, windows.get(&i.path.to_lowercase()).map_or(&[], Vec::as_slice))).collect();
-    let tools = missing_tools(&icons, &shown);
-    let mut out = keep_shown(icons, shown, |path| {
-        super::quit::can_quit(path) && tool_of(path).is_none() && !unreadable.contains(&path.to_lowercase())
-    });
-    out.extend(tools.into_iter().flat_map(tool_apps));
-    out
+    let shown = icons.iter().map(|i| in_tray(i, windows.get(&i.path.to_lowercase()).map_or(&[], Vec::as_slice))).collect();
+    Live { icons, shown, unreadable }
 }
 
 /// Çalışan ama hiçbir simgesi tepside olmayan araçlar (`ARACLAR` sırası). Tepsi okunamadıysa boş (saf, testli).
@@ -475,13 +618,13 @@ fn keep_shown(icons: Vec<TrayIcon>, shown: Vec<bool>, opens: impl Fn(&str) -> bo
 }
 
 /// Simge şu an Windows'un tepsisinde mi (taşmadakiler dahil). Kimliği yazılmamış kayıt sorulamaz: gösterilir.
-fn in_tray(icon: &TrayIcon, windows: &[HWND]) -> bool {
+pub(super) fn in_tray(icon: &TrayIcon, windows: &[HWND]) -> bool {
     (icon.guid.is_none() && icon.uid.is_none()) || place_of(icon, windows).is_some()
 }
 
 /// Simgenin ekrandaki yeri; tepside değilse None. Simge GUID ile ya da pencere + numara ile tanınır. Taşma kapalıyken
 /// Windows gizli simge için taşma düğmesinin yerini verir.
-fn place_of(icon: &TrayIcon, windows: &[HWND]) -> Option<RECT> {
+pub(super) fn place_of(icon: &TrayIcon, windows: &[HWND]) -> Option<RECT> {
     let ask = |hwnd: HWND, id: u32, guid: GUID| {
         let which = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: hwnd, uID: id, guidItem: guid };
         unsafe { Shell_NotifyIconGetRect(&which) }.ok()
@@ -494,7 +637,7 @@ fn place_of(icon: &TrayIcon, windows: &[HWND]) -> Option<RECT> {
 }
 
 /// `a`'nın ortası `b`'nin içinde mi (saf, testli).
-fn same_place(a: &RECT, b: &RECT) -> bool {
+pub(super) fn same_place(a: &RECT, b: &RECT) -> bool {
     let (x, y) = ((a.left + a.right) / 2, (a.top + a.bottom) / 2);
     a.right > a.left && a.bottom > a.top && (b.left..b.right).contains(&x) && (b.top..b.bottom).contains(&y)
 }
@@ -754,18 +897,16 @@ pub fn buttons(open_overflow: bool) -> Vec<TrayButton> {
 #[cfg(test)]
 pub fn click(name: &str, how: Click) -> Result<String, String> {
     let name = name.to_string();
-    on_uia_thread(move |uia| unsafe { do_click(uia, &move |all| all.iter().position(|e| matches(&name_of(e), &name)), how, true) })
+    on_uia_thread(move |uia| unsafe { do_click(uia, &move |all| all.iter().position(|e| matches(&name_of(e), &name)), how) })
         .unwrap_or_else(|| Err("UIA zaman aşımı".into()))
 }
 
-/// Kayıt simgesine tık iletir: düğme ekrandaki yeriyle bulunur (adı uygulamanın o anki ipucudur, exe adıyla ilgisi
-/// olmayabilir); yer eşleşmezse ada bakılır (`match_icon`). `overflow`: görev çubuğunda yoksa Windows'un taşma penceresi
-/// açılabilir.
-pub fn click_icon(icon: &TrayIcon, how: Click, overflow: bool) -> Result<String, String> {
+/// Eski yol: Windows'un taşma penceresini görünür açar ve kayıt simgesine tık iletir. Düğme ekrandaki yeriyle bulunur
+/// (adı uygulamanın o anki ipucudur, exe adıyla ilgisi olmayabilir); yer eşleşmezse ada bakılır (`match_icon`).
+fn click_icon(icon: &TrayIcon, how: Click) -> Result<(), String> {
     let icon = icon.clone();
     on_uia_thread(move |uia| {
-        let running = pids_of(&icon.path).into_iter().map(|pid| (pid, icon.path.to_lowercase())).collect();
-        let windows = windows_by_path(&running).remove(&icon.path.to_lowercase()).unwrap_or_default();
+        let windows = windows_for(&icon);
         let find = |all: &[IUIAutomationElement]| {
             // Taşma açılırken simgeler kayar: iki ölçüm arasında kaçarsa bir iki kez daha bakılır.
             for _ in 0..4 {
@@ -783,12 +924,12 @@ pub fn click_icon(icon: &TrayIcon, how: Click, overflow: bool) -> Result<String,
             }
             find(all).or_else(|| all.iter().position(|e| match_icon(&unsafe { name_of(e) }, &icon)))
         };
-        unsafe { do_click(uia, &wanted, how, overflow) }
+        unsafe { do_click(uia, &wanted, how) }.map(|_| ())
     })
         .unwrap_or_else(|| Err("UIA zaman aşımı".into()))
 }
 
-fn on_uia_thread<T: Send + 'static>(
+pub(super) fn on_uia_thread<T: Send + 'static>(
     f: impl FnOnce(&IUIAutomation) -> T + Send + 'static,
 ) -> Option<T> {
     let (tx, rx) = mpsc::channel();
@@ -797,7 +938,7 @@ fn on_uia_thread<T: Send + 'static>(
         .spawn(move || unsafe {
             let com = CoInitializeEx(None, COINIT_MULTITHREADED);
             if let Ok(uia) =
-                CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
             {
                 let _ = tx.send(f(&uia));
             }
@@ -809,24 +950,21 @@ fn on_uia_thread<T: Send + 'static>(
     rx.recv_timeout(ZAMAN_ASIMI).ok()
 }
 
-/// Görev çubuğunun XAML adası (gizliyken de ağaç tam).
-fn taskbar_bridge() -> Option<HWND> {
+pub(super) fn taskbar() -> Option<HWND> {
+    unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() }
+}
+
+/// Pencerenin XAML adası (pencere gizliyken de ağaç tam).
+pub(super) fn bridge(window: HWND) -> Option<HWND> {
     unsafe {
-        let tray = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok()?;
         FindWindowExW(
-            Some(tray),
+            Some(window),
             None,
             w!("Windows.UI.Composition.DesktopWindowContentBridge"),
             PCWSTR::null(),
         )
         .ok()
     }
-}
-
-/// Klavye odağı görev çubuğunda mı.
-fn taskbar_in_front() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.is_ok_and(|tray| unsafe { GetForegroundWindow() } == tray)
 }
 
 /// Klavye odağı taşma penceresinde mi.
@@ -836,44 +974,31 @@ fn overflow_in_front() -> bool {
 }
 
 /// Taşma penceresi (ilk açılışta yaratılır, sonra gizlenip durur).
-fn overflow_window() -> Option<HWND> {
+pub(super) fn overflow_window() -> Option<HWND> {
     unsafe { FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), PCWSTR::null()).ok() }
 }
 
-/// Kökün altındaki, otomasyon kimliği `id` olan öğeler (ağaç küçük; koşul yerine elle süzülür).
-unsafe fn with_id(uia: &IUIAutomation, root: HWND, id: &str) -> Vec<IUIAutomationElement> {
+/// Kökün altındaki, otomasyon kimliği `id` olan öğeler (ağaç sırasıyla).
+pub(super) unsafe fn with_id(uia: &IUIAutomation, root: HWND, id: &str) -> Vec<IUIAutomationElement> {
     unsafe {
-        let mut out = Vec::new();
-        let Ok(el) = uia.ElementFromHandle(root) else {
-            return out;
+        let find = || {
+            let cond = uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(id))?;
+            uia.ElementFromHandle(root)?.FindAll(TreeScope_Descendants, &cond)
         };
-        let Ok(cond) = uia.CreateTrueCondition() else {
-            return out;
-        };
-        let Ok(all) = el.FindAll(TreeScope_Descendants, &cond) else {
-            return out;
-        };
-        for i in 0..all.Length().unwrap_or(0) {
-            if let Ok(e) = all.GetElement(i)
-                && e.CurrentAutomationId().map(|s| s == id).unwrap_or(false)
-            {
-                out.push(e);
-            }
-        }
-        out
+        let Ok(all) = find() else { return Vec::new() };
+        (0..all.Length().unwrap_or(0)).filter_map(|i| all.GetElement(i).ok()).collect()
     }
 }
 
-unsafe fn name_of(e: &IUIAutomationElement) -> String {
+pub(super) unsafe fn name_of(e: &IUIAutomationElement) -> String {
     unsafe { e.CurrentName().map(|s| s.to_string()).unwrap_or_default() }
 }
 
 /// Taşma düğmesi: görev çubuğundaki ilk `SystemTray.NormalButton` (`SystemTrayIcon` kimlikli). Adı yerele göre
 /// değişir ("Gizli Simgeleri Göster"), bu yüzden sınıf + sıra ile bulunur. Taşma kapalı ayarlıysa yoktur.
-unsafe fn chevron(uia: &IUIAutomation) -> Option<IUIAutomationElement> {
+pub(super) unsafe fn chevron(uia: &IUIAutomation) -> Option<IUIAutomationElement> {
     unsafe {
-        let bridge = taskbar_bridge()?;
-        with_id(uia, bridge, "SystemTrayIcon")
+        with_id(uia, bridge(taskbar()?)?, "SystemTrayIcon")
             .into_iter()
             .find(|e| {
                 e.CurrentClassName()
@@ -883,7 +1008,7 @@ unsafe fn chevron(uia: &IUIAutomation) -> Option<IUIAutomationElement> {
     }
 }
 
-fn overflow_visible() -> bool {
+pub(super) fn overflow_visible() -> bool {
     overflow_window().is_some_and(|h| {
         unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(h) }.as_bool()
     })
@@ -922,7 +1047,7 @@ unsafe fn close_overflow(uia: &IUIAutomation) {
     }
 }
 
-unsafe fn invoke(e: &IUIAutomationElement) -> windows::core::Result<()> {
+pub(super) unsafe fn invoke(e: &IUIAutomationElement) -> windows::core::Result<()> {
     unsafe {
         e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?
             .Invoke()
@@ -932,7 +1057,8 @@ unsafe fn invoke(e: &IUIAutomationElement) -> windows::core::Result<()> {
 #[cfg(test)]
 unsafe fn read_buttons(uia: &IUIAutomation, with_overflow: bool) -> Vec<TrayButton> {
     unsafe {
-        let mut out: Vec<TrayButton> = taskbar_bridge()
+        let mut out: Vec<TrayButton> = taskbar()
+            .and_then(bridge)
             .map(|b| with_id(uia, b, "NotifyItemIcon"))
             .unwrap_or_default()
             .iter()
@@ -981,33 +1107,8 @@ pub fn match_icon(button_name: &str, icon: &TrayIcon) -> bool {
 /// Verilen düğmelerden aranan simgenin sırası.
 type Wanted<'a> = &'a dyn Fn(&[IUIAutomationElement]) -> Option<usize>;
 
-unsafe fn do_click(uia: &IUIAutomation, wanted: Wanted, how: Click, overflow: bool) -> Result<String, String> {
+unsafe fn do_click(uia: &IUIAutomation, wanted: Wanted, how: Click) -> Result<String, String> {
     unsafe {
-        // 1) Görev çubuğunda öne çıkarılmış simge (çubuk gizli olsa da ağaçta).
-        let mut on_bar = taskbar_bridge().map(|b| with_id(uia, b, "NotifyItemIcon")).unwrap_or_default();
-        if let Some(at) = wanted(&on_bar) {
-            let e = on_bar.swap_remove(at);
-            let name = name_of(&e);
-            return match how {
-                Click::Left => invoke(&e)
-                    .map(|_| format!("çubuk/sol: {name}"))
-                    .map_err(|x| x.to_string()),
-                // Gizli çubuk odak alamayabilir: o zaman Shift+F10 öndeki uygulamaya giderdi, gönderilmez.
-                Click::Right => {
-                    e.SetFocus().map_err(|x| format!("odak: {x}"))?;
-                    std::thread::sleep(Duration::from_millis(120));
-                    if !taskbar_in_front() {
-                        return Err("görev çubuğu odak almadı".into());
-                    }
-                    send_shift_f10();
-                    Ok(format!("çubuk/sağ: {name}"))
-                }
-            };
-        }
-        if !overflow {
-            return Err("simge görev çubuğunda yok".into());
-        }
-        // 2) Taşma.
         let (mut items, opened) = open_overflow(uia).ok_or("taşma açılamadı ya da boş")?;
         let Some(e) = wanted(&items).map(|at| items.swap_remove(at)) else {
             if opened {
@@ -1099,7 +1200,7 @@ fn send_shift_f10() {
 }
 
 #[cfg(test)]
-mod deneme {
+pub(super) mod deneme {
     use super::*;
 
     #[test]
@@ -1134,13 +1235,49 @@ mod deneme {
     }
 
     #[test]
+    fn cekmece_sirasi_simge_kimlikleridir() {
+        let mut bytes = Vec::new();
+        for id in [6_097_376_716_760_731_050u64, 7] {
+            bytes.extend(id.to_le_bytes());
+        }
+        assert_eq!(ui_order(&bytes), ["6097376716760731050", "7"]);
+        // Yarım kalmış son kimlik okunmaz.
+        assert_eq!(ui_order(&bytes[..12]), ["6097376716760731050"]);
+        assert!(ui_order(&[]).is_empty());
+    }
+
+    #[test]
+    fn ayni_simgeye_cift_tik_tek_sayilir() {
+        assert!(!repeated("deneme-a"));
+        assert!(repeated("deneme-a"));
+        assert!(!repeated("deneme-b"));
+        assert!(!repeated("deneme-a"));
+    }
+
+    #[test]
+    fn sol_tika_uygulama_ne_yaparsa_o_olur() {
+        let shown = |open: &[u64], flashing: &[u64], front| Shown { open: open.to_vec(), flashing: flashing.to_vec(), front };
+        let behind = shown(&[1], &[], false);
+        // Steam penceresi açıkken de menüsünü açar: pencereye dokunulmaz.
+        assert_eq!(answer(&behind, &behind), Answer::Wait);
+        // Penceresi öne geldi; ya da tıkla gizlendi, yeniden açılmaz.
+        assert_eq!(answer(&behind, &shown(&[1], &[], true)), Answer::Done);
+        assert_eq!(answer(&behind, &shown(&[], &[], false)), Answer::Done);
+        // Yeni açılan (ya da küçültülmüşken geri gelen) ve Windows'un öne bırakmadığı pencere öne alınır.
+        assert_eq!(answer(&shown(&[], &[], false), &shown(&[2], &[], false)), Answer::Raise(2));
+        assert_eq!(answer(&behind, &shown(&[1], &[1], false)), Answer::Raise(1));
+        // Tıktan önce de yanıp sönüyordu (okunmamış ileti): yanıt sayılmaz.
+        assert_eq!(answer(&shown(&[1], &[1], false), &shown(&[1], &[1], false)), Answer::Wait);
+    }
+
+    #[test]
     fn dosya_adi_kucuk_harf() {
         assert_eq!(file_name(r"C:\Apps\Discord.EXE"), "discord.exe");
         assert_eq!(file_name("Tek.exe"), "tek.exe");
         assert_eq!(file_name(""), "");
     }
 
-    fn icon(id: &str, path: &str, tip: &str, promoted: bool, png: &[u8]) -> TrayIcon {
+    pub fn icon(id: &str, path: &str, tip: &str, promoted: bool, png: &[u8]) -> TrayIcon {
         TrayIcon { id: id.into(), path: path.into(), promoted, tooltip: tip.into(), uid: None, guid: None, png: png.to_vec() }
     }
 

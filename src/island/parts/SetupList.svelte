@@ -12,7 +12,7 @@
   import { Mascot } from '../../mascot';
   import { call, callOrThrow } from '../../lib/ipc';
   import { agentsTitle, markSetup, SETUP_ROWS, setupState } from '../../lib/peek';
-  import { data, saveSettings } from '../../lib/store.svelte';
+  import { data, saveSettings, startTyping, stopTyping } from '../../lib/store.svelte';
   import { PIXEL_TONES, pixelToneById } from '../../lib/pixel';
   import { LAYOUTS, THEMES, layoutById, themeOf } from '../../lib/theme';
   import type { Inspection, Layout, Settings, SetupPreview, SetupRow, ZodyMood } from '../../lib/types';
@@ -58,6 +58,8 @@
   }
 
   onMount(() => {
+    // Ada odak almaz: liste açılınca klavyeyi ister (ad kutusu, denemedeki Enter ve Esc), kapanınca geri verir.
+    startTyping();
     void (async () => {
       await scan();
       // Liste açıldı: bitmeden kapanırsa hapta mor nokta kalsın. Zaten yapılmış satırlar (ad yazılı, ajan bağlı)
@@ -70,6 +72,7 @@
           if (pending) s.island.setupPending = true;
         });
     })();
+    return stopTyping;
   });
 
   async function scan() {
@@ -202,7 +205,7 @@
         {#if setup.count}<circle class="arc" cx="56" cy="56" r="50" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="{(RING * setup.count) / SETUP_ROWS.length} {RING}" />{/if}
       </svg>
       <!-- Ajan satırı açıkken canlı değil: çalışma gözlerinin sonsuz taraması boşta dönmesin. -->
-      <Mascot mood={look.mood} size={64} alive={look.mood !== 'working'} body="var(--line-strong)" eyeColor={look.eye} />
+      <Mascot who="zody" mood={look.mood} size={64} alive={look.mood !== 'working'} body="var(--line-strong)" eyeColor={look.eye} />
     </div>
     <small class="kick">Kurulum · {setup.count} / {SETUP_ROWS.length}</small>
     <b class="hi">{setup.complete ? 'Hazırsın' : 'Hoş geldin'}{nameNow ? `, ${nameNow}` : ''}.</b>
@@ -236,6 +239,7 @@
                   aria-label="Adın"
                   bind:value={name}
                   use:focus
+                  onfocus={startTyping}
                   onkeydown={e => {
                     if (e.key === 'Enter') void finish('name', s => (s.appearance.name = name.trim()));
                   }}

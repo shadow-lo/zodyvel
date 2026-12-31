@@ -197,7 +197,7 @@ fn present(app: &AppHandle, windows: Vec<u64>) {
     let center = pos.x + ((anchor.left + anchor.width / 2.0) * scale).round() as i32;
     let px = |v: f64| (v * scale).round() as i32;
     let rect = super::flyout_rect(strip, center, px(w), px(h), px(6.0), px(12.0));
-    let name = super::winwatch::item_at(&anchor.dock, &anchor.key).map(|i| i.name).unwrap_or_default();
+    let name = super::winwatch::item(&anchor.key).map(|i| i.name).unwrap_or_default();
     let cards: Vec<Card> = windows.iter().map(|&hwnd| Card { hwnd, title: super::winwatch::title_of(hwnd) }).collect();
     let show = with(|p| {
         p.turn += 1;
@@ -257,7 +257,7 @@ pub async fn dock_preview_show(app: AppHandle, window: WebviewWindow, key: Strin
     if !super::screens::is_dock_label(&label, super::LABEL) {
         return Ok(());
     }
-    let windows = without_closing(super::winwatch::item_at(&label, &key).map(|i| i.windows).unwrap_or_default());
+    let windows = without_closing(super::winwatch::item(&key).map(|i| i.windows).unwrap_or_default());
     if windows.is_empty() {
         hide(&app);
         return Ok(());

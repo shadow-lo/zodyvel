@@ -3,7 +3,8 @@
 //!
 //! 1. Eski otomatik gizleme ayarı okunur ve **önce** işaret dosyasına yazılır (yazılamazsa hiçbir şeye dokunulmaz).
 //! 2. Çubuk otomatik gizleme kipine alınır (ekranda yer tutmasın) ve `SW_HIDE` ile gizlenir.
-//! 3. Bekçi kanca (`EVENT_OBJECT_SHOW`, yalnız Explorer süreci) çubuk kendiliğinden görünürse anında gizler.
+//! 3. Bekçi kanca (`EVENT_OBJECT_SHOW`, yalnız Explorer süreci) çubuk kendiliğinden görünürse anında gizler; kapalı
+//!    simge çekmecesinin ad etiketini de (press.rs).
 //! 4. Explorer yeniden başlarsa (`TaskbarCreated` yayını) yeni çubuk bulunur ve yeniden gizlenir.
 //!
 //! Geri getirme (`restore`) çubuk gerçekten görünene kadar yeniden denenir ve işaret ancak o zaman silinir. Önce işarete
@@ -257,6 +258,7 @@ fn restore_step(who: Who, enough: bool) -> Step {
         let _ = ShowWindowAsync(bar, SW_SHOWNA);
     }
     show_secondary();
+    show_drawer();
     if !responsive(bar) || !wait_until(Duration::from_millis(400), || unsafe { IsWindowVisible(bar) }.as_bool()) {
         return Step::Hidden;
     }
@@ -350,6 +352,14 @@ fn each_secondary(cmd: windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD)
     }
 }
 
+/// Tepsi simgesine basılırken çöküldüyse Windows'un gizli simgeler çekmecesi örtülü kalmıştır (press.rs): örtü kalkar.
+/// Testler Gezgin'e dokunmaz.
+fn show_drawer() {
+    if cfg!(not(test)) && super::press::veiled() && taskbar().is_some_and(responsive) {
+        super::press::unveil();
+    }
+}
+
 /// İkinci ekran çubuklarını gösterir (gizli değillerse zararsız).
 fn show_secondary() {
     each_secondary(SW_SHOWNA);
@@ -433,6 +443,7 @@ fn may_hide() -> bool {
 /// Önceki oturum çöktüyse (işaret duruyor) çubuk geri getirilir. Kısa sürede olmazsa (oturum açılışında Explorer daha
 /// çubuğu kurmamış olabilir) arka planda sürer; dock açıksa hemen ardından yeniden gizlenir ve arka plan işi vazgeçer.
 pub fn recover() {
+    show_drawer();
     if marker::read().is_some() {
         restore_or_later(Duration::from_millis(500));
     }
@@ -509,6 +520,7 @@ unsafe extern "system" fn on_show(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND,
     if object != OBJID_WINDOW.0 || !KEEP_HIDDEN.load(Ordering::SeqCst) {
         return;
     }
+    super::press::hide_label(hwnd);
     let mut buf = [0u16; 32];
     let len = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
     let class = String::from_utf16_lossy(&buf[..len]);
@@ -645,6 +657,26 @@ mod tests {
         assert!(owned_by(Marker { owner: 7, ..Marker::default() }, 7));
         assert!(owned_by(Marker::default(), 7), "eski biçim işaret");
         assert!(!owned_by(Marker { owner: 8, ..Marker::default() }, 7));
+    }
+
+    /// Kancayı bir süre gerçek Gezgin'e bağlar; çubuğa dokunmaz (testte sınıf adları başka), yalnız kapalı çekmecenin
+    /// etiketi gizlenir.
+    #[test]
+    #[ignore = "Gezgin'i dinler; elle: TEPSI_IZLE=ms cargo test --bin zodyvel canli_etiket -- --ignored --nocapture"]
+    fn canli_etiket() {
+        use windows::Win32::UI::WindowsAndMessaging::{SetTimer, WM_TIMER};
+        let Some(watch) = std::env::var("TEPSI_IZLE").ok().and_then(|ms| ms.parse().ok()) else { return };
+        KEEP_HIDDEN.store(true, Ordering::SeqCst);
+        let hook = hook_for(super::super::tray::taskbar().expect("görev çubuğu yok"));
+        let mut msg = MSG::default();
+        unsafe {
+            SetTimer(None, 0, watch, None);
+            while GetMessageW(&mut msg, None, 0, 0).0 > 0 && msg.message != WM_TIMER {
+                DispatchMessageW(&msg);
+            }
+            let _ = UnhookWinEvent(hook);
+        }
+        KEEP_HIDDEN.store(false, Ordering::SeqCst);
     }
 
     #[test]

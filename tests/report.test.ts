@@ -44,6 +44,13 @@ describe('sorun raporu', () => {
     expect(reportText(info, defaultSettings, '')).toContain('hava konumu boş');
   });
 
+  it('çentikte ne açıldığı yazılır', () => {
+    expect(reportText(info, defaultSettings, '')).toContain('drawerKind widgets, railFace zody');
+    const settings = structuredClone(defaultSettings);
+    settings.features.drawerKind = 'ai';
+    expect(reportText(info, settings, '')).toContain('drawerKind ai');
+  });
+
   it('kayıt yoksa nedenini söyler', () => {
     expect(reportText({ ...info, debugOn: false, log: null }, defaultSettings, '')).toContain('(Ayrıntılı kayıt kapalı)');
     expect(reportText({ ...info, debugOn: true, log: null }, defaultSettings, '')).toContain('henüz satır yok');

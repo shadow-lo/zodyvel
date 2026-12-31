@@ -1,6 +1,6 @@
 // Ada kabuğu (DERIN 4.4): seviye geçişleri (durum makinesi), ortak türetilmiş durum ve parçaların bağlanması.
 // Parçalar (çentik, bildirim, imleç, yönlendirici, ısıtma) bu nesneyi paylaşır; Island.svelte yalnız çizer.
-import { untrack } from 'svelte';
+import { flushSync, untrack } from 'svelte';
 import { initial, step, type IslandInput, type IslandState, type Tab } from '../../lib/island-machine';
 import { inTauri, on, call } from '../../lib/ipc';
 import { away, trackDone } from '../../lib/cockpit.svelte';
@@ -355,6 +355,13 @@ export class IslandShell {
   /** İşlerim şeridinden bir iş: Ayarlar'daki Defter sayfası o işle açılır (kimlik ortak localStorage'dan). */
   openJob = (id: string) => openDefter(id);
   back = () => this.send({ type: 'back' });
+  /** Göz atmadaki "Kuruluma devam et": liste kapalı adada durur, bu yüzden önce ada kapanır ve kapanışı hemen bildirilir.
+   *  Yoksa fare adadan çıkınca gelen kapanış, listeye yazılırken klavyeyi geri alırdı. */
+  continueSetup = () => {
+    this.send({ type: 'outside' });
+    flushSync();
+    this.greeter.beginTour();
+  };
   /** Kokpit'te (K3) "AI" isteği Kokpit'e gider; AI ayrıntısı yalnız açıkça istenince (kart, dosya, soru formu). */
   home = (t: Tab): Tab => (this.cockpitHome && t === 'ai' ? 'cockpit' : t);
 

@@ -8,8 +8,9 @@
   // Saat yalnız bu ekran görünürken ve dakikada bir, dakika başına hizalı güncellenir. Zodymetre kartı yalnız
   // zamanlayıcı çalışırken saniyede bir yenilenir; boşta hiçbir şey çalışmaz, döngülü animasyon yok.
   import { onMount } from 'svelte';
-  import Zody from '../../mascot/Zody.svelte';
-  import { data, musicControl, saveSettings, todayApply, type IslandContext } from '../../lib/store.svelte';
+  import Crew from '../../mascot/Crew.svelte';
+  import { characterOf } from '../../mascot/characters';
+  import { data, musicControl, saveSettings, startTyping, todayApply, type IslandContext } from '../../lib/store.svelte';
   import { sourceState } from '../../lib/sources.svelte';
   import { agentMood, pickLead } from '../../lib/mood';
   import { hhmm, leadMeter, nextEvent, whenLabel } from '../../lib/today';
@@ -98,7 +99,8 @@
   const showTime = $derived(editing ? true : data.settings.clock.showTime);
   const grid = $derived(cardGrid(cards.length, showTime));
 
-  // ---- Not kartı: yerinde yazılır, odaktan çıkınca kaydedilir.
+  // ---- Not kartı: yerinde yazılır, odaktan çıkınca kaydedilir. Ada klavyeyi alırken ya da verirken pencere odağı
+  // bir an gider: kutu hâlâ etkin öğeyse yalnız kaydedilir, yazma sürer.
   let noteEdit = $state(false);
   let noteDraft = $state('');
   function editNote() {
@@ -109,9 +111,9 @@
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }
-  async function saveNote() {
+  async function saveNote(e: FocusEvent) {
     if (!noteEdit) return;
-    noteEdit = false;
+    noteEdit = document.activeElement === e.currentTarget;
     const text = noteDraft.trim().slice(0, 280);
     if (text !== data.settings.clock.note) await save(n => (n.clock.note = text));
   }
@@ -204,7 +206,7 @@
         </button>
       {/if}
     {:else if id === 'ai'}
-      <span class="ic zody"><Zody mood={lead ? agentMood(lead.status) : ctx.mood} tired={ctx.tired} body="var(--wa-16)" size={30} /></span>
+      <span class="ic zody"><Crew who={lead ? characterOf(lead.tool) : 'zody'} mood={lead ? agentMood(lead.status) : ctx.mood} tired={ctx.tired} body="var(--wa-16)" size={30} /></span>
       <span class="tx">
         <b>{lead ? lead.project : 'AI Yöneticisi'}</b>
         <small class:warn={ctx.approvals.length > 0}>{ctx.approvals.length ? `${ctx.approvals.length} onay bekliyor` : lead ? LABELS[lead.status] : 'Açık oturum yok'}</small>
@@ -238,6 +240,7 @@
           bind:value={noteDraft}
           use:focusNote
           onclick={e => e.stopPropagation()}
+          onfocus={startTyping}
           onblur={saveNote}
           onkeydown={e => {
             e.stopPropagation();

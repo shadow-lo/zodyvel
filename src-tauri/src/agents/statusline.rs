@@ -259,6 +259,14 @@ fn filled(slot: u8, label: &str, dir: String, text: &str) -> Account {
     }
 }
 
+/// Hesap anahtarı (köprüden) hangi kartın: ikinci hesabın klasörü seçiliyse yalnız o, değilse birinciden başka her
+/// klasör ikinci karttır. Anahtar yoksa ya da tanınmıyorsa birinci.
+pub fn slot_of(prefs: &crate::settings::LimitPrefs, first_dir: &str, key: Option<&str>) -> u8 {
+    let Some(key) = key.filter(|k| *k != limits::account_key(first_dir)) else { return 1 };
+    let second = prefs.second_dir.trim();
+    if second.is_empty() || key == limits::account_key(second) { 2 } else { 1 }
+}
+
 /// İki kart. `files`: (anahtar, içerik) — klasördeki hesap dosyaları; `legacy`: Z7 öncesi tek dosya.
 pub fn accounts(prefs: &crate::settings::LimitPrefs, first_dir: &str, files: &[(String, String)], legacy: Option<&str>) -> Vec<Account> {
     let first_key = limits::account_key(first_dir);
@@ -511,6 +519,15 @@ mod tests {
         assert_eq!((missing[1].at, missing[1].dir.as_str()), (0, r"E:\yok"));
         // 2. klasör 1. ile aynıysa ikinci kart aynı sayıyı tekrar etmez.
         assert_eq!(accounts(&prefs(first), first, &files, None)[1].at, 0);
+    }
+
+    #[test]
+    fn session_belongs_to_the_card_of_its_folder() {
+        let first = r"C:\Users\a\.claude";
+        let (own, other, third) = (limits::account_key(first), limits::account_key("D:/cc2"), limits::account_key("D:/eski"));
+        let slot = |second: &str, key: Option<&str>| slot_of(&prefs(second), first, key);
+        assert_eq!([slot("", None), slot("", Some(&own)), slot("", Some(&other))], [1, 1, 2]);
+        assert_eq!([slot(r"D:\cc2\", Some(&other)), slot(r"D:\cc2\", Some(&third))], [2, 1], "seçilen klasör dışındaki hesap ikinci karta yazılmaz");
     }
 
     #[test]

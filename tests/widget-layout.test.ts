@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fit, GRID, land, merge, nudge, resize, resolve, setupOf, SIZES, sizeName, SPEC, toCss, toScreen, withSize, type Box, type Dir, type Grip, type Place, type Screen } from '../src/widgets/layout';
-import { WIDGET_IDS, type WidgetId } from '../src/widgets/model';
+import { FIRST_WIDGETS, WIDGET_IDS, type WidgetId } from '../src/widgets/model';
 import { notchCenter, notchPercent, type MapScreen } from '../src/settings/ScreenMap.svelte';
 import type { WidgetPlace } from '../src/lib/types';
 
@@ -38,15 +38,15 @@ describe('kendiliğinden yerleşim', () => {
     expect(hit(clock!, music!)).toBe(false);
   });
 
-  it('küçük ekranlarda 11 widget da üst üste binmeden sığar', () => {
+  it('küçük ekranlarda ilk widget\'ların hepsi üst üste binmeden sığar', () => {
     for (const [w, h, scale] of [[1280, 720, 1], [1280, 720, 1.5], [1366, 768, 1], [1280, 800, 1], [1093, 614, 1.25], [1024, 768, 1], [853, 480, 1.5], [800, 600, 1]] as const) {
       const s = screen('A', w, h, scale);
-      const places = resolve(WIDGET_IDS, [], [s]);
-      expect(places, `${w}x${h}`).toHaveLength(WIDGET_IDS.length);
+      const places = resolve(FIRST_WIDGETS, [], [s]);
+      expect(places, `${w}x${h}`).toHaveLength(FIRST_WIDGETS.length);
       clean(places, [s]);
     }
     // 1280x720'de okunaklı boyun altına inilmez.
-    for (const p of resolve(WIDGET_IDS, [], [screen('A', 1280, 720)])) expect(Math.min(p.w, p.h)).toBeGreaterThanOrEqual(SIZES.s.h);
+    for (const p of resolve(FIRST_WIDGETS, [], [screen('A', 1280, 720)])) expect(Math.min(p.w, p.h)).toBeGreaterThanOrEqual(SIZES.s.h);
   });
 
   it('gerçekten sığmayan widget çizilmez, yığılmaz; ekran yoksa boş', () => {

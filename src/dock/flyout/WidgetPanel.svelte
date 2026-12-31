@@ -36,7 +36,7 @@
     const stops = [on<AiRow[]>('dock://ai', r => (rows = r)), watchLimits()];
     return () => stops.forEach(stop => stop());
   }
-  const WATCH: Record<TileId, () => () => void> = { ai: watchAi, music: watchMusic, weather: watchWeather, water: watchWater, system: watchSystem, todos: watchToday, timer: watchToday, github: watchNobet, calendar: watchToday };
+  const WATCH: Record<TileId, () => () => void> = { ai: watchAi, music: watchMusic, weather: watchWeather, water: watchWater, system: () => watchSystem(), todos: watchToday, timer: watchToday, github: watchNobet, calendar: watchToday };
   onMount(() => {
     const stop = watchBase(false);
     return () => {

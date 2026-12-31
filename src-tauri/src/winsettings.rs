@@ -21,6 +21,9 @@ const TASKS: &str = "shell:::{ED7BA470-8E54-465E-825C-99712043E01C}";
 const MAX: usize = 4000;
 const MAX_FILE: u64 = 16 << 20;
 
+/// Ayarlar uygulamasının ana sayfası (Başlat menüsündeki düğme). Dizindeki kimlikler 16 haneli, karışmaz.
+pub const HOME: &str = "home";
+
 /// Bir kez okunup iş bitince bırakılan liste. Okuma sürerken bırakıldıysa sonuç saklanmaz ve `release` beklemez.
 pub struct Cache<T> {
     slot: Mutex<(u64, Option<Arc<T>>)>,
@@ -254,8 +257,11 @@ pub fn list() -> Vec<Hit> {
     INDEX.get(scan).iter().map(|e| e.hit.clone()).collect()
 }
 
-/// Kimliği verilen ayarı açar.
+/// Kimliği verilen ayarı açar. Ana sayfa için dizin okunmaz.
 pub fn open(id: &str) -> Result<(), String> {
+    if id == HOME {
+        return if win::shell_open("ms-settings:") { Ok(()) } else { Err(tr("Ayar açılamadı.").into()) };
+    }
     let index = INDEX.get(scan);
     let entry = index.iter().find(|e| e.hit.id == id).ok_or(tr("Ayar bulunamadı."))?;
     let ok = match &entry.target {
@@ -317,6 +323,7 @@ mod tests {
         let list = build(vec![row("Fare", "a"), row(" fare ", "a"), row("Fare", "b"), row("", "a"), row("x\ny", "a")]);
         assert_eq!(list.iter().map(|e| (e.hit.name.as_str(), e.hit.hint.as_str())).collect::<Vec<_>>(), [("Fare", "a"), ("Fare", "b")]);
         assert_ne!(list[0].hit.id, list[1].hit.id);
+        assert!(list.iter().all(|e| e.hit.id != HOME));
     }
 
     #[test]

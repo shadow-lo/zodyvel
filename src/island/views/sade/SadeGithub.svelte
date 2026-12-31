@@ -5,7 +5,7 @@
   import { ago } from '../../../lib/sources';
   import { sourceAction, sourceState } from '../../../lib/sources.svelte';
   import { data } from '../../../lib/store.svelte';
-  import Zody from '../../../mascot/Zody.svelte';
+  import Crew from '../../../mascot/Crew.svelte';
 
   const src = $derived(sourceState('github'));
   const now = $derived(Math.max(data.minute, Date.now()));
@@ -29,7 +29,7 @@
     </button>
   {:else}
     {#if src.status === 'ok'}
-      <div class="empty"><Zody mood="done" size={64} /><span class="tx"><b>Bekleyen bir şey yok</b><span>Kırık derleme ve inceleme isteği yok.</span></span></div>
+      <div class="empty"><Crew who="github" mood="done" size={64} /><span class="tx"><b>Bekleyen bir şey yok</b><span>Kırık derleme ve inceleme isteği yok.</span></span></div>
     {:else}
       <p class="none">{src.status === 'connecting' ? 'Bağlanıyor…' : (src.error ?? 'Bekleyen bir şey yok.')}</p>
     {/if}

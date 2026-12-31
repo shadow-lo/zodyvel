@@ -28,10 +28,16 @@ fn scene() -> String {
     SCENE.with_borrow(|s| s.clone()).or_else(|| std::env::var("ZT_SCENE").ok()).unwrap_or_else(|| format!("bos-{}", std::process::id()))
 }
 
+/// Uygulamanın testten ayrı gördüğü klasörün eki.
+const OTHER_SIDE: &str = "-karsi";
+
+fn dir_on(side: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("zodyvel-cubuk-{}{side}", scene()))
+}
+
 /// `ZT_DIR`: süreç başka bir klasör görüyor (paketlenmiş uygulamanın başlattığı süreçteki gibi).
 pub fn dir() -> PathBuf {
-    let side = std::env::var("ZT_DIR").unwrap_or_default();
-    std::env::temp_dir().join(format!("zodyvel-cubuk-{}{side}", scene()))
+    dir_on(&std::env::var("ZT_DIR").unwrap_or_default())
 }
 
 pub fn classes() -> (String, String) {
@@ -199,12 +205,39 @@ impl App {
 impl Drop for App {
     fn drop(&mut self) {
         self.kill();
+        wait_pid(self.watchdog);
     }
 }
 
-fn enter(name: &str) {
+/// Süreç bitene kadar bekler, en çok 5 sn. Bekçi uygulamadan hemen sonra biter; klasörü silinirken yazmasın.
+fn wait_pid(pid: u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    if let Ok(process) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        unsafe {
+            WaitForSingleObject(process, 5000);
+            let _ = CloseHandle(process);
+        }
+    }
+}
+
+/// Testin klasörleri. Test bitince silinir; yoksa her koşu Temp'te on klasör bırakır. Testte ilk değişkendir:
+/// çubuk ve uygulama ondan önce kapanır.
+#[must_use = "test bitene kadar tutulmalı"]
+struct Scene;
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        for side in ["", OTHER_SIDE] {
+            let _ = std::fs::remove_dir_all(dir_on(side));
+        }
+    }
+}
+
+fn enter(name: &str) -> Scene {
     SCENE.set(Some(format!("{name}-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(dir());
+    Scene
 }
 
 fn wait_for(what: &str, limit_s: u64, mut ok: impl FnMut() -> bool) -> Duration {
@@ -237,7 +270,7 @@ fn kill_pid(pid: u32) {
 
 #[test]
 fn forced_kill_brings_the_bar_back() {
-    enter("zorla");
+    let _scene = enter("zorla");
     let bar = Bar::new(true, 0);
     let mut app = App::start(false);
     assert!(!bar.visible() && bar.autohide());
@@ -248,7 +281,7 @@ fn forced_kill_brings_the_bar_back() {
 
 #[test]
 fn frozen_dock_brings_the_bar_back() {
-    enter("donma");
+    let _scene = enter("donma");
     let bar = Bar::new(true, 0);
     let mut app = App::start(true);
     let took = assert_back(&bar, 10);
@@ -260,7 +293,7 @@ fn frozen_dock_brings_the_bar_back() {
 
 #[test]
 fn bar_that_appears_later_is_still_restored() {
-    enter("gec");
+    let _scene = enter("gec");
     let bar = Bar::new(true, 0);
     let mut app = App::start(false);
     // Explorer kapandı, ardından uygulama da öldü; Explorer 2,5 sn sonra çubuğu otomatik gizli kurdu.
@@ -274,7 +307,7 @@ fn bar_that_appears_later_is_still_restored() {
 
 #[test]
 fn explorer_restart_keeps_hiding_then_restores() {
-    enter("explorer");
+    let _scene = enter("explorer");
     let bar = Bar::new(true, 0);
     let mut app = App::start(false);
     drop(bar);
@@ -307,7 +340,7 @@ fn keeper_of(pid: u32) -> Option<HWND> {
 
 #[test]
 fn hung_explorer_is_retried() {
-    enter("yanitsiz");
+    let _scene = enter("yanitsiz");
     let bar = Bar::new(true, 0);
     let mut app = App::start(false);
     bar.freeze(3000);
@@ -319,7 +352,7 @@ fn hung_explorer_is_retried() {
 
 #[test]
 fn manual_restore_wins_over_a_running_app() {
-    enter("elle");
+    let _scene = enter("elle");
     let bar = Bar::new(true, 0);
     let _app = App::start(false);
     assert!(explorer::restore(Who::Manual, Duration::from_secs(5)));
@@ -330,9 +363,9 @@ fn manual_restore_wins_over_a_running_app() {
 /// Uygulama ile kurtaran süreç aynı işaret dosyasını görmüyor: kurtarma yine de kalıcı olmalı.
 #[test]
 fn manual_restore_works_without_a_shared_marker() {
-    enter("ayri");
+    let _scene = enter("ayri");
     let bar = Bar::new(true, 0);
-    let mut app = App::start_in(false, "-karsi");
+    let mut app = App::start_in(false, OTHER_SIDE);
     assert!(!bar.visible());
     assert_eq!(marker::read(), None, "işaret karşı tarafta");
     assert!(explorer::restore(Who::Manual, Duration::from_secs(5)));
@@ -346,7 +379,7 @@ fn manual_restore_works_without_a_shared_marker() {
 /// Dock'un normal kapanışı ve yeniden açılışı: eski "artık gizleme" isteği yeni oturumu etkilemez.
 #[test]
 fn normal_stop_restores_and_can_hide_again() {
-    enter("normal");
+    let _scene = enter("normal");
     let bar = Bar::new(true, 0);
     // Alt iş parçacıkları sahne adını ortamdan okur; bu yüzden ayrı süreçte koşar.
     let mut child = role("child_stop").spawn().unwrap();
@@ -382,7 +415,7 @@ fn child_stop() {
 
 #[test]
 fn old_watchdog_leaves_a_new_owner_alone() {
-    enter("sahip");
+    let _scene = enter("sahip");
     let bar = Bar::new(false, ABS_AUTOHIDE);
     let theirs = Marker { autohide_was: false, owner: std::process::id(), restoring: false };
     marker::write(theirs).unwrap();
@@ -398,7 +431,7 @@ fn old_watchdog_leaves_a_new_owner_alone() {
 
 #[test]
 fn dead_watchdog_is_replaced() {
-    enter("bekci");
+    let _scene = enter("bekci");
     watchdog::ensure().unwrap();
     let first = watchdog::child_pid().unwrap();
     watchdog::ensure().unwrap();
@@ -414,7 +447,7 @@ fn dead_watchdog_is_replaced() {
 
 #[test]
 fn without_a_watchdog_the_next_start_recovers() {
-    enter("acilis");
+    let _scene = enter("acilis");
     let bar = Bar::new(true, 0);
     let mut app = App::start(false);
     // Bekçi de uygulama da öldürüldü (süreç ağacı sonlandırıldı).

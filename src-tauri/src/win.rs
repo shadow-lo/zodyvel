@@ -580,9 +580,30 @@ pub fn shell_open(file: &str) -> bool {
 }
 
 fn shell_execute(file: &str) -> bool {
+    let dir = program_dir(file).map(HSTRING::from);
     let file = HSTRING::from(file);
-    let result = unsafe { ShellExecuteW(None, w!("open"), &file, None, None, SW_SHOWNORMAL) };
+    let dir = dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr()));
+    let result = unsafe { ShellExecuteW(None, w!("open"), &file, None, dir, SW_SHOWNORMAL) };
     result.0 as isize > 32
+}
+
+/// Program kendi klasöründe başlar (Gezgin'de çift tıklamak gibi). Verilmezse Zodyvel'in klasöründe başlar ve
+/// yanındaki dosyaları arayan programlar (kimi oyunlar) açılmaz. Kısayol kendi klasörünü bilir, belgeye karışılmaz.
+fn program_dir(file: &str) -> Option<&str> {
+    let (dir, name) = file.rsplit_once('\\')?;
+    let local = dir.len() > 2 && dir.as_bytes()[1] == b':';
+    (local && name.to_ascii_lowercase().ends_with(".exe")).then_some(dir)
+}
+
+#[cfg(test)]
+mod program_dir_tests {
+    #[test]
+    fn programs_start_in_their_own_folder() {
+        assert_eq!(super::program_dir(r"C:\Oyun X\oyun.EXE"), Some(r"C:\Oyun X"));
+        for other in [r"C:\L\oyun.lnk", r"C:\b\not.txt", r"C:\x.exe", "https://a.b/x.exe", r"shell:AppsFolder\X!App"] {
+            assert_eq!(super::program_dir(other), None, "{other}");
+        }
+    }
 }
 
 /// Dosyayı Geri Dönüşüm Kutusu'na taşır (Gezgin'deki "Sil" gibi, geri getirilebilir). Kutuya sığmayacaksa

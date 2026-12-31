@@ -248,7 +248,7 @@
       oncontextmenu={e => openMenu(e, p)}
     >
       <div class="fit" style:zoom={screenOf(p.screen).scale / dpr} style:width="{size.w}px" style:height="{size.h}px">
-        <Card id={p.id} />
+        <Card id={p.id} {editing} />
       </div>
       {#if editing}
         <EditTools name={WIDGET_NAMES[p.id]} box={size} busy={moving && !!live?.box} pinned={p.pinned} pin={() => pin(p)} fits={s => sizedTo(p, s) !== null} grip={(e, g) => down(e, p, g)} size={s => pick(p, s)} remove={() => remove(p)} />

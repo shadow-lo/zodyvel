@@ -1,6 +1,6 @@
 [package]
 name = "zodyvel"
-version = "0.13.4"
+version = "0.13.5"
 description = "Zodyvel: AI ajanları, müzik ve sistem yükü için hafif Windows adası"
 edition = "2024"
 publish = false
@@ -8,6 +8,11 @@ default-run = "zodyvel"
 
 [workspace]
 members = ["hook", "phone-proto", "ring-core"]
+
+[features]
+# AI geçişinde halkaların ortasında marka logosu (`railFace`). Markaların izni netleşene kadar herkese açık sürüm onsuz
+# derlenir: varsayılan kapalı, yayın betiği açmaz.
+logo = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -37,6 +42,8 @@ webview2-com = "0.39"
 windows-core = "0.62"
 # Tauri'nin kullandığı sürümle aynı: ayrıca derlenmez, ikili dosyayı büyütmez.
 windows = { version = "0.62", features = [
+  # Ekran kartı sıcaklığı (system/gpu.rs): Windows'un grafik çekirdeğine sorulur, sürücü gerekmez.
+  "Wdk_Graphics_Direct3D",
   "Devices_Radios",
   "Foundation",
   "Foundation_Collections",
@@ -85,6 +92,8 @@ windows = { version = "0.62", features = [
   "Win32_System_DataExchange",
   # Eski kopyayı bulup kapatmak (takeover.rs).
   "Win32_System_Diagnostics_ToolHelp",
+  # İşlemci sıcaklığı: Windows'un açılışta yazdığı bölge kaydı (system/trips.rs).
+  "Win32_System_EventLog",
   "Win32_System_IO",
   # Ses yardımcısı Job Object içinde: ana uygulama kapanınca o da kapanır.
   "Win32_System_JobObjects",

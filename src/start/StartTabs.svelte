@@ -18,12 +18,15 @@
     onpick: (tab: StartTab) => void;
     /** Widget'ları düzenle; yalnız Başlat sekmesinde. */
     onedit?: () => void;
+    /** Zodyvel'in ayarları. */
     onsettings: () => void;
+    /** Windows Ayarları. */
+    onwindows: () => void;
     /** Güç menüsü açık. */
     power: boolean;
     onpower: () => void;
   }
-  let { tabs, current, motion, onpick, onedit, onsettings, power, onpower }: Props = $props();
+  let { tabs, current, motion, onpick, onedit, onsettings, onwindows, power, onpower }: Props = $props();
 
   let row = $state<HTMLElement>();
   let mark = $state<HTMLElement>();
@@ -77,7 +80,8 @@
   </div>
   <div class="end">
     {#if onedit}<button class="tab" aria-label="Widget’ları düzenle" onclick={onedit}><StartIcon name="pen" /><span class="tip" aria-hidden="true">Widget’ları düzenle</span></button>{/if}
-    <button class="tab" aria-label="Ayarlar" onclick={onsettings}><StartIcon name="settings" /><span class="tip" aria-hidden="true">Ayarlar</span></button>
+    <button class="tab" aria-label="Zodyvel ayarları" onclick={onsettings}><StartIcon name="settings" /><span class="tip" aria-hidden="true">Zodyvel ayarları</span></button>
+    <button class="tab" aria-label="Windows Ayarları" onclick={onwindows}><StartIcon name="windows" /><span class="tip" aria-hidden="true">Windows Ayarları</span></button>
     <button class="tab" class:open={power} data-power aria-label="Güç" aria-haspopup="menu" aria-expanded={power} onclick={onpower}><StartIcon name="power" />{#if !power}<span class="tip right" aria-hidden="true">Güç</span>{/if}</button>
   </div>
 </nav>

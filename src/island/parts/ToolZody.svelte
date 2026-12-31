@@ -1,6 +1,8 @@
 <script lang="ts">
   // Araç Zody'si: her araç aynı ekran çerçeveli Zody, çerçevesi kendi renginde (agentColor); durum gözlerde. Yazma sahnesinden başlatılan görevin Zody'sinde sol altta küçük numara. Durağan.
-  import Zody from '../../mascot/Zody.svelte';
+  // "Tatlı Zody'ler" açıksa aracın kendi karakteri çizilir (mascot/Crew.svelte).
+  import Crew from '../../mascot/Crew.svelte';
+  import { characterOf } from '../../mascot/characters';
   import { agentColor } from '../../lib/format';
   import type { ZodyMood } from '../../lib/types';
 
@@ -11,12 +13,14 @@
     /** Yeni görev numarası (yalnız Yeni görünümde gösterilir; çağıran karar verir). */
     num?: number | null;
     alive?: boolean;
+    /** Sayfanın öne çıkan karakteri (yalnız Tatlı Zody'lerde etkili). */
+    stage?: boolean;
   }
-  let { tool, mood = 'idle', size = 24, num, alive = false }: Props = $props();
+  let { tool, mood = 'idle', size = 24, num, alive = false, stage = false }: Props = $props();
 </script>
 
 <span class="tz" style:--s="{size}px">
-  <Zody {mood} body={agentColor(tool)} {size} {alive} />
+  <Crew who={characterOf(tool)} {mood} body={agentColor(tool)} {size} {alive} {stage} />
   {#if num}<span class="num" title="Yazma sahnesinden başlatılan {num}. görev">{num}</span>{/if}
 </span>
 

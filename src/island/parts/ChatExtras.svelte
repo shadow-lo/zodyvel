@@ -7,6 +7,7 @@
   import { TEMPLATES } from '../../lib/job-match';
   import { EFFORTS, MODELS } from '../../lib/jobs';
   import { whenLabel } from '../../lib/small-jobs';
+  import { startTyping } from '../../lib/store.svelte';
 
   let { m }: { m: ChatMessage } = $props();
 
@@ -51,7 +52,7 @@
       {#if s.when} · {whenLabel(s.when)}{/if}
     </span>
     {#if s.state === 'waiting'}
-      <input bind:value={name} maxlength="40" aria-label="Kayıt adı" />
+      <input bind:value={name} maxlength="40" aria-label="Kayıt adı" onfocus={startTyping} />
       {#if s.when}<span class="note">Zamanında kendim başlatmam bir sonraki güncellemede geliyor; şimdilik adıyla çağırman yeter.</span>{/if}
       <div class="acts">
         <button class="no" onclick={() => decideSave(m.id, null)}>Vazgeç</button>

@@ -104,6 +104,9 @@ fn run() -> Option<()> {
     // "Bitti" gecikmesi ölçümü (Faz 7.2): köprünün başladığı ve gönderdiği an. Zodyvel yalnız tanı
     // kaydı açıkken yazar.
     extra.insert("zodyvel_spawned".to_owned(), Value::from(spawned));
+    if provider == Provider::Claude {
+        extra.insert("zodyvel_account".to_owned(), account());
+    }
     extra.insert("zodyvel_sent".to_owned(), Value::from(now_ms()));
     if wants_note {
         // Zodyvel notu yalnız yanıtı okuyacak köprüye verir (eski köprüde not kaybolmasın).
@@ -169,12 +172,10 @@ fn await_limit(provider: Provider, mode: Mode, payload: &Value, event: &str) -> 
         thread::sleep(Duration::from_secs(LIMIT_TIMEOUT_SECS + 60));
         process::exit(0);
     });
-    let home = env::var("USERPROFILE").unwrap_or_default();
-    let dir = zodyvel_hook::limits::config_dir(env::var("CLAUDE_CONFIG_DIR").ok().as_deref(), &home);
     let mut extra = Map::new();
     extra.insert("zodyvel_await".to_owned(), Value::Bool(true));
     extra.insert("zodyvel_limit".to_owned(), Value::Bool(true));
-    extra.insert("zodyvel_account".to_owned(), Value::String(zodyvel_hook::limits::account_key(&dir)));
+    extra.insert("zodyvel_account".to_owned(), account());
     pipe.write_all(zodyvel_hook::envelope(provider, mode, payload, extra).as_bytes()).ok()?;
     let mut line = String::new();
     BufReader::new(pipe).read_line(&mut line).ok()?;
@@ -183,6 +184,13 @@ fn await_limit(provider: Provider, mode: Mode, payload: &Value, event: &str) -> 
     stderr.write_all(zodyvel_hook::resume_message().as_bytes()).ok()?;
     stderr.flush().ok()?;
     process::exit(2);
+}
+
+/// Oturumun hesabı: AI aracı ayar klasörünün anahtarı. Klasörün yolu gönderilmez.
+fn account() -> Value {
+    let home = env::var("USERPROFILE").unwrap_or_default();
+    let dir = zodyvel_hook::limits::config_dir(env::var("CLAUDE_CONFIG_DIR").ok().as_deref(), &home);
+    Value::String(zodyvel_hook::limits::account_key(&dir))
 }
 
 fn arg_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {

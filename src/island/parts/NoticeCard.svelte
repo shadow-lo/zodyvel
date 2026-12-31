@@ -4,7 +4,9 @@
   // "İncele" çıkar (görmediğin şeyi onaylatmaz). Metinler yalnız düz yazı olarak çizilir. İş bitiren kart
   // (design/bildirim-v2.html A): kısa sorunun seçenekleri kartta, bitene "Yaz", onayda kalan karar süresi.
   import { onMount, untrack } from 'svelte';
-  import Zody from '../../mascot/Zody.svelte';
+  import Crew from '../../mascot/Crew.svelte';
+  import { noticeCharacter } from '../../mascot/characters';
+  import { data } from '../../lib/store.svelte';
   import type { Notice } from '../../lib/notice';
   import { ARM_MS, cardView, leftText, type CardButton } from '../../lib/notice-card';
   import { seconds, tickSeconds } from '../../lib/seconds.svelte';
@@ -32,6 +34,8 @@
   let busy = $state(false);
   let failed = $state<string | null>(null);
   const view = $derived(cardView(notice, request, fits, canWrite));
+  /** Haberin sahibi (Tatlı Zody'ler): oturumun AI'ı, planda Ajanda. */
+  const who = $derived(noticeCharacter(notice.tab, request?.tool ?? data.agents.find(a => a.id === notice.ai?.session)?.tool));
   const until = $derived(request?.actionable ? request.expiresAt : null);
   // Kalan süre yalnız süreli istek ekrandayken saniyede bir yenilenir.
   $effect(() => {
@@ -68,7 +72,7 @@
 <div class="card-in">
   <button class="hit" onclick={() => act({ act: 'open' })} aria-label={view.say}></button>
   <span class="zo">
-    {#if icon}<img src={icon} alt="" />{:else}<Zody mood={notice.mood} size={46} alive />{/if}
+    {#if icon}<img src={icon} alt="" />{:else}<Crew {who} mood={notice.mood} size={46} alive />{/if}
   </span>
   <span class="tx">
     <span class="fr"><b>{view.who}</b><span class="cx">{ctx}</span></span>

@@ -1,41 +1,48 @@
 <script lang="ts">
   // Widget çekmecesi (W2): pencerelerin üstünde, çentikten büyüyerek açılan panel. Ne zaman, hangi kenarda ve hangi
   // widget'la açılacağına Rust karar verir (kısayol, çentik, fare çekilmesi, Esc, dışarı tıklama; `View`); bu sayfa
-  // animasyonu oynatır ve bitince `widgets_drawer_hidden` der. Kısayollar çentiğinde yalnız bir widget görünür.
+  // animasyonu oynatır ve bitince `done` der (DrawerRoot). Kısayollar çentiğinde yalnız bir widget görünür.
   // Çekmecenin kendi listesi ve yerleşimi vardır (wd.drawerList, wd.drawerPlaces; hesap drawer-layout.ts); masaüstünü
   // etkilemez. "Düzenle" açıkken kartlar sürüklenir, boyutlanır, eklenir ve kaldırılır; Rust o sırada çekmeceyi kapatmaz.
-  // Yalnız transform/opacity animasyonu; boşta animasyon yok; "Az/Kapalı" hareket uyulur.
-  import { onMount, tick } from 'svelte';
+  // Gövde raydaki yaydır (sheet.ts): çentiğin biçiminden doğar, oraya toplanır, yarıda dönülürse bulunduğu yerden sürer.
+  // Kartlar yerleri örtülünce belirir, sonra halkaları dolar. Yalnız transform/opacity; boşta hareket ve zamanlayıcı yok.
+  import { onMount, tick, untrack } from 'svelte';
   import { call, inTauri, on } from '../lib/ipc';
+  import { motionLevel, osReducedMotion } from '../lib/motion';
   import Zody from '../mascot/Zody.svelte';
+  import AddList from './AddList.svelte';
   import Card from './Card.svelte';
   import { wd } from './data.svelte';
   import { arrange, DRAWER_WIDTH, heightOf, keep, panelTop, sized, soloHeight, stretch, type DrawerView } from './drawer-layout';
   import EditTools from './EditTools.svelte';
   import type { Box, Grip, Place, SizeName } from './layout';
   import { WIDGET_NAMES, type WidgetId } from './model';
+  import { fade, LESS_MS, painted, sweep } from './rail/motion';
+  import { Mover } from './rail/mover';
+  import { Body, CLOSE, MOVE, settle, type Shape, type Spring } from './rail/spring';
+  import { ATTACHED_PIECES, covered, FREE_PIECES, openShape, region, sheetPieces, shutShape, sizeOf, type SheetPiece } from './sheet';
   import { missingWidgets, shownWidgets, useStreams } from './streams.svelte';
 
-  /** Kapanış animasyonunun süresi (ms); Rust'taki yedek zaman aşımı 900 ms. */
-  const OUT_MS = { full: 250, less: 140, off: 0 } as const;
-  const SETTLE = 'cubic-bezier(0.2, 0.85, 0.25, 1)';
+  let { done }: { done: (turn: number) => void } = $props();
+
   /** Bu kadar oynamadan sürükleme sayılmaz. */
   const SLOP = 4;
 
-  let view = $state<DrawerView>({ turn: 0, side: 'right', only: null, offset: 0, center: innerHeight * 0.46, notch: 124, top: 18, bottom: innerHeight - 18 });
-  let shown = $state(false);
-  let closing = false;
+  let view = $state.raw<DrawerView>({ turn: 0, kind: 'widgets', side: 'right', only: null, offset: 0, center: innerHeight * 0.46, notch: 124, top: 18, bottom: innerHeight - 18, logo: false });
+  let phase = $state<'off' | 'open' | 'closing'>('off');
+  /** Windows'un animasyonları kapalı: "Tam" seçiliyken de "Az" uygulanır (lib/motion.ts). Her açılışta bakılır. */
+  let calm = $state(false);
+  const motion = $derived(motionLevel({ reduceMotion: false, motion: wd.motion }, calm));
   /** Panelin ölçülen boyu; yeri buna göre bulunur. */
   let tall = $state(0);
   const y = $derived(panelTop(view, tall));
   let editing = $state(false);
   let panel: HTMLElement | undefined = $state();
   let scroller: HTMLElement | undefined = $state();
-  let backing: HTMLElement | undefined = $state();
+  let stage: HTMLElement | undefined = $state();
   let inner: HTMLElement | undefined = $state();
-  let hideTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Süren açılış/kapanış animasyonları. */
-  let running: Animation[] = [];
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
 
   const ids = $derived(shownWidgets('drawer'));
   useStreams(() => (view.only ? [view.only] : ids));
@@ -113,106 +120,144 @@
     void call('widgets_edit', { target: 'drawer', on });
   }
 
-  /** Panelin kutusunu bildirir: pencerenin geri kalanı tıklamayı alttaki uygulamaya geçirir. */
-  function report(): void {
-    if (panel) void call('widgets_region', { boxes: [[panel.offsetLeft, panel.offsetTop, panel.offsetWidth, panel.offsetHeight]] });
+  // ── Gövde ──
+  const mover = new Mover<SheetPiece>(new Body(untrack(() => shutShape(view, 0))));
+  /** Gövde açık hâline yöneldi; bundan sonra panelin boyu değişirse onu izler. */
+  let aimed = false;
+
+  /** Gövdeyi bulunduğu yerden yeni hâline götürür. Pencerenin geri kalanı tıklamayı alttaki uygulamaya geçirir: hareket
+   *  sürerken iki hâlin bütünü, durunca yalnız panel bildirilir. */
+  function go(goal: Partial<Shape>, spring: Spring): void {
+    const full = motion === 'full';
+    const from = mover.body.shape(mover.elapsed);
+    const old = mover.body.goal;
+    mover.parts = [...stage!.querySelectorAll<HTMLElement>('[data-p]')].map(el => [el.dataset.p as SheetPiece, el]);
+    mover.go(goal, spring, full, s => sheetPieces(s, view));
+    clearTimeout(restTimer);
+    const to = mover.body.goal;
+    const rest = () => report(region(to, null, view, innerWidth));
+    if (!full) return rest();
+    // Yarıda kesilen hareketin hedefi de hâlâ görünür olabilir (hızı sürer).
+    const [y, end] = [Math.min(from.y, old.y), Math.max(from.y + from.h, old.y + old.h)];
+    report(region(to, { w: Math.max(from.w, old.w), y, h: end - y }, view, innerWidth));
+    restTimer = setTimeout(rest, settle(spring) * 1000);
   }
+  function report(boxes: number[][]): void {
+    void call('widgets_region', { boxes });
+  }
+  // Panelin boyu açıkken değişti (düzenleme, yeni widget): gövde yayla yeni boyuna gider.
   $effect(() => {
-    void [view, y, tall];
-    report();
+    const goal = openShape(view, y, tall);
+    untrack(() => {
+      const now = mover.body.goal;
+      if (phase === 'open' && aimed && (now.h !== goal.h || now.y !== goal.y)) go(goal, MOVE);
+    });
   });
 
-  function play(el: Element, frames: Keyframe[], options: KeyframeAnimationOptions): void {
-    running.push(el.animate(frames, options));
+  /** Kartlar (ve başlık) gövde yerlerini örttüğü an, çentikten dışarı doğru belirir; sonra halkaları dolar. */
+  function reveal(): void {
+    const { w } = sizeOf(view);
+    const x = view.side === 'right' ? 10 : -10;
+    const items = [...inner!.querySelectorAll<HTMLElement>('[data-in]')].map(el => ({ el, box: el.getBoundingClientRect() }));
+    for (const { el, box } of items) {
+      // Kaydırılan listede yalnız görünen kartlar oynar.
+      if (box.bottom < view.top || box.top > view.bottom) {
+        fade(el, { opacity: 1 }, 'off');
+        continue;
+      }
+      const delay = Math.max(110, covered(t => mover.body.shape(t), box.top, Math.min(box.bottom, y + tall), w) - 50);
+      const dy = (view.center - (box.top + box.bottom) / 2) * 0.07;
+      fade(el, { opacity: 1 }, 'full', { ms: 240, delay, from: { opacity: 0, transform: `translate(${x}px, ${dy.toFixed(1)}px) scale(.94)` } });
+      el.querySelectorAll<HTMLElement>('[data-fill]').forEach((ring, i) => sweep(ring, 0, Number(ring.dataset.fill), 'full', delay + 60 + i * 40));
+    }
   }
-  /** Zemin çentiğin yerinden ve boyundan büyür (kapanırken oraya döner). */
-  const small = () => `scale(${(view.offset || 12) / panel!.offsetWidth}, ${Math.min(1, view.notch / panel!.offsetHeight)})`;
 
-  async function open(next: DrawerView | null) {
-    if (!next && inTauri) return;
-    clearTimeout(hideTimer);
-    if (next) view = next;
-    // İlk açılışta ayarlar henüz gelmemiş olabilir: panel boş açılıp sonra büyümesin (en çok 0,5 sn).
-    for (let i = 0; !wd.drawerList && i < 20; i++) await new Promise(done => setTimeout(done, 25));
-    if (next && view.turn !== next.turn) return;
-    const fresh = !shown || closing;
-    closing = false;
-    shown = true;
+  export async function open(next: DrawerView): Promise<void> {
+    const same = next.side === view.side && next.center === view.center && next.only === view.only && next.offset === view.offset && next.notch === view.notch;
+    // Kapanırken geri dönüldü: hareket bulunduğu yerden döner. Başka ekranda, kenarda ya da widget'la açıldıysa baştan başlar.
+    const back = phase === 'closing' && same;
+    const again = phase === 'open' && same;
+    clearTimeout(closeTimer);
+    const fresh = !back && !again;
+    if (fresh) reset();
+    view = next;
+    calm = osReducedMotion();
+    phase = 'open';
     await tick();
-    tall = panel?.offsetHeight ?? 0;
+    if (view !== next || phase !== 'open' || !panel || !inner || !stage) return;
+    tall = panel.offsetHeight;
     await tick();
-    for (const a of running) a.cancel();
-    running = [];
-    if (!panel || !backing || !inner || wd.motion === 'off') return;
-    if (wd.motion === 'less') {
-      if (fresh) play(panel, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
-      return;
-    }
-    if (fresh) play(backing, [{ transform: small() }, { transform: 'none' }], { duration: 400, easing: SETTLE });
-    const from = `translateX(${view.side === 'right' ? 22 : -22}px)`;
-    inner.querySelectorAll('[data-in]').forEach((el, i) =>
-      play(el, [{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: 260, delay: (fresh ? 110 : 0) + Math.min(i, 8) * 30, easing: SETTLE, fill: 'backwards' }),
-    );
+    if (view !== next || phase !== 'open') return;
+    if (fresh) mover.body = new Body(shutShape(view, tall));
+    if (motion === 'less') fade(stage, { opacity: 1 }, 'less', { from: { opacity: fresh ? 0 : undefined } });
+    // Çubuktan ayrı panelin kapalı hâli ekranda yoktur: belirerek başlar.
+    else fade(stage, { opacity: 1 }, view.offset && fresh ? motion : 'off', { ms: 90, from: { opacity: 0 } });
+    aimed = true;
+    go(openShape(view, y, tall), MOVE);
+    if (fresh) {
+      fade(inner, { opacity: 1 }, 'off');
+      if (motion === 'full') reveal();
+    } else if (back) fade(inner, { opacity: 1 }, motion, { ms: 160, delay: Math.max(0, covered(t => mover.body.shape(t), y, y + tall, sizeOf(view).w) - 50) });
   }
-  function close() {
-    if (closing || !shown) return;
-    closing = true;
-    clearTimeout(hideTimer);
+  export function close(): void {
+    if (phase !== 'open') return;
+    phase = 'closing';
+    aimed = false;
     const { turn } = view;
-    if (panel && backing && inner) {
-      if (wd.motion === 'full') {
-        play(inner, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'both' });
-        play(backing, [{ transform: 'none' }, { transform: small() }], { duration: OUT_MS.full, easing: 'cubic-bezier(0.5, 0, 0.8, 0.3)', fill: 'both' });
-      } else if (wd.motion === 'less') play(panel, [{ opacity: 1 }, { opacity: 0 }], { duration: OUT_MS.less, fill: 'both' });
+    if (motion === 'less') fade(stage!, { opacity: 0 }, 'less');
+    else {
+      fade(inner!, { opacity: 0 }, motion, { ms: 80 });
+      go(shutShape(view, tall), CLOSE);
+      if (view.offset) fade(stage!, { opacity: 0 }, motion, { ms: 140, delay: 260 });
     }
-    hideTimer = setTimeout(() => {
-      shown = false;
-      void call('widgets_drawer_hidden', { turn });
-    }, OUT_MS[wd.motion]);
+    closeTimer = setTimeout(async () => {
+      gone();
+      // Boş kare ekrana çizildikten sonra: pencere sonra başka yerde açılınca eski panel bir an görünmesin.
+      await painted();
+      if (phase === 'off') done(turn);
+    }, { full: settle(CLOSE) * 1000, less: LESS_MS, off: 0 }[motion]);
   }
+  /** Rust pencereyi animasyonsuz gizledi (çentik sürükleniyor, kenar değişti) ya da kapanış bitti. */
+  export function gone(): void {
+    reset();
+    phase = 'off';
+  }
+  /** Süren hareket ve zamanlayıcı kalmaz. */
+  function reset(): void {
+    clearTimeout(closeTimer);
+    clearTimeout(restTimer);
+    mover.stop();
+    aimed = false;
+    if (inner) fade(inner, { opacity: 0 }, 'off');
+  }
+
+  /** Düzenleme açılınca gelen alt satır: gövde uzarken belirir. */
+  const appear = (_: Element) => (motion === 'off' ? {} : { duration: 160, delay: motion === 'full' ? 140 : 0, css: (t: number) => `opacity: ${t}` });
 
   onMount(() => {
     void call<boolean>('widgets_editing').then(e => e && setEditing(true));
-    const stops = [on<DrawerView>('drawer://open', open), on('drawer://close', close), on<boolean>('widgets://edit', setEditing)];
+    const stop = on<boolean>('widgets://edit', setEditing);
     const watch = new ResizeObserver(() => (tall = panel?.offsetHeight ?? 0));
     if (panel) watch.observe(panel);
-    if (inTauri) {
-      void call<DrawerView | null>('widgets_drawer_view').then(v => {
-        if (v && v.turn > view.turn) void open(v);
-      });
-    } else {
-      // Tarayıcı önizlemesi: ?sol, ?kisayol=todos, ?duzenle; fareyle aç/kapat için `drawer` olayı.
-      const q = new URLSearchParams(location.search);
-      const only = q.get('kisayol') as WidgetId | null;
-      editing = q.has('duzenle');
-      const demo: DrawerView = { ...view, side: q.has('sol') ? 'left' : 'right', only, offset: q.has('kisayol') ? 42 : 0, notch: only ? 200 : 124 };
-      void open(demo);
-      window.addEventListener('drawer', () => (shown ? close() : open(null)));
-    }
+    // Tarayıcı önizlemesi: ?duzenle (ötekiler DrawerRoot'ta).
+    if (!inTauri) editing = new URLSearchParams(location.search).has('duzenle');
     return () => {
-      clearTimeout(hideTimer);
+      clearTimeout(closeTimer);
+      clearTimeout(restTimer);
+      mover.stop();
       watch.disconnect();
-      for (const stop of stops) stop();
+      stop();
     };
   });
 </script>
 
 <svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} />
 
-<main class="layer" data-motion={wd.motion}>
-  <section
-    bind:this={panel}
-    class="panel {view.side}"
-    class:shown
-    class:editing
-    class:solo={!!view.only}
-    class:apart={view.offset > 0}
-    aria-label="Widget çekmecesi"
-    style:top="{y}px"
-    style:max-height="{view.bottom - view.top}px"
-    style:--off="{view.offset}px"
-  >
-    <div class="bg" bind:this={backing} style:transform-origin="{view.side === 'right' ? '100%' : '0'} {view.center - y}px"></div>
+<main class="layer {view.side}" class:shown={phase !== 'off'} class:live={phase === 'open'} data-motion={motion} style:--off="{view.offset}px" style:--r="{sizeOf(view).r}px" bind:this={stage}>
+  <div class="black" aria-hidden="true">
+    {#each view.offset ? FREE_PIECES : ATTACHED_PIECES as k (k)}<i class={k} data-p={k}></i>{/each}
+  </div>
+  <section bind:this={panel} class="panel" class:editing aria-label="Widget çekmecesi" data-p="slide" style:top="{y}px" style:width="{sizeOf(view).w}px" style:max-height="{view.bottom - view.top}px">
     <div class="in" bind:this={inner}>
     {#if view.only}
       {#key view.only}
@@ -223,7 +268,7 @@
       <Zody mood="idle" size={30} />
       <div class="tx">
         <b>{editing ? 'Çekmeceyi düzenle' : weekday}</b>
-        <small>{editing ? 'Sürükle, kenarından boyutlandır' : `${places.length} widget`}</small>
+        <small>{editing ? ids.includes('gauges') ? 'Halkaları kartın üstünden seç' : 'Sürükle, kenarından boyutlandır' : `${places.length} widget`}</small>
       </div>
       <button type="button" class:done={editing} onclick={() => edit(!editing)}>{editing ? 'Bitti' : 'Düzenle'}</button>
     </header>
@@ -234,7 +279,7 @@
           {@const b = mine && !mine.resizing ? mine.box : p}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="place" class:held={!!mine} style:transform="translate({b.x}px, {b.y}px)" style:width="{p.w}px" style:height="{p.h}px" onpointerdown={e => down(e, p, null)}>
-            <div class="fit" data-in><Card id={p.id} /></div>
+            <div class="fit" data-in><Card id={p.id} {editing} /></div>
             {#if editing}
               <EditTools name={WIDGET_NAMES[p.id]} box={p} busy={!!mine?.resizing} grip={(e, g) => down(e, p, g)} size={s => pick(p, s)} remove={() => remove(p.id)} />
             {/if}
@@ -244,9 +289,7 @@
       {#if wd.drawerList && !places.length}<p>Çekmecede widget yok. {editing ? 'Aşağıdan ekle.' : 'Düzenle ile ekleyebilirsin.'}</p>{/if}
     </div>
     {#if editing && missingWidgets(wd.drawerList).length}
-      <footer role="group" aria-label="Widget ekle">
-        {#each missingWidgets(wd.drawerList) as id (id)}<button type="button" onclick={() => add(id)}>+ {WIDGET_NAMES[id]}</button>{/each}
-      </footer>
+      <footer in:appear><AddList ids={missingWidgets(wd.drawerList)} {add} /></footer>
     {/if}
     {/if}
     </div>
@@ -261,40 +304,71 @@
     font-family: var(--font, system-ui, sans-serif);
     color: var(--text);
   }
-  .panel {
-    position: absolute;
-    width: 400px;
-    display: flex;
+  .layer {
     visibility: hidden;
-    --r: 28px;
   }
-  .panel.shown {
+  .layer.shown {
     visibility: visible;
   }
-  .panel.right {
+  .layer:not(.live) {
+    pointer-events: none;
+  }
+  /* Gövde: kareler 100 px'ten, köşeler yalnız eşit ölçeklenir (sheet.ts). Sol kenarda aynalanır. */
+  .black {
+    position: absolute;
+    left: calc(100% - var(--off));
+    top: 0;
+  }
+  .left .black {
+    left: var(--off);
+    transform: scaleX(-1);
+  }
+  .black i {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100px;
+    height: 100px;
+    background: var(--island);
+    transform-origin: 0 0;
+  }
+  .black :is(.tl, .bl, .tr, .br) {
+    width: var(--r);
+    height: var(--r);
+  }
+  .black .tl {
+    border-top-left-radius: var(--r);
+  }
+  .black .bl {
+    border-bottom-left-radius: var(--r);
+  }
+  .black .tr {
+    border-top-right-radius: var(--r);
+  }
+  .black .br {
+    border-bottom-right-radius: var(--r);
+  }
+  .black :is(.up, .down) {
+    width: 16px;
+    height: 16px;
+  }
+  .black .up {
+    background: radial-gradient(circle at 0 0, transparent 15.5px, var(--island) 16px);
+    transform-origin: 100% 100%;
+  }
+  .black .down {
+    background: radial-gradient(circle at 0 100%, transparent 15.5px, var(--island) 16px);
+    transform-origin: 100% 0;
+  }
+  .panel {
+    position: absolute;
+    display: flex;
+  }
+  .right .panel {
     right: var(--off);
   }
-  .panel.left {
+  .left .panel {
     left: var(--off);
-  }
-  .panel.solo {
-    width: 330px;
-  }
-  /* Zemin ayrı katman: çentikten büyürken içindekiler ezilmez. Ekran kenarındaki köşeler düz. */
-  .bg {
-    position: absolute;
-    inset: 0;
-    background: var(--island);
-    border-radius: var(--r) 0 0 var(--r);
-  }
-  .left .bg {
-    border-radius: 0 var(--r) var(--r) 0;
-  }
-  .apart {
-    --r: 26px;
-  }
-  .panel.apart .bg {
-    border-radius: var(--r);
   }
   .in {
     position: relative;
@@ -334,8 +408,7 @@
     margin: 0;
     padding: 18px 4px 22px;
   }
-  header button,
-  footer button {
+  header button {
     flex: none;
     height: 30px;
     padding: 0 14px;
@@ -349,8 +422,7 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  header button:hover,
-  footer button:hover {
+  header button:hover {
     background: var(--surface-3);
   }
   header button.done,
@@ -398,9 +470,6 @@
   }
   footer {
     flex: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
     padding: 12px 16px 16px;
     border-top: 1px solid var(--line);
   }

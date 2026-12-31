@@ -72,7 +72,7 @@
       {#if Mini}<Mini {ctx} scene={s.miniScene} dock={[]} onopen={r.approvalDetail} onmusic={() => r.goSub('music')} />{/if}
     {:else}
       {@const Peek = lazy('cockpitPeek')}
-      {#if Peek}<Peek {ctx} setup={s.setupLeft} onmusic={() => r.goSub('music')} oninbox={() => s.pick('inbox')} onsetup={() => s.greeter.beginTour()} onopen={() => s.open()} />{/if}
+      {#if Peek}<Peek {ctx} setup={s.setupLeft} onmusic={() => r.goSub('music')} oninbox={() => s.pick('inbox')} onsetup={s.continueSetup} onopen={() => s.open()} />{/if}
     {/if}
   {:else if t === 'ai'}
     {#if level === 1 && s.homeCards}

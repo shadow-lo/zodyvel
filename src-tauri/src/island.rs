@@ -244,6 +244,12 @@ fn valid_rect(x: f64, y: f64, w: f64, h: f64) -> bool {
     valid(x, WINDOW_W) && valid(y, WINDOW_H) && valid(w, WINDOW_W) && valid(h, WINDOW_H)
 }
 
+/// Açık ada kapandı mı (saf, testli). Kapalıyken yalnız boyu değişen ada kapanmış sayılmaz: kurulum listesi ve
+/// karttaki yazı kutusu kapalı adada açılır, boy bildirimi az önce aldıkları klavyeyi geri almasın.
+fn closed(before: u8, after: u8) -> bool {
+    before > 0 && after == 0
+}
+
 /// Arayüz seviye değiştirdiğinde adanın animasyon boyunca kapladığı alanı ve (varsa) animasyon
 /// bitince geçilecek son alanı bildirir. Son alanı imleç iş parçacığı zamanında uygular.
 // Tauri komutu: argümanlar arayüzden adlarıyla gelir, yapıya toplamak çağrıyı değiştirirdi.
@@ -270,15 +276,15 @@ pub fn island_update(
         return Err(tr("Geçersiz ada geometrisi").into());
     }
     let hit = HitRect { x, y, w, h };
-    let (hwnd, wake_memory, opening, place, turned) = shared.with(|s| {
+    let (hwnd, wake_memory, opening, closing, place) = shared.with(|s| {
         // Ada camı: kapalıyken açılmaya başlıyor (bölge daha çentik boyunda).
         let opening = s.level == 0 && level > 0;
-        let turned = opening || (s.level > 0 && level == 0);
+        let closing = closed(s.level, level);
         // Başka ekranın Dock'undan açılmıştı: kapanınca kendi ekranına döner.
-        if turned && !opening && s.called.take().is_some() {
+        if closing && s.called.take().is_some() {
             s.nudge = true;
         }
-        if turned && !opening {
+        if closing {
             s.summoned = None;
         }
         if s.level != level {
@@ -291,7 +297,7 @@ pub fn island_update(
         if wake {
             s.memory_low = false;
         }
-        (s.hwnd, wake, opening, s.place, turned)
+        (s.hwnd, wake, opening, closing, s.place)
     });
     if wake_memory {
         set_memory_low(&app, false);
@@ -303,10 +309,10 @@ pub fn island_update(
         }
         apply_region(hwnd, hit, place);
     }
-    if turned && place == Place::Dock {
+    if (opening || closing) && place == Place::Dock {
         crate::dock::zody_pressed(&app, level > 0);
     }
-    if level == 0 {
+    if closing {
         set_typing(&app, &shared, false);
     }
     crate::shelf::catcher::level_changed(level);
@@ -317,7 +323,8 @@ pub fn island_update(
 }
 
 /// Yazma kipi: adadaki bir metin kutusuna yazılacakken ada geçici olarak odak alır; çıkınca
-/// (ya da ada kapanınca) eski hâline döner ve odak önceki pencereye geri verilir.
+/// (ya da ada kapanınca) eski hâline döner ve odak önceki pencereye geri verilir. Kapalı adada yazılan ekranlar
+/// (kurulum listesi, karttaki yazı kutusu) kipi kendileri bitirir.
 fn set_typing(app: &AppHandle, shared: &Shared, on: bool) {
     let Some(hwnd) = shared.with(|s| s.hwnd) else { return };
     if on {
@@ -332,7 +339,10 @@ fn set_typing(app: &AppHandle, shared: &Shared, on: bool) {
         }
     } else if let Some(previous) = shared.with(|s| s.typing.take()) {
         win::set_activatable(hwnd, false);
-        if let Some(previous) = previous {
+        // Kullanıcı bu arada başka pencereye geçtiyse odağa karışılmaz.
+        if win::foreground() == Some(hwnd)
+            && let Some(previous) = previous
+        {
             win::set_foreground(previous);
         }
     }
@@ -654,6 +664,14 @@ mod tests {
         let state = IslandState { hit: r, ..IslandState::default() };
         assert!(state.at_rest());
         assert!(!IslandState::default().at_rest());
+    }
+
+    #[test]
+    fn typing_ends_only_when_an_open_island_closes() {
+        assert!(closed(1, 0) && closed(2, 0));
+        // Kurulum listesi ve karttaki yazı kutusu kapalı adada açılır: klavye onlarda kalır.
+        assert!(!closed(0, 0));
+        assert!(!closed(0, 1) && !closed(1, 2) && !closed(2, 1));
     }
 
     #[test]

@@ -23,6 +23,8 @@ export class Greeter {
 
   #open: () => void;
   #ready = false;
+  /** `sync`'e en son gelen değer. */
+  #welcomed = false;
   #lastWaveAt: number | null = null;
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
   #holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -53,9 +55,12 @@ export class Greeter {
     else if (greeting === 'tour') this.#tour();
   }
 
-  /** Ayarlardan "Turu yeniden göster" (welcomed=false geldi): tur doğrudan açılır (uyanış yalnız ilk açılışta). */
+  /** Ayarlardan "Turu yeniden göster" (welcomed true'dan false'a döndü): tur doğrudan açılır (uyanış yalnız ilk
+   *  açılışta). Az önce biten tur sayılmaz: kaydı dönene kadar welcomed hâlâ false'tur. */
   sync(welcomed: boolean): void {
-    if (this.#ready && !welcomed && this.greeting !== 'tour' && this.greeting !== 'wake' && this.greeting !== 'oobe') {
+    const asked = this.#welcomed && !welcomed;
+    this.#welcomed = welcomed;
+    if (this.#ready && asked && this.greeting !== 'tour' && this.greeting !== 'wake' && this.greeting !== 'oobe') {
       this.cancel();
       this.#endHello();
       this.winter(false);
@@ -72,7 +77,8 @@ export class Greeter {
     } else if (this.greeting === 'winter') this.greeting = null;
   }
 
-  /** Uyanış hapına tıklandı ya da göz atmada "Kuruluma devam et": tur (Kokpit'te kurulum listesi) açılır. */
+  /** Uyanış hapına tıklandı ya da göz atmada "Kuruluma devam et": tur (Kokpit'te kurulum listesi) açılır. Ada kapalıyken
+   *  çağrılır (açıkken `IslandShell.continueSetup`). */
   beginTour(): void {
     clearTimeout(this.#wakeTimer);
     this.cancel();

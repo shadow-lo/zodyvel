@@ -7,7 +7,7 @@
   import { homeTiles } from '../../../lib/sade';
   import { sourceState } from '../../../lib/sources.svelte';
   import { data, type IslandContext } from '../../../lib/store.svelte';
-  import Zody from '../../../mascot/Zody.svelte';
+  import Crew from '../../../mascot/Crew.svelte';
   import TabIcon from '../../parts/TabIcon.svelte';
   import type { IslandShell } from '../../shell/shell.svelte';
 
@@ -39,7 +39,7 @@
 <div class="sd">
   {#if tiles.length}
     <div class="hero">
-      <Zody size={48} />
+      <Crew who="zody" size={48} />
       <span class="tx"><b class="cut">{hello}</b><span class="say">{say}</span></span>
       <span class="clock">{time}</span>
     </div>
@@ -53,7 +53,7 @@
     </div>
   {:else}
     <div class="calm">
-      <Zody size={96} />
+      <Crew who="zody" size={96} />
       <span class="tx">
         <b>{hello}</b>
         <span>Bugün için bir şey yazılı değil.</span>

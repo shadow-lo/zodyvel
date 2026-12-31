@@ -485,11 +485,11 @@
       off();
     };
   });
-  // Sol tık simgenin uygulamasına, sağ tık uygulamanın tepsi menüsünü açar (Gezgin üzerinden).
+  // Sol tık simgenin uygulamasını, sağ tık uygulamanın kendi tepsi menüsünü açar; Shift + sağ tık kısa menümüzü.
   function trayClick(t: TrayItem, right: boolean, event?: MouseEvent) {
     event?.preventDefault();
     const r = (event?.currentTarget as HTMLElement | undefined)?.getBoundingClientRect();
-    void call('dock_tray_click', { id: t.id, right, left: r?.left ?? null, width: r?.width ?? null });
+    void call('dock_tray_click', { id: t.id, right, short: event?.shiftKey ?? false, left: r?.left ?? null, width: r?.width ?? null });
   }
   // "^": gizli simgeler paneli; sol kenarı düğmeyle hizalı (eskiz: 4 px sola), Rust ortayı `left + width / 2` alır.
   function trayMenu(event: MouseEvent) {

@@ -280,7 +280,7 @@
     </aside>
     <section class="card main">
         <header class="top two">
-          <ToolZody tool={lead.tool} mood={agentMood(lead.status, lead.asleep)} size={42} num={lead.taskNo} alive />
+          <ToolZody tool={lead.tool} mood={agentMood(lead.status, lead.asleep)} size={42} num={lead.taskNo} alive stage />
           <span class="who">
             <span class="line">
               <b class="nm big">{lead.project}</b>

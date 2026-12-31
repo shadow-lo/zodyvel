@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-gauges"
+description = "Enables the widgets_gauges command without any pre-configured scope."
+commands.allow = ["widgets_gauges"]
+
+[[permission]]
+identifier = "deny-widgets-gauges"
+description = "Denies the widgets_gauges command without any pre-configured scope."
+commands.deny = ["widgets_gauges"]

@@ -11,13 +11,18 @@
 //!   çıkar ve bütün yüzeyi alır; çekmece açık kalır; Dock karoları da düzenlenir. "Bitti" ya da Esc eski hâle döndürür.
 //! - Widget'lar ya masaüstünde ya çekmecededir (`features.widgets_desktop`), ikisi birden olmaz.
 //! - Masaüstü ile çekmecenin listesi ve yerleşimi ayrıdır (`widget_*` ve `drawer_*`).
+//! - Çentik widget çekmecesi yerine AI geçişini de açabilir (`features.drawer_kind`, `widgets/kind.rs`); ikisi aynı
+//!   penceredir, kısayol her durumda widget'ları getirir.
 //! - Yer ve boyut `features.widget_places`'te (`widgets/place.rs`); yerleşim kuralları arayüzde (`layout.ts`).
 //! - Güvenlik: widget pencereleri yalnız kendi dar komutlarını çağırır (`capabilities/widgets*.json`): ayar yazımı
 //!   yalnız yer/liste ve not metni; genel `update_settings`, dosya, kabuk, ağ izni yoktur.
 
+mod kind;
 mod layer;
 mod notch;
 mod place;
+mod rings;
+mod track;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -34,7 +39,10 @@ use crate::lang::tr;
 use crate::display::Monitor;
 use crate::{debuglog, settings, win};
 
+pub use kind::{Kind, LOGO};
 pub use place::{Place, clean_places};
+pub use rings::{AI as AI_RINGS, Ring, SYSTEM as SYSTEM_RINGS, all as all_rings, clean as clean_rings, clean_gauges, gauges};
+use track::{Closing, Seen, Track};
 
 pub const LABEL: &str = "widgets";
 /// Tek seferde en çok bu kadar widget kutusu (bölge hesabını ve kötü girdiyi sınırlar).
@@ -82,12 +90,15 @@ pub fn desktop_editing() -> bool {
 pub fn init(app: &AppHandle, on: bool) {
     if on {
         apply(app, true);
-        prewarm_drawer(app);
+        // Hazır bekleyecekse `edge` zaten kurdurdu.
+        if !kept_ready(&settings::current(app)) {
+            prewarm_drawer(app);
+        }
     }
 }
 
 /// Açılıştan hemen sonra çekmece penceresi gizli kurulur: ilk kısayol, bilgisayar daha meşgulken sayfanın yüklenmesini
-/// beklemesin. Kullanılmazsa `IDLE_DESTROY` sonra kapanır (bellek geri verilir).
+/// beklemesin. Kullanılmazsa `IDLE_DESTROY` sonra kapanır (bellek geri verilir) ya da hazır bekler (`kept_ready`).
 fn prewarm_drawer(app: &AppHandle) {
     if !allowed(app) {
         return;
@@ -352,7 +363,7 @@ pub fn widgets_region(window: WebviewWindow, boxes: Vec<Box4>) {
         }
     }
     if window.label() == DRAWER {
-        *PANEL.lock().unwrap_or_else(|p| p.into_inner()) = rects.first().copied();
+        BOXES.lock().unwrap_or_else(|p| p.into_inner()).clone_from(&rects);
     }
     set_rects(hwnd, &rects);
 }
@@ -489,12 +500,13 @@ fn desktop_edit(app: &AppHandle, on: bool) {
 }
 
 fn drawer_edit(app: &AppHandle, on: bool) {
-    // Tek widget'lık çekmece (Kısayollar) düzenlenmez: bütün çekmece açılır.
-    if on && (!OPEN.load(Ordering::Acquire) || open_cell().is_some()) {
+    // Tek widget'lık çekmece (Kısayollar) ve ray düzenlenmez: bütün çekmece açılır.
+    let whole = open_cell().is_none() && open_view().is_some_and(|(_, kind)| kind == Kind::Widgets);
+    if on && !whole {
         let features = settings::current(app).features;
         let Some(m) = target_monitor().filter(|_| features.widgets && features.widgets_drawer) else { return };
         DRAWER_EDIT.store(true, Ordering::Release);
-        drawer_open(app, &m, None);
+        drawer_open(app, &m, Kind::Widgets, None);
     }
     DRAWER_EDIT.store(on, Ordering::Release);
     let _ = app.emit_to(DRAWER, EDIT_EVENT, on);
@@ -527,6 +539,24 @@ pub async fn widgets_layout(window: WebviewWindow, app: AppHandle, places: Vec<P
         }
     })
     .await
+}
+
+/// Raydaki dişli paneli: halkaların sırası, görünümü ve çentikte ne açılacağı. Yalnız çekmece penceresi, yalnız bu alanlar.
+#[tauri::command]
+pub async fn widgets_rail(window: WebviewWindow, app: AppHandle, kind: String, change: rings::Change) -> Result<(), String> {
+    let Some(kind) = Kind::parse(&kind).filter(|k| k.rail() && window.label() == DRAWER) else {
+        return Err(tr("Bu pencere yerleşimi değiştiremez.").into());
+    };
+    save(app, move |s| change.apply(kind, &mut s.features)).await
+}
+
+/// Gösterge widget'larının seçimi: kart düzenlenirken hangi halkalar ve ortasında ne var. Masaüstü ve çekmece ortak.
+#[tauri::command]
+pub async fn widgets_gauges(window: WebviewWindow, app: AppHandle, change: rings::GaugeChange) -> Result<(), String> {
+    if !is_ours(&window) {
+        return Err(tr("Bu pencere yerleşimi değiştiremez.").into());
+    }
+    save(app, move |s| change.apply(&mut s.features)).await
 }
 
 /// Not widget'ında yazılan metin (Ayarlar › Saat notu ile aynı alan; uzunluğu orada sınırlanır).
@@ -636,6 +666,9 @@ pub fn open_on_island(app: &AppHandle, target: &str) -> bool {
 //
 // - Ayrı, hep üstte bir pencere (`widgets-drawer`): masaüstü katmanındaki pencere pencerelerin arkasında kalır.
 //   İlk açılışta kurulur; kapanınca gizlenir, `IDLE_DESTROY` boyunca açılmazsa yok edilir (WebView belleği geri verilir).
+// - Çentik AI geçişini ya da bilgisayar görünümünü açıyorsa aynı pencerede ray vardır: halkalar, kart ve dişli ayrı
+//   kutulardır; sayfa çıkıntının üstünü örter. Pencere yok edilmez, belleği düşürülüp hazır bekler (`kept_ready`): ray
+//   beklemeden açılmalı.
 // - Modül kapalıyken: pencere yok, kenar iş parçacığı yok, kısayol kayıtlı değil.
 // - Açıkken ayrı bir izleyici (80 ms) yalnız çekmece görünürken çalışır; kapanınca biter.
 
@@ -646,14 +679,8 @@ pub const DRAWER: &str = "widgets-drawer";
 const DRAWER_W: f64 = 400.0 + notch::BAR_W + 8.0;
 /// Panelin kullanılabilir alanın üst ve alt sınırından uzaklığı (mantıksal px).
 const DRAWER_GAP: f64 = 18.0;
-/// Gizlenen çekmece bu kadar açılmazsa tamamen kapanır.
+/// Gizlenen çekmece bu kadar açılmazsa tamamen kapanır ya da hazır beklemeye geçer.
 const IDLE_DESTROY: Duration = Duration::from_secs(120);
-/// Fare hiç girmediyse (kısayolla açıldı) bu kadar sonra kapanır.
-const NEVER_ENTERED: Duration = Duration::from_secs(4);
-/// Fare sütundan çıktıktan bu kadar sonra kapanır.
-const LEAVE_GRACE: Duration = Duration::from_millis(380);
-/// Kapat isteğine rağmen sayfa gizlemediyse bu kadar sonra zorla gizlenir.
-const FORCE_HIDE: Duration = Duration::from_millis(900);
 /// Sayfa bu kadar sürede yüklenmezse açılıştan vazgeçilir.
 const LOAD_LIMIT: Duration = Duration::from_secs(20);
 
@@ -666,8 +693,14 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 /// Pencere kurma ve boşta kapatma tek tek yapılır.
 static WINDOW: Mutex<()> = Mutex::new(());
-/// Panelin yeri (fiziksel piksel, pencereye göre); sayfa bildirir.
-static PANEL: Mutex<Option<[i32; 4]>> = Mutex::new(None);
+/// Görünen kutular (fiziksel piksel, pencereye göre); sayfa bildirir. Panel tek kutu; ray, kart ve dişli ayrı ayrı.
+static BOXES: Mutex<Vec<[i32; 4]>> = Mutex::new(Vec::new());
+/// Raydaki kart iğneli: fare gidince ya da başka yere tıklanınca kapanmaz.
+static PINNED: AtomicBool = AtomicBool::new(false);
+/// Ray kapanmaya başladığından beri imleç çıkıntının üstünde (Esc): kapanınca kendiliğinden yeniden açılmaz.
+static STAYED: AtomicBool = AtomicBool::new(false);
+/// Pencere hazır bekliyor, belleği düşürüldü.
+static RESTING: AtomicBool = AtomicBool::new(false);
 /// Çekmecenin son açılışı; sayfa hem olayla alır hem yüklenince sorar.
 static VIEW: Mutex<Option<(String, View)>> = Mutex::new(None);
 
@@ -676,6 +709,7 @@ static VIEW: Mutex<Option<(String, View)>> = Mutex::new(None);
 pub struct View {
     /// Açılış sırası: kapanış haberi eski açılışa aitse sayılmaz.
     turn: u64,
+    kind: Kind,
     side: &'static str,
     /// Yalnız bu widget (Kısayollar); None: bütün çekmece.
     only: Option<&'static str>,
@@ -687,13 +721,16 @@ pub struct View {
     /// Panelin kalabileceği aralık.
     top: f64,
     bottom: f64,
+    /// Bu derlemede marka logosu var mı (raydaki "Görünüm" seçeneği).
+    logo: bool,
 }
 
-fn view_of(m: &Monitor, config: &notch::Config, area: win::Rect, only: Option<&'static str>, turn: u64) -> View {
+fn view_of(m: &Monitor, config: &notch::Config, area: win::Rect, kind: Kind, only: Option<&'static str>, turn: u64) -> View {
     let rect = config.place(m, area);
     let y = |v: f64| (v - f64::from(m.rect.top)) / m.scale;
     View {
         turn,
+        kind,
         side: if config.side == notch::Side::Left { "left" } else { "right" },
         only,
         offset: config.offset(),
@@ -701,7 +738,31 @@ fn view_of(m: &Monitor, config: &notch::Config, area: win::Rect, only: Option<&'
         notch: config.size().1,
         top: y(f64::from(area.top)) + DRAWER_GAP,
         bottom: y(f64::from(area.bottom)) - DRAWER_GAP,
+        logo: LOGO,
     }
+}
+
+/// Açık (kapanış animasyonu dahil) olan: (ekran, ne).
+fn open_view() -> Option<(String, Kind)> {
+    let view = VIEW.lock().unwrap_or_else(|p| p.into_inner());
+    view.as_ref().filter(|_| OPEN.load(Ordering::Acquire)).map(|(m, v)| (m.clone(), v.kind))
+}
+
+/// Bu ekranda ray açık mı. Sayfa çıkıntının üstünü örter: çıkıntı o sırada öne alınmaz.
+fn rail_on(monitor: &str) -> bool {
+    open_view().is_some_and(|(m, kind)| m == monitor && kind.rail())
+}
+
+/// Çentiğin üstünden geçmek açık olanı değiştirmesin mi: kısayolla açılan başka görünüm ya da iğneli kart. Basmak
+/// yine de değiştirir.
+fn keeps(kind: Kind) -> bool {
+    !CLOSING.load(Ordering::Acquire) && open_view().is_some_and(|(_, open)| open != kind || PINNED.load(Ordering::Acquire))
+}
+
+/// Pencere hazır beklesin mi: çentik ray açıyor. Ray 2 dakikadan uzun aradan sonra da beklemeden gelmeli.
+fn kept_ready(s: &settings::Settings) -> bool {
+    let f = &s.features;
+    f.widgets && f.widgets_drawer && f.widgets_edge && Kind::of(s).rail()
 }
 
 /// Açık çekmecede tek widget varsa: (ekran, widget). Kısayollar o simgeyi vurgular.
@@ -762,21 +823,44 @@ fn drawer_destroy(app: &AppHandle) {
     TURN.fetch_add(1, Ordering::AcqRel);
     OPEN.store(false, Ordering::Release);
     DRAWER_EDIT.store(false, Ordering::Release);
+    PINNED.store(false, Ordering::Release);
     notch::poke(notch::LOOK);
     if let Some(w) = drawer(app) {
         let _ = w.destroy();
     }
 }
 
-/// Kısayol: açıksa kapatır, kapalıysa imlecin bulunduğu ekranda bütün çekmeceyi açar (Kısayollar biçiminde de).
-pub fn drawer_toggle(app: &AppHandle) {
-    if OPEN.load(Ordering::Acquire) && !CLOSING.load(Ordering::Acquire) {
+/// Kısayolun yapacağı iş.
+#[derive(Debug, PartialEq, Eq)]
+enum Toggle {
+    Open,
+    Close,
+    Wait,
+}
+
+/// `open`: açık duran görünüm (kapanan sayılmaz).
+fn toggle(open: Option<Kind>, ready: bool) -> Toggle {
+    match open {
+        Some(Kind::Widgets) if ready => Toggle::Close,
         // Sayfa daha yükleniyorsa ikinci basış "gelmedi, bir daha basayım" demektir.
-        if READY.load(Ordering::Acquire) {
-            drawer_close(app);
+        Some(Kind::Widgets) => Toggle::Wait,
+        // Ray açıksa yerine widget'lar gelir.
+        _ => Toggle::Open,
+    }
+}
+
+/// Kısayol: widget çekmecesi açıksa kapatır, değilse imlecin bulunduğu ekranda bütün çekmeceyi açar (çentik Kısayollar
+/// biçiminde ya da ray açacak olsa da).
+pub fn drawer_toggle(app: &AppHandle) {
+    let open = open_view().map(|(_, kind)| kind).filter(|_| !CLOSING.load(Ordering::Acquire));
+    match toggle(open, READY.load(Ordering::Acquire)) {
+        Toggle::Close => drawer_close(app),
+        Toggle::Wait => {}
+        Toggle::Open => {
+            if let Some(m) = target_monitor().filter(|_| allowed(app)) {
+                drawer_open(app, &m, Kind::Widgets, None);
+            }
         }
-    } else if let Some(m) = target_monitor().filter(|_| allowed(app)) {
-        drawer_open(app, &m, None);
     }
 }
 
@@ -797,6 +881,8 @@ fn drawer_window(app: &AppHandle) -> Option<WebviewWindow> {
         return Some(w);
     }
     READY.store(false, Ordering::Release);
+    RESTING.store(false, Ordering::Release);
+    BOXES.lock().unwrap_or_else(|p| p.into_inner()).clear();
     let w = match builder(app, DRAWER, "widgets-drawer.html", true).build() {
         Ok(w) => w,
         Err(error) => {
@@ -816,19 +902,43 @@ fn drawer_window(app: &AppHandle) -> Option<WebviewWindow> {
     Some(w)
 }
 
-/// `IDLE_DESTROY` boyunca açılmadıysa pencereyi yok eder (kendi iş parçacığında çağrılır, bekler).
+/// `IDLE_DESTROY` boyunca açılmadıysa pencereyi yok eder ya da hazır beklemeye alır (kendi iş parçacığında çağrılır,
+/// bekler).
 fn destroy_if_idle(app: &AppHandle, turn: u64) {
     std::thread::sleep(IDLE_DESTROY);
     let _one = WINDOW.lock().unwrap_or_else(|p| p.into_inner());
     if TURN.load(Ordering::Acquire) == turn
         && let Some(w) = drawer(app)
     {
+        // Sayfası hiç yüklenememiş pencere bekletilmez.
+        if READY.load(Ordering::Acquire) && kept_ready(&settings::current(app)) {
+            if !RESTING.swap(true, Ordering::AcqRel) {
+                // Sayfa kartlarını ve veri akışlarını bırakır, WebView belleğini geri verir.
+                let _ = app.emit_to(DRAWER, "drawer://rest", ());
+                crate::island::set_memory_low_of(app, DRAWER, true);
+                debuglog::line("widget çekmecesi: boşta, hazır bekliyor");
+            }
+            return;
+        }
         let _ = w.destroy();
         debuglog::line("widget çekmecesi: boşta, pencere kapandı");
     }
 }
 
-fn drawer_open(app: &AppHandle, m: &Monitor, only: Option<&'static str>) {
+/// Gizli pencerenin boşta sayacı.
+fn idle(app: &AppHandle, turn: u64) {
+    let app = app.clone();
+    let _ = std::thread::Builder::new().name("zodyvel-widgets-idle".into()).spawn(move || destroy_if_idle(&app, turn));
+}
+
+/// Pencerenin hazır beklemesi bitti (görünüm ya da çentik ayarı değişti): açılmazsa o da boşta kapanır.
+fn stop_waiting(app: &AppHandle) {
+    if drawer(app).is_some() && !OPEN.load(Ordering::Acquire) {
+        idle(app, TURN.load(Ordering::Acquire));
+    }
+}
+
+fn drawer_open(app: &AppHandle, m: &Monitor, kind: Kind, only: Option<&'static str>) {
     let config = notch::Config::read(&settings::current(app));
     let area = notch::area(m);
     let width = (DRAWER_W * m.scale).round() as i32;
@@ -837,11 +947,13 @@ fn drawer_open(app: &AppHandle, m: &Monitor, only: Option<&'static str>) {
     let turn = {
         let mut last = VIEW.lock().unwrap_or_else(|p| p.into_inner());
         let steady = OPEN.load(Ordering::Acquire) && !CLOSING.load(Ordering::Acquire);
-        if steady && last.as_ref().is_some_and(|(id, v)| *id == m.id && v.only == only) {
+        if steady && last.as_ref().is_some_and(|(id, v)| *id == m.id && v.kind == kind && v.only == only) {
             return;
         }
         let turn = TURN.fetch_add(1, Ordering::AcqRel) + 1;
-        *last = Some((m.id.clone(), view_of(m, &config, area, only, turn)));
+        *last = Some((m.id.clone(), view_of(m, &config, area, kind, only, turn)));
+        PINNED.store(false, Ordering::Release);
+        STAYED.store(false, Ordering::Release);
         CLOSING.store(false, Ordering::Release);
         OPEN.store(true, Ordering::Release);
         turn
@@ -850,6 +962,9 @@ fn drawer_open(app: &AppHandle, m: &Monitor, only: Option<&'static str>) {
         OPEN.store(false, Ordering::Release);
         return;
     };
+    if RESTING.swap(false, Ordering::AcqRel) {
+        crate::island::set_memory_low_of(app, DRAWER, false);
+    }
     let _ = w.set_position(PhysicalPosition::new(x, y));
     let _ = w.set_size(PhysicalSize::new(width as u32, height as u32));
     if let Ok(raw) = w.hwnd() {
@@ -858,15 +973,24 @@ fn drawer_open(app: &AppHandle, m: &Monitor, only: Option<&'static str>) {
     let view = VIEW.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|(_, v)| v.clone());
     let _ = app.emit_to(DRAWER, "drawer://open", view);
     crate::system::wake(app);
-    // Çentik çekmecenin üstünde kalır: açıkken de tutulup sürüklenebilir.
+    // Çentik çekmecenin üstünde kalır: açıkken de tutulup sürüklenebilir. Rayın altında kalır (`rail_on`).
     notch::poke(notch::LOOK);
-    watch(app.clone(), turn);
+    watch(app.clone(), turn, m.clone(), kind, config.place(m, area));
 }
 
 /// Kapanışı başlatır: sayfa animasyonu oynatıp `widgets_drawer_hidden` çağırır (yedek: izleyici zorla gizler).
 fn drawer_close(app: &AppHandle) {
-    CLOSING.store(true, Ordering::Release);
-    let _ = app.emit_to(DRAWER, "drawer://close", ());
+    if !CLOSING.swap(true, Ordering::AcqRel) {
+        let _ = app.emit_to(DRAWER, "drawer://close", ());
+    }
+}
+
+/// Raydaki kart iğnelendi ya da iğnesi kalktı. Eski açılışın haberi sayılmaz; her açılış iğnesiz başlar.
+#[tauri::command]
+pub fn widgets_drawer_pin(window: WebviewWindow, turn: u64, on: bool) {
+    if window.label() == DRAWER && OPEN.load(Ordering::Acquire) && TURN.load(Ordering::Acquire) == turn {
+        PINNED.store(on, Ordering::Release);
+    }
 }
 
 /// Sayfa kapanış animasyonunu bitirdi: pencere gizlenir, boşta kalırsa yok edilir.
@@ -878,10 +1002,12 @@ pub fn widgets_drawer_hidden(window: WebviewWindow, app: AppHandle, turn: u64) {
     }
 }
 
-/// Çekmece açıksa animasyonsuz gizler (çentik sürüklenirken, kenar ya da biçim değişince).
+/// Çekmece açıksa animasyonsuz gizler (çentik sürüklenirken, kenar ya da biçim değişince, sayfa gecikince). Sayfa da
+/// öğrenir: sonraki açılışı baştan oynatır.
 fn hide_open(app: &AppHandle) {
     if OPEN.load(Ordering::Acquire) {
         hide_now(app);
+        let _ = app.emit_to(DRAWER, "drawer://hidden", ());
     }
 }
 
@@ -901,15 +1027,27 @@ pub fn notch_differs(prev: &settings::Settings, next: &settings::Settings) -> bo
     notch::Config::read(prev) != notch::Config::read(next)
 }
 
-pub fn notch_config() {
+pub fn notch_config(app: &AppHandle, prev: &settings::Settings, next: &settings::Settings) {
     *NOTCH_LIVE.lock().unwrap_or_else(|p| p.into_inner()) = None;
     notch::poke(notch::CONFIG);
+    match (kept_ready(prev), kept_ready(next)) {
+        (false, true) => prewarm_drawer(app),
+        (true, false) => stop_waiting(app),
+        _ => {}
+    }
+}
+
+/// Onay ya da cevap bekleyen oturum var mı (`agents`, yalnız değişince): AI geçişinin çıkıntısındaki nokta sarı olur.
+pub fn waiting(on: bool) {
+    notch::waiting(on);
 }
 
 fn hide_now(app: &AppHandle) {
     if is_typing(DRAWER) {
         typing(app, None);
     }
+    let stayed = STAYED.swap(false, Ordering::AcqRel);
+    PINNED.store(false, Ordering::Release);
     OPEN.store(false, Ordering::Release);
     notch::poke(notch::LOOK);
     if DRAWER_EDIT.load(Ordering::Acquire) {
@@ -920,29 +1058,44 @@ fn hide_now(app: &AppHandle) {
     {
         win::hide(win::Hwnd::new(raw));
     }
-    let turn = TURN.fetch_add(1, Ordering::AcqRel) + 1;
-    let app = app.clone();
-    let _ = std::thread::Builder::new().name("zodyvel-widgets-idle".into()).spawn(move || destroy_if_idle(&app, turn));
+    if stayed {
+        notch::poke(notch::STAY);
+    }
+    idle(app, TURN.fetch_add(1, Ordering::AcqRel) + 1);
 }
 
-/// Açık çekmeceyi izler: fare sütundan çekilince, dışarı tıklanınca ya da Esc'te kapatır. Yalnız açıkken yaşar.
-fn watch(app: AppHandle, turn: u64) {
+/// Açık çekmeceyi izler: fare çekilince, dışarı tıklanınca ya da Esc'te kapatır (karar: `widgets/track.rs`). Yalnız
+/// açıkken yaşar. `nub`: çentiğin ekrandaki yeri.
+fn watch(app: AppHandle, turn: u64, m: Monitor, kind: Kind, nub: win::Rect) {
     let _ = std::thread::Builder::new().name("zodyvel-widgets-drawer".into()).spawn(move || {
         let started = Instant::now();
-        // Süreler sayfa yüklenince işlemeye başlar.
-        let mut opened = started;
-        let mut entered = false;
-        let mut left_at: Option<Instant> = None;
-        let mut closing: Option<Instant> = None;
-        let mut esc_held = false;
+        let mut track = Track::new(kind, started);
+        let mut closing: Option<Closing> = None;
+        // Açık ray çıkıntının üstünü örter: fare oradaysa çentik değil, sayfa görür.
+        let on_nub = || kind.rail() && win::cursor().is_some_and(|(x, y)| nub.contains(x, y));
         loop {
             std::thread::sleep(Duration::from_millis(80));
             if TURN.load(Ordering::Acquire) != turn || !OPEN.load(Ordering::Acquire) {
                 return;
             }
-            if let Some(since) = closing {
-                if since.elapsed() >= FORCE_HIDE {
-                    hide_now(&app);
+            let now = Instant::now();
+            // Kapanışı kısayol ya da çentik (tam ekran) de başlatmış olabilir.
+            if closing.is_none() && CLOSING.load(Ordering::Acquire) {
+                closing = Some(Closing::new(on_nub(), now));
+            }
+            if let Some(closing) = &mut closing {
+                if closing.returned(on_nub(), now) {
+                    drawer_open(&app, &m, kind, None);
+                    return;
+                }
+                STAYED.store(closing.stays(), Ordering::Release);
+                if closing.elapsed(now) >= kind::FORCE_HIDE {
+                    hide_open(&app);
+                    // Sayfa yanıt vermiyor. Boşta kapanan pencere nasılsa yenilenir, hazır bekleyen hep böyle kalırdı.
+                    if kept_ready(&settings::current(&app)) {
+                        drawer_destroy(&app);
+                        prewarm_drawer(&app);
+                    }
                     return;
                 }
                 continue;
@@ -956,60 +1109,56 @@ fn watch(app: AppHandle, turn: u64) {
                     hide_now(&app);
                     return;
                 }
-                opened = Instant::now();
+                track.loading(now);
                 continue;
             }
             if DRAWER_EDIT.load(Ordering::Acquire) {
-                // Düzenlerken yalnız Esc dinlenir ve yalnız düzenlemeyi bitirir; çekmece ikinci Esc'te kapanır.
-                (entered, left_at) = (true, None);
+                track.editing(esc);
                 if esc {
-                    esc_held = true;
                     drawer_edit(&app, false);
                 }
                 continue;
             }
-            esc_held &= esc;
-            // Panelin kendisi ya da çentik; pencerenin boş kısmı sayılmaz.
-            let panel = *PANEL.lock().unwrap_or_else(|p| p.into_inner());
-            let on_panel = |(x, y): (i32, i32)| {
-                panel.is_some_and(|[l, t, r, b]| win::Rect { left: l, top: t, right: r, bottom: b }.offset(rect.left, rect.top).contains(x, y))
+            // Sayfanın kutuları ya da çentik; pencerenin boş kısmı sayılmaz.
+            let on_page = || {
+                let boxes = BOXES.lock().unwrap_or_else(|p| p.into_inner());
+                win::cursor().is_some_and(|at| track::on_boxes(&boxes, rect, at))
             };
-            let inside = notch::over() || win::cursor().is_some_and(on_panel);
-            if inside {
-                entered = true;
-                left_at = None;
-            } else if entered {
-                left_at.get_or_insert_with(Instant::now);
-            }
-            let grace = opened.elapsed() > Duration::from_millis(300);
-            // Yazı kutusu açıkken fare çekilince kapanmaz (yazılan kaybolmasın).
-            if is_typing(DRAWER) {
-                left_at = None;
-            }
-            let want_close = left_at.is_some_and(|t| t.elapsed() >= LEAVE_GRACE)
-                || (!entered && opened.elapsed() >= NEVER_ENTERED)
-                || (grace && esc && !esc_held)
-                || (grace && !inside && win::left_button_down());
-            if want_close {
+            let seen = Seen {
+                inside: notch::over() || on_nub() || on_page(),
+                esc,
+                pressed: win::left_button_down(),
+                typing: is_typing(DRAWER),
+                pinned: PINNED.load(Ordering::Acquire),
+            };
+            if track.step(seen, now) {
+                let start = Closing::new(on_nub(), now);
+                // Hareket kapalıyken sayfa hemen gizlenir: kapat demeden önce yazılır.
+                STAYED.store(start.stays(), Ordering::Release);
+                closing = Some(start);
                 drawer_close(&app);
-                closing = Some(Instant::now());
             }
         }
     });
 }
 
 /// Çekmece ayarı değişti: çentiğin iş parçacığını (yeniden) kurar (modül, çekmece ve `widgets_edge` açıksa tek iş
-/// parçacığı, değilse hiçbiri). Çekmece kapalıysa penceresi de yok edilir.
+/// parçacığı, değilse hiçbiri). Çekmece kapalıysa penceresi de yok edilir; çentik ray açacaksa hazırlanır.
 pub fn edge(app: &AppHandle) {
     let generation = EDGE.fetch_add(1, Ordering::AcqRel) + 1;
     // Eski iş parçacığı uyanır, artık geçerli olmadığını görüp pencereleriyle biter.
     notch::poke(notch::LOOK);
-    let s = settings::current(app).features;
-    if !s.widgets_drawer {
+    let s = settings::current(app);
+    let f = &s.features;
+    if !f.widgets_drawer {
         drawer_destroy(app);
     }
-    if !(s.widgets && s.widgets_drawer && s.widgets_edge) {
+    if !(f.widgets && f.widgets_drawer && f.widgets_edge) {
+        stop_waiting(app);
         return;
+    }
+    if kept_ready(&s) {
+        prewarm_drawer(app);
     }
     let app = app.clone();
     let _ = std::thread::Builder::new().name("zodyvel-widgets-edge".into()).spawn(move || {
@@ -1034,13 +1183,53 @@ mod tests {
         // Dock altta 132 px yer tutuyor.
         let area = win::Rect { bottom: 1108, ..m.rect };
         let mut s = settings::Settings::default();
-        let v = view_of(&m, &notch::Config::read(&s), area, None, 7);
+        let v = view_of(&m, &notch::Config::read(&s), area, Kind::Widgets, None, 7);
         assert_eq!((v.turn, v.side, v.only, v.offset, v.top, v.bottom), (7, "right", None, 0.0, 18.0, 854.0));
         assert!((v.center - 0.46 * 960.0).abs() < 1.0, "{}", v.center);
         (s.features.notch_side, s.features.notch_style, s.features.notch_y) = ("left".into(), "shortcuts".into(), 100.0);
-        let v = view_of(&m, &notch::Config::read(&s), area, Some("water"), 8);
+        let v = view_of(&m, &notch::Config::read(&s), area, Kind::Widgets, Some("water"), 8);
         assert_eq!((v.side, v.only, v.offset), ("left", Some("water"), notch::BAR_W));
         assert!(v.center + v.notch / 2.0 <= v.bottom + 2.1, "çentik dock'a girmez");
+    }
+
+    #[test]
+    fn rail_view_starts_from_the_short_nub() {
+        let m = Monitor { id: "a".into(), rect: win::Rect { left: 0, top: 0, right: 2880, bottom: 1800 }, scale: 2.0, primary: true };
+        let mut s = settings::Settings::default();
+        s.modules.agents = true;
+        (s.features.drawer_kind, s.features.notch_style, s.features.notch_y) = ("ai".into(), "shortcuts".into(), 50.0);
+        let config = notch::Config::read(&s);
+        let v = view_of(&m, &config, m.rect, Kind::of(&s), None, 3);
+        assert_eq!((v.kind, v.offset, v.center, v.notch), (Kind::Ai, 0.0, 450.0, 60.0));
+        let json = serde_json::to_value(&v).unwrap();
+        assert_eq!((json["kind"].as_str(), json["logo"].as_bool()), (Some("ai"), Some(LOGO)));
+        // Kısayol aynı çentikte widget çekmecesini açar: panel çıkıntıdan büyür.
+        let v = view_of(&m, &config, m.rect, Kind::Widgets, None, 4);
+        assert_eq!((v.kind, v.offset, v.center, v.notch), (Kind::Widgets, 0.0, 450.0, 60.0));
+    }
+
+    #[test]
+    fn window_waits_ready_only_while_the_notch_opens_a_rail() {
+        let mut s = settings::Settings::default();
+        s.modules.agents = true;
+        (s.features.widgets, s.features.widgets_drawer, s.features.widgets_edge) = (true, true, true);
+        assert!(!kept_ready(&s), "widget çekmecesi 2 dakika sonra kapanır");
+        s.features.drawer_kind = "ai".into();
+        assert!(kept_ready(&s));
+        let without: [fn(&mut settings::Settings); 4] =
+            [|s| s.features.widgets = false, |s| s.features.widgets_drawer = false, |s| s.features.widgets_edge = false, |s| s.modules.agents = false];
+        for off in without {
+            let mut s = s.clone();
+            off(&mut s);
+            assert!(!kept_ready(&s), "kapalı modül RAM tutmaz");
+        }
+    }
+
+    #[test]
+    fn shortcut_always_brings_the_widgets() {
+        assert_eq!((toggle(None, true), toggle(None, false)), (Toggle::Open, Toggle::Open));
+        assert_eq!((toggle(Some(Kind::Widgets), true), toggle(Some(Kind::Widgets), false)), (Toggle::Close, Toggle::Wait));
+        assert_eq!((toggle(Some(Kind::Ai), true), toggle(Some(Kind::Ai), false)), (Toggle::Open, Toggle::Open), "ray açıksa yerine gelir");
     }
 
     #[test]

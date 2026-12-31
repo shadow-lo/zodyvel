@@ -8,14 +8,22 @@ import { agoLabel, cardView, leftLabel, limitTone, STALE_MS, type CardView, type
 import { liveAgent } from '../lib/mood';
 import type { AgentSession, AgentStatus, CalEvent, MeterState, NowPlaying, PlanAccount, Todo, ZodyMood } from '../lib/types';
 
-/** Widget kimlikleri. W7'de kullanıcı seçer; şimdilik varsayılan sıra bu. */
-export type WidgetId = 'ai' | 'limit' | 'clock' | 'todos' | 'music' | 'timer' | 'note' | 'system' | 'github' | 'weather' | 'calendar' | 'water';
-/** `weather` listede durur ama yalnız Özellikler'de açılıp şehir seçilince çizilir (Stack süzer); yoksa hiç istek yok. */
-export const WIDGET_IDS: readonly WidgetId[] = ['ai', 'limit', 'clock', 'todos', 'music', 'timer', 'note', 'system', 'github', 'weather', 'calendar', 'water'];
+/** İlk kurulumda görünen widget'lar, sırasıyla (Rust `settings.rs` `FIRST_WIDGETS`). `weather` listede durur ama yalnız
+ *  Özellikler'de açılıp şehir seçilince çizilir (Stack süzer); yoksa hiç istek yok. */
+export const FIRST_WIDGETS = ['ai', 'limit', 'clock', 'todos', 'music', 'timer', 'note', 'system', 'github', 'weather', 'calendar', 'water'] as const;
+/** Göstergeler (gauges.ts): hepsi tek kartta ve her biri ayrı. Ekleme listelerinde kendi başlıkları altındadır. */
+export const GAUGE_WIDGETS = ['gauges', 'gauge-cpu', 'gauge-gpu', 'gauge-ram', 'gauge-claude1', 'gauge-claude2', 'gauge-codex'] as const;
+export type GaugeWidget = (typeof GAUGE_WIDGETS)[number];
+export type WidgetId = (typeof FIRST_WIDGETS)[number] | GaugeWidget;
+/** Bilinen bütün kimlikler (Rust `settings.rs` `WIDGET_IDS`). */
+export const WIDGET_IDS: readonly WidgetId[] = [...FIRST_WIDGETS, ...GAUGE_WIDGETS];
+export const isGaugeWidget = (id: WidgetId): id is GaugeWidget => (GAUGE_WIDGETS as readonly string[]).includes(id);
 
 export const WIDGET_NAMES: Record<WidgetId, string> = {
   ai: 'AI durumu', limit: 'Claude limiti', clock: 'Saat', todos: 'Yapılacaklar', music: 'Müzik', timer: 'Sayaç', note: 'Not',
   system: 'Sistem', github: 'GitHub nöbeti', weather: 'Hava', calendar: 'Takvim', water: 'Su',
+  gauges: 'Göstergeler', 'gauge-cpu': 'İşlemci göstergesi', 'gauge-gpu': 'Ekran kartı göstergesi', 'gauge-ram': 'Bellek göstergesi',
+  'gauge-claude1': 'Claude göstergesi', 'gauge-claude2': 'İkinci Claude göstergesi', 'gauge-codex': 'Codex göstergesi',
 };
 
 /** Widget boyu elle verildiğinde (masaüstü) gösterilecek en çok satır; kart gerekirse içinde kayar. */
@@ -25,6 +33,7 @@ export const AI_ROWS = 3;
 
 export interface SessionRow {
   id: string;
+  tool: AgentSession['tool'];
   project: string;
   status: AgentStatus;
   tone: HomeTone;
@@ -80,7 +89,7 @@ export function aiWidget(agents: readonly AgentSession[], limits: readonly PlanA
   // Bayatlayan "çalışıyor" ada ile aynı kuralla "bekliyor"a döner (mood.ts liveAgent).
   const live = agents.map(a => liveAgent(a, now));
   const sorted = [...live].sort((a, b) => RANK[a.status] - RANK[b.status] || b.statusSince - a.statusSince);
-  const rows = sorted.slice(0, max).map(a => ({ id: a.id, project: a.project, status: a.status, tone: TONE[a.status], text: rowText(a, now), mood: MOOD[a.status], ago: since(a.statusSince, now), say: sayRow(a, now) }));
+  const rows = sorted.slice(0, max).map(a => ({ id: a.id, tool: a.tool, project: a.project, status: a.status, tone: TONE[a.status], text: rowText(a, now), mood: MOOD[a.status], ago: since(a.statusSince, now), say: sayRow(a, now) }));
   return {
     lead: aiCard(live, now) as Extract<HomeCard, { kind: 'ai' }>,
     rows,
@@ -378,13 +387,23 @@ export function noteWidget(note: string | undefined | null): string[] | null {
   return lines.length ? lines : null;
 }
 
+/** Derece neden yok (Rust `NoTemp`): işlemcinin sensörü aranıyor, ekran kartı uyuyor, bilgisayar ya da kart vermiyor. */
+export type NoTemp = 'searching' | 'asleep' | 'missing';
+
 /** Rust `system://widget` yükü (system.rs `SystemLoad`; widget'a giden kısmı). */
 export interface WidgetLoad {
   cpu: number;
   ramUsedGb: number;
   ramTotalGb: number;
   gpu?: number | null;
-  gpus?: { name: string; util: number; vramUsedGb: number; vramTotalGb: number }[];
+  gpus?: { name: string; util: number; vramUsedGb: number; vramTotalGb: number; temp?: number; hot?: boolean; noTemp?: NoTemp; rail?: boolean }[];
+  /** Sıcaklıklar (°C) yalnız çekmece ya da masaüstü `widgets_system` çağrısında `temps: true` dediyse gelir. Değer yoksa alan da yok,
+   *  nedeni `cpuNoTemp` ve `noTemp` ile gelir. */
+  cpuTemp?: number;
+  cpuHot?: boolean;
+  cpuNoTemp?: NoTemp;
+  /** Windows'un verdiği ham ad: "AMD Ryzen 5 6600H with Radeon Graphics". */
+  cpuName?: string;
 }
 
 export interface SystemRow {
@@ -397,7 +416,14 @@ export interface SystemRow {
   /** Alt satır (kart adı, VRAM). */
   sub?: string;
   hot: boolean;
+  /** Derece, varsa: "62°". */
+  temp?: string;
+  /** Derece sınırına ulaştı (Rust söyler, rayla aynı). */
+  heated?: boolean;
 }
+
+/** Derecenin satırdaki yazısı; değer yoksa alan da yok. */
+const heat = (temp?: number, hot?: boolean): Pick<SystemRow, 'temp' | 'heated'> => (temp === undefined ? {} : { temp: `${Math.round(temp)}°`, heated: !!hot });
 
 /** Bir satırın "sıcak" eşiği: çubuk uyarı rengine döner. */
 export const HOT_PCT = 90;
@@ -424,7 +450,7 @@ export function systemWidget(load: WidgetLoad | null): SystemRow[] | null {
   if (!load) return null;
   const rows: SystemRow[] = [];
   const cpu = pct(load.cpu);
-  rows.push({ key: 'cpu', label: 'CPU', pct: cpu, value: `%${cpu}`, hot: cpu >= HOT_PCT });
+  rows.push({ key: 'cpu', label: 'CPU', pct: cpu, value: `%${cpu}`, hot: cpu >= HOT_PCT, ...heat(load.cpuTemp, load.cpuHot) });
   const ram = load.ramTotalGb > 0 ? pct((load.ramUsedGb / load.ramTotalGb) * 100) : 0;
   rows.push({
     key: 'ram',
@@ -446,6 +472,7 @@ export function systemWidget(load: WidgetLoad | null): SystemRow[] | null {
         value: `%${util}`,
         sub: [gpuLabel(g.name), vram].filter(Boolean).join(' · '),
         hot: util >= HOT_PCT,
+        ...heat(g.temp, g.hot),
       });
     });
   } else if (load.gpu != null) {

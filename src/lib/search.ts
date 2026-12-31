@@ -63,6 +63,9 @@ export function rowsOf(source: string): { group: string; title: string; hint: st
   return out;
 }
 
+/** Logosuz derlemede çizilmeyen satırlar (`{#if __LOGO__}`) aramada da çıkmasın. */
+export const withoutLogo = (source: string): string => source.replace(/\{#if __LOGO__\}[\s\S]*?\{\/if\}/g, '');
+
 function entry(kind: Entry['kind'], page: PageInfo, group: string, title: string, hint: string): Entry {
   return {
     kind,

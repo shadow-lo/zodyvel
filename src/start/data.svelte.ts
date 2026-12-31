@@ -216,6 +216,8 @@ async function run(name: string, args: Record<string, unknown>, fallback: string
 
 export const openApp = (id: string, admin = false) => run('start_open', { id, admin }, 'Uygulama açılamadı.');
 export const openWindows = (id: string) => run('start_setting_open', { id }, 'Ayar açılamadı.');
+/** Windows Ayarları'nın ana sayfası (Rust winsettings.rs `HOME`). */
+export const WINDOWS_HOME = 'home';
 export const revealApp = (id: string) => run('start_reveal', { id }, 'Dosya konumu bulunamadı.');
 export const searchWeb = (query: string) => run('start_web', { query }, 'Tarayıcı açılamadı.');
 export const openUrl = (url: string) => run('start_url', { url }, 'Adres açılamadı.');

@@ -5,7 +5,7 @@
   // Hareket: yalnız transform/opacity, tek seferlik (yeni balon, Zody'nin konuşması); düşünürken üç nokta.
   // Boştayken Zody'nin kendi (adımlı) canlılığı dışında hiçbir şey oynamaz.
   import { tick } from 'svelte';
-  import Zody from '../../mascot/Zody.svelte';
+  import Crew from '../../mascot/Crew.svelte';
   import { EXAMPLES } from '../../lib/commands';
   import { mascotMood, moodLabel, type Card, type ChatMessage } from '../../lib/chat';
   import { brainLabel, chat, clearChat, decide, say } from '../../lib/chat.svelte';
@@ -85,7 +85,7 @@
     <div class="halo">
       {#key chat.spoke}
         <span class="bob" class:talk={chat.spoke > 0}>
-          <Zody {mood} size={detail ? 96 : 62} alive interactive />
+          <Crew who="zody" {mood} size={detail ? 96 : 62} alive interactive stage={detail} />
         </span>
       {/key}
     </div>

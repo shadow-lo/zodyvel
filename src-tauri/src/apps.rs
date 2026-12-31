@@ -179,7 +179,11 @@ pub fn apps_add(app: AppHandle, target: String, name: String) -> Result<AppShort
 /// Kısayolu açar (kimliğiyle; hedef ayarlardan okunur).
 #[tauri::command]
 pub fn apps_launch(app: AppHandle, id: String) -> Result<(), String> {
-    let item = find(&app, &id)?;
+    let mut item = find(&app, &id)?;
+    // Eski sürümde yanlış exe'yle sabitlenen ya da güncellenince klasörü değişen uygulama.
+    if let Some(target) = crate::dock::relaunch::repair(&app, &item) {
+        item.target = target;
+    }
     if !is_url(&item.target) && store_aumid(&item.target).is_none() && !Path::new(&item.target).exists() {
         return Err(trf!("{0} bulunamadı; taşınmış ya da kaldırılmış olabilir.", item.name));
     }

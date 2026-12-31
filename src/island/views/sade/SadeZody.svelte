@@ -5,7 +5,7 @@
   import { chat, putDraft, say } from '../../../lib/chat.svelte';
   import { quickSays } from '../../../lib/sade';
   import { data, startTyping, type IslandContext } from '../../../lib/store.svelte';
-  import Zody from '../../../mascot/Zody.svelte';
+  import Crew from '../../../mascot/Crew.svelte';
 
   let { ctx }: { ctx: IslandContext } = $props();
   const last = $derived([...chat.messages].reverse().find(m => m.from === 'zody') ?? null);
@@ -36,7 +36,7 @@
 
 <div class="sd">
   <div class="talk">
-    <Zody mood={chat.busy ? 'working' : ctx.mood} size={48} />
+    <Crew who="zody" mood={chat.busy ? 'working' : ctx.mood} size={48} />
     <div class="say" aria-live="polite" data-scroll><p bind:offsetHeight={tall}>{#if chat.busy}Düşünüyorum…{:else if last}{[last.text, ...(last.lines ?? [])].join('\n')}{:else}Ne yapalım?{/if}</p></div>
   </div>
   {#if quick.length && tall <= TWO_LINES}

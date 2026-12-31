@@ -31,6 +31,7 @@ export const SIZES: Record<SizeName, { w: number; h: number; title: string }> = 
   l: { w: 368, h: 368, title: 'Büyük' },
 };
 
+const GAUGE = { start: 's', min: { w: 112, h: 112 } } as const;
 /** Widget'ın ilk boyu ve inebileceği en küçük boy. Üst sınır ekranın kendisi. */
 export const SPEC: Record<WidgetId, { start: SizeName; min: { w: number; h: number } }> = {
   ai: { start: 'l', min: { w: 144, h: 112 } },
@@ -45,6 +46,13 @@ export const SPEC: Record<WidgetId, { start: SizeName; min: { w: number; h: numb
   weather: { start: 'm', min: { w: 144, h: 112 } },
   calendar: { start: 'm', min: { w: 144, h: 144 } },
   water: { start: 's', min: { w: 144, h: 128 } },
+  gauges: { start: 'm', min: { w: 144, h: 144 } },
+  'gauge-cpu': GAUGE,
+  'gauge-gpu': GAUGE,
+  'gauge-ram': GAUGE,
+  'gauge-claude1': GAUGE,
+  'gauge-claude2': GAUGE,
+  'gauge-codex': GAUGE,
 };
 
 export interface Box {

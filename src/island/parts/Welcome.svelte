@@ -22,6 +22,7 @@
   <div class="scene">
     <span class="hero" class:first={at === 0}>
       <Mascot
+        who="zody"
         mood={current.mood}
         size={64}
         alive

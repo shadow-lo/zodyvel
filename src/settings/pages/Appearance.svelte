@@ -9,6 +9,8 @@
   import { MAX_APPS } from '../../lib/types';
   import { pixelToneById } from '../../lib/pixel';
   import { LAYOUTS, SURFACES, THEMES, layoutById, surfaceById, themeById, themeOf } from '../../lib/theme';
+  import Character from '../../mascot/Character.svelte';
+  import { CHARACTERS, type CharacterId } from '../../mascot/characters';
   import Icon from '../Icon.svelte';
   import { update } from '../state.svelte';
   import { motionLevel, osReducedMotion, setMotion } from '../../lib/motion';
@@ -26,6 +28,8 @@
   /** Seçili Piksel rengi: kartın küçük resmi ve "Renk" satırı. */
   const pixel = $derived(pixelToneById(current.pixelTone));
   const apps = $derived(data.settings.apps ?? []);
+
+  const crew = Object.entries(CHARACTERS) as [CharacterId, (typeof CHARACTERS)[CharacterId]][];
 
   // Site ya da elle yol ekleme. Uygulama seçici adadaki "+" ile aynı.
   let url = $state('');
@@ -147,6 +151,18 @@
 </section>
 
 <section class="group">
+  <h3>Karakterler</h3>
+  <label class="row">
+    <span class="tx"><b>Tatlı Zody'ler</b><small>Her AI ve servis kendi karakteriyle görünür. Kapalıyken hepsi bildiğin Zody. Piksel temasında Zody piksel kalır</small></span>
+    <input class="switch" type="checkbox" role="switch" checked={!!current.cuteZody} onchange={e => update(n => (n.appearance.cuteZody = e.currentTarget.checked))} />
+  </label>
+  <!-- Kimin kim olduğu: durağan çizim, hareket yok. -->
+  <div class="crew" class:off={!current.cuteZody}>
+    {#each crew as [id, c] (id)}<span><Character {id} size={44} /><small>{c.name}</small></span>{/each}
+  </div>
+</section>
+
+<section class="group">
   <h3>Hareket</h3>
   <div class="row">
     <span class="ic"><Icon name="motion" /></span>
@@ -206,6 +222,29 @@
   .note.err {
     color: var(--red);
     padding-top: 8px;
+  }
+  .crew {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 6px;
+    padding: 8px 16px 14px;
+  }
+  .crew.off {
+    opacity: 0.45;
+  }
+  .crew span {
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .crew small {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+    font-size: var(--fs-11);
   }
   .app {
     width: 30px;

@@ -7,11 +7,17 @@ import type { AgentSession, MusicUpdate, NowPlaying, PlanAccount, Settings, Toda
 import { applyTheme } from '../lib/theme';
 import { dayKey, weekDays } from '../lib/water';
 import type { NobetData, WeatherData } from './extra';
-import { untilNextMinute, WIDGET_IDS, type WidgetId, type WidgetLoad } from './model';
+import { gaugePrefs, type GaugePrefs } from './gauges';
+import { FIRST_WIDGETS, untilNextMinute, WIDGET_IDS, type WidgetId, type WidgetLoad } from './model';
+import { railPrefs, type RailPrefs } from './rail/kinds';
 
 export const wd = $state({
   now: Date.now(),
   agents: [] as AgentSession[],
+  /** Onay ya da cevap bekleyen oturum var. */
+  waiting: false,
+  /** Oturumlar ve limitler okundu. */
+  aiRead: false,
   limits: [] as PlanAccount[],
   today: null as TodayData | null,
   /** İlk okuma başarısız oldu (kart "yükleniyor"da takılı kalmasın). */
@@ -24,6 +30,8 @@ export const wd = $state({
   motion: 'full' as 'full' | 'less' | 'off',
   /** AI modülü (kapalıysa oturum verisi hiç istenmez). */
   agentsOn: true,
+  /** "AI kullanmıyorum" (Ayarlar › Modüller): AI modülünün kapalı olma nedeni. */
+  noAi: false,
   /** "Zody'ye sor" çubuğu açık mı (kapalıysa düğmesi çizilmez). */
   askOn: true,
   todayOn: true,
@@ -58,15 +66,21 @@ export const wd = $state({
   /** Çekmecenin kendi listesi ve yerleşimi (drawer-layout.ts çözer); masaüstündekinden bağımsız. */
   drawerList: null as readonly WidgetId[] | null,
   drawerPlaces: [] as WidgetPlace[],
+  /** Çentikteki rayın ayarları (rail/); ayarlar gelene kadar null. */
+  rail: null as RailPrefs | null,
+  /** "Göstergeler" kartının halkaları ve bütün gösterge kartlarında ortadaki (gauges.ts). */
+  gauges: { rings: [], face: 'icon' } as GaugePrefs,
   /** Görünüm: 'island' sade (tek nötr zemin), 'black' siyah, 'color' her widget kendi renginde (colors.css `data-look`). */
   look: 'island' as WidgetLook,
   /** Saat notu (Ayarlar › Saat ile aynı metin). */
   note: '',
+  /** Tatlı Zody'ler (Görünüm): AI'lar kendi karakteriyle çizilir (Face.svelte). */
+  cute: false,
   music: null as NowPlaying | null,
   artUrl: null as string | null,
 });
 
-const known = (list: readonly string[] | undefined) => (list ?? WIDGET_IDS).filter((id): id is WidgetId => (WIDGET_IDS as readonly string[]).includes(id));
+const known = (list: readonly string[] | undefined) => (list ?? FIRST_WIDGETS).filter((id): id is WidgetId => (WIDGET_IDS as readonly string[]).includes(id));
 export function setLook(look: WidgetLook): void {
   wd.look = look;
   document.documentElement.dataset.look = look;
@@ -76,8 +90,10 @@ function prefs(s: Settings | undefined, themed: boolean) {
   if (!s) return;
   setLook(s.features?.widgetLook ?? 'island');
   if (themed && s.appearance) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
+  wd.cute = !!s.appearance?.cuteZody;
   wd.motion = s.island?.motion ?? 'full';
   wd.agentsOn = s.modules?.agents ?? true;
+  wd.noAi = s.modules?.noAi ?? false;
   wd.askOn = s.features?.askBar ?? true;
   wd.todayOn = s.modules?.agenda ?? true;
   wd.todosOn = s.modules?.today ?? true;
@@ -95,6 +111,8 @@ function prefs(s: Settings | undefined, themed: boolean) {
   const drawer = known(s.features?.drawerList);
   if (!wd.drawerList || wd.drawerList.join() !== drawer.join()) wd.drawerList = drawer;
   wd.drawerPlaces = s.features?.drawerPlaces ?? [];
+  wd.rail = railPrefs(s);
+  wd.gauges = gaugePrefs(s);
   if (!wd.list || wd.list.join() !== list.join()) wd.list = list;
   wd.places = s.features?.widgetPlaces ?? [];
   wd.baseRead = true;
@@ -120,8 +138,11 @@ export function watchBase(themed = true): () => void {
 }
 
 /** Yalnız kullanım hakları (Dock'un Zody karosu: oturum bilgisi dock'a gitmez, durumlar `dock://zody` ile gelir). */
-export function watchLimits(): () => void {
-  void call<PlanAccount[]>('plan_accounts').then(a => a && (wd.limits = a));
+export function watchLimits(read = () => {}): () => void {
+  void call<PlanAccount[]>('plan_accounts').then(a => {
+    if (a) wd.limits = a;
+    read();
+  });
   return on<PlanAccount[]>('limits://changed', a => (wd.limits = a));
 }
 
@@ -187,12 +208,12 @@ export function musicControl(action: 'toggle' | 'next' | 'prev'): void {
   void call('music_control', { action });
 }
 
-/** Sistem widget'ı için. Rust yalnız bu pencere görünürken ölçer (`widgets_system`): pencere gizlenince ya da kart
+/** Sistem widget'ı ve göstergeler için. `temps`: dereceler de (Rust yalnız masaüstüne ve çekmeceye verir). Rust yalnız bu pencere görünürken ölçer (`widgets_system`): pencere gizlenince ya da kart
  *  kalkınca ölçüm durur, tam ekranda Rust kendisi durdurur. Gizliyken gelen son değer ekranda eskimesin diye atılır. */
-export function watchSystem(): () => void {
+export function watchSystem(temps = false): () => void {
   const report = () => {
     const visible = document.visibilityState === 'visible' && wd.systemOn;
-    void call('widgets_system', { on: visible });
+    void call('widgets_system', { on: visible, temps: visible && temps });
     if (!visible) wd.load = null;
   };
   const stop = on<WidgetLoad>('system://widget', l => (wd.load = l));
@@ -203,6 +224,13 @@ export function watchSystem(): () => void {
     void call('widgets_system', { on: false });
     stop();
   };
+}
+
+/** Çentikteki bilgisayar görünümü için: ölçümler (dereceleriyle) yalnız ray açıkken istenir. */
+export const watchLoad = (): (() => void) => on<WidgetLoad>('system://widget', l => (wd.load = l));
+export function measure(on: boolean): void {
+  if (!on && inTauri) wd.load = null;
+  void call('widgets_system', { on, temps: on });
 }
 
 /** GitHub nöbeti widget'ı için: nöbetin zaten bildiği (Rust yeni istek atmaz). Nöbet bakınca `nobet://widget` ile

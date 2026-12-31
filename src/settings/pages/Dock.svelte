@@ -21,7 +21,6 @@
     autoHide: AutoHide;
     screens: Screens;
     style: Style;
-    screenWindows: boolean;
     size: 'large' | 'compact';
     widgets: TileId[];
     looks: Looks;
@@ -34,7 +33,7 @@
   type DockState = { prefs: DockPrefs; taskbarHidden: boolean; error: string | null };
 
   let dock = $state<DockState>({
-    prefs: { enabled: false, keepWindowsBar: false, autoHide: 'off', screens: 'primary', style: 'pill', screenWindows: false, size: 'large', widgets: [], looks: {}, zodyHere: false, searchButton: true, theme: 'same', panel: 'filled', endTask: false },
+    prefs: { enabled: false, keepWindowsBar: false, autoHide: 'off', screens: 'primary', style: 'pill', size: 'large', widgets: [], looks: {}, zodyHere: false, searchButton: true, theme: 'same', panel: 'filled', endTask: false },
     taskbarHidden: false,
     error: null,
   });
@@ -131,25 +130,6 @@
       <option value="primary">Yalnız ana ekran</option>
       <option value="all">Tüm ekranlar</option>
     </select>
-  </label>
-
-  <label class="row" class:disabled={busy || !dock.prefs.enabled || dock.prefs.screens !== 'all'}>
-    <span class="ic"><Icon name="grid" /></span>
-    <span class="tx">
-      <b>Her ekranda yalnız o ekranın pencerelerini göster</b>
-      <small>
-        Tüm ekranlar seçiliyken her dock yalnız kendi ekranındaki açık pencereleri gösterir; sabitler her dock'ta durur.
-        Win+1…9 öndeki pencerenin ekranındaki dock'a göre çalışır.
-      </small>
-    </span>
-    <input
-      class="switch"
-      type="checkbox"
-      role="switch"
-      disabled={busy || !dock.prefs.enabled || dock.prefs.screens !== 'all'}
-      checked={dock.prefs.screenWindows ?? false}
-      onchange={e => set({ screenWindows: e.currentTarget.checked })}
-    />
   </label>
 
   <label class="row" class:disabled={busy || !dock.prefs.enabled}>

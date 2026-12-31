@@ -201,6 +201,7 @@ impl AgentHub {
         let zody = zody_state(&snapshot);
         if sent.zody != Some(zody) {
             let _ = self.app.emit_to(crate::island::LABEL, "zody://state", ZodyState { state: zody });
+            crate::widgets::waiting(zody == "waiting");
             sent.zody = Some(zody);
         }
         // Açık oturumun tam hâli (W4b, derin analiz 4.3): yalnız ayrıntı ekranı açıkken ve değişince.
@@ -222,7 +223,7 @@ impl AgentHub {
             sent.last = None;
         }
         // Masaüstü widget'ları (W3): pencere varsa asgari görüntü (onay, cevap, dosya yok); yoksa hiçbir iş yapılmaz.
-        crate::widgets::fanout(&self.app, "agents://summary", || widget_agents(&snapshot));
+        crate::widgets::fanout(&self.app, "agents://summary", || widget_agents(&snapshot, &slots(&self.app)));
         // Dock'un Zody paneli açıkken adsız satırlar (`nameless`).
         if crate::dock::panel_open("ai") {
             let _ = self.app.emit_to(crate::dock::FLYOUT, "dock://ai", nameless_rows(&snapshot));
@@ -526,8 +527,9 @@ pub fn init(app: &AppHandle, enabled: bool) {
 
 /// Masaüstü widget'larına giden asgari ajan görüntüsü (W3): yalnız ad, durum, adım başlığı ve zamanlar. Onay
 /// istekleri, son cevap, değişen dosyalar ve adım ayrıntıları widget penceresine hiç gitmez. Son adımın yalnız
-/// durumu kalır (`liveAgent` süren adımı buradan anlar).
-fn widget_agents(snapshot: &Snapshot) -> Value {
+/// durumu kalır (`liveAgent` süren adımı buradan anlar). `account`: AI aracı oturumunun limit kartı (1 ya da 2).
+/// `waiting`: onay ya da cevap bekleyen var (çentikteki sarı nokta ile aynı kural).
+fn widget_agents(snapshot: &Snapshot, slot: &dyn Fn(Option<&str>) -> u8) -> Value {
     const KEEP: [&str; 12] = [
         "id", "tool", "project", "category", "status", "step", "startedAt", "lastSeen", "asleep", "demo", "statusSince", "turnStartedAt",
     ];
@@ -537,8 +539,12 @@ fn widget_agents(snapshot: &Snapshot) -> Value {
     };
     let agents: Vec<Value> = list
         .into_iter()
-        .map(|session| {
+        .zip(&snapshot.agents)
+        .map(|(session, full)| {
             let mut slim = Map::new();
+            if full.tool == "claude" {
+                slim.insert("account".to_string(), slot(full.account.as_deref()).into());
+            }
             for key in KEEP {
                 if let Some(value) = session.get(key) {
                     slim.insert(key.to_string(), value.clone());
@@ -555,7 +561,14 @@ fn widget_agents(snapshot: &Snapshot) -> Value {
         .collect();
     let mut out = Map::new();
     out.insert("agents".to_string(), Value::Array(agents));
+    out.insert("waiting".to_string(), Value::Bool(zody_state(snapshot) == "waiting"));
     Value::Object(out)
+}
+
+/// Hesap anahtarından limit kartının numarası, şu anki ayarlarla.
+fn slots(app: &AppHandle) -> impl Fn(Option<&str>) -> u8 + use<> {
+    let (prefs, first) = (crate::settings::current(app).limits, statusline::default_dir());
+    move |key| statusline::slot_of(&prefs, &first, key)
 }
 
 /// Widget penceresi açılışta ister (sonrası `agents://summary`). Widget pencereleri ve modül açıkken Başlat menüsü çağırabilir.
@@ -565,7 +578,8 @@ pub fn widgets_agents(window: tauri::WebviewWindow, hub: State<'_, Arc<AgentHub>
     if !widget && !crate::start::sees_agents(&window, window.app_handle()) {
         return Value::Null;
     }
-    widget_agents(&hub.lock().snapshot())
+    let slots = slots(window.app_handle());
+    widget_agents(&hub.lock().snapshot(), &slots)
 }
 
 #[tauri::command]

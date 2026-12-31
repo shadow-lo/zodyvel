@@ -16,6 +16,7 @@ export const START_PIXELS = {
   sessions: ['ai', '#ffb38a'],
   search: ['find', '#8fc6ff'],
   settings: ['set', '#c7b4ff'],
+  windows: ['win', '#8fc6ff'],
   equals: ['equals', '#8fe8b4'],
   web: ['globe', '#8fc6ff'],
   doc: ['file', '#8fc6ff'],

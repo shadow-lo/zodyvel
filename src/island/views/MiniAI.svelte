@@ -5,6 +5,8 @@
   // sahnenin sol yarısını doldurur; burada kutu, kenar ya da renkli rozet yok. Diğer her şey altta renksiz
   // tek satırda. Süreler dakika çözünürlüğünde (data.minute): saniyelik sayaç ve boşta animasyon yok.
   import Zody from '../../mascot/Zody.svelte';
+  import Crew from '../../mascot/Crew.svelte';
+  import { characterOf } from '../../mascot/characters';
   import { since, toolName, windowLabel } from '../../lib/format';
   import { agentMood } from '../../lib/mood';
   import { stepVerb } from '../../lib/steps';
@@ -269,7 +271,7 @@
       {#if zdots}
         <span class="me"><ZodyDots state={zdots.state} slot={zdots.slot} face={44} stack framed /></span>
       {:else}
-        <Zody mood={agentMood(lead.status, lead.asleep)} size={64} body="var(--wa-16)" eyeColor={scene.kind === 'working' ? 'var(--st-working)' : scene.failed ? 'var(--st-error)' : 'var(--st-done)'} />
+        <Crew who={characterOf(lead.tool)} mood={agentMood(lead.status, lead.asleep)} size={64} body="var(--wa-16)" eyeColor={scene.kind === 'working' ? 'var(--st-working)' : scene.failed ? 'var(--st-error)' : 'var(--st-done)'} />
       {/if}
       <span class="txt">
         {#if scene.kind === 'working'}
@@ -340,7 +342,7 @@
         <span class="big">{hhmm}</span>
         <span class="sub">{day}</span>
       </span>
-      <Zody mood={ctx.mood} tired={ctx.tired} size={56} body="var(--wa-16)" alive interactive />
+      <Crew who="zody" mood={ctx.mood} tired={ctx.tired} size={56} body="var(--wa-16)" alive interactive />
     </section>
   {/if}
 

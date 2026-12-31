@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
 use tauri::{AppHandle, Emitter};
-use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, PROPERTYKEY, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -30,7 +30,6 @@ use windows::Win32::System::Threading::{
     GetCurrentProcessId, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, DispatchMessageW, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
@@ -43,6 +42,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PWSTR, w};
 
 use super::hide::{Deferral, HIDE_DEBOUNCE_MS};
+use super::relaunch;
 use super::tasks::{self, Item, Pin, WinInfo};
 
 const DIRTY: u32 = WM_APP + 0x31;
@@ -71,9 +71,6 @@ const HSHELL_GETMINRECT: usize = 5;
 const HSHELL_REDRAW: usize = 6;
 const HSHELL_RUDEAPPACTIVATED: usize = 0x8004;
 const HSHELL_FLASH: usize = 0x8006;
-/// PKEY_AppUserModel_ID {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5.
-const PKEY_AUMID: PROPERTYKEY =
-    PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 };
 
 /// Bir düğmenin ekrandaki yeri (fiziksel piksel), küçültme animasyonu için.
 #[derive(Clone, Copy, Debug, Default)]
@@ -98,25 +95,7 @@ struct Watch {
     exe_by_pid: HashMap<u32, String>,
     /// Sabitlenmemiş düğmelerin kullanıcı sırası (sürükle-bırak); yeniler sona.
     loose: Vec<String>,
-    /// "Her ekranda yalnız o ekranın pencereleri": dock etiketleri ve ekranları. `None` = herkese aynı liste.
-    screens: Option<Vec<Screen>>,
-    /// Süzülmüş kipte her dock'a son gönderilen liste (değişmeyen gönderilmez).
-    sent: HashMap<String, Vec<Item>>,
-    /// Sonraki sayımda liste değişmese de gönderilsin (kip değişti).
-    force: bool,
 }
-
-/// Bir dock penceresi ve ekranı (süzülmüş kip).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Screen {
-    pub label: String,
-    /// `display::Monitor::id` (`\\.\DISPLAY2`).
-    pub monitor: String,
-    pub primary: bool,
-}
-
-/// Süzülmüş kip açık mı (pencere olay geri çağrısı kilitsiz baksın diye ayrıca).
-static FILTERED: AtomicBool = AtomicBool::new(false);
 
 /// Kendi uygulama pencerelerimiz (Ayarlar, Güncelleme): dock'ta her uygulama gibi görünür. Ada, dock, widget gibi
 /// yardımcı pencereler buraya yazılmaz, listelenmez.
@@ -269,6 +248,11 @@ pub fn recent() -> Vec<u64> {
     with(|w| w.recent.clone()).unwrap_or_default()
 }
 
+/// Görev çubuğunda yanıp sönen (dikkat isteyen) pencereler.
+pub fn flashing() -> Vec<u64> {
+    with(|w| w.flashing.clone()).unwrap_or_default()
+}
+
 /// Öndeki pencere. Küçültülmüş pencere önde sayılmaz: geçilecek başka pencere kalmayınca Windows küçültüleni
 /// hâlâ önde diye bildirebiliyor.
 pub fn front() -> Option<u64> {
@@ -290,62 +274,9 @@ pub fn set_rects(rects: HashMap<String, ButtonRect>) {
     with(|w| w.rects = rects);
 }
 
-/// Ekrana göre süzmeyi açar (`Some`) ya da kapatır; hemen yeniden sayılır ve her dock'a gönderilir.
-pub fn set_screens(screens: Option<Vec<Screen>>) {
-    let on = screens.is_some();
-    let changed = with(|w| {
-        let changed = w.screens != screens;
-        if changed {
-            w.screens = screens;
-            w.sent.clear();
-            w.force = true;
-        }
-        changed
-    })
-    .unwrap_or(false);
-    FILTERED.store(on, Ordering::SeqCst);
-    if changed {
-        poke();
-    }
-}
-
-/// Dock'lar ekrana göre süzülüyor mu (ana listenin diğer dock'lara kopyalanması o zaman durur).
-pub fn filtered() -> bool {
-    FILTERED.load(Ordering::SeqCst)
-}
-
-fn screen_items(w: &Watch, screen: &Screen) -> Vec<Item> {
-    let foreground = unsafe { GetForegroundWindow() }.0 as u64;
-    super::permon::items_for(&w.items, &screen.monitor, screen.primary, Some(foreground), &w.flashing, super::permon::monitor_id_of)
-}
-
-/// Bir dock penceresinin düğmeleri: süzülmüş kipte o ekranın, değilse hepsi.
-pub fn items_at(label: &str) -> Vec<Item> {
-    with(|w| match w.screens.as_ref().and_then(|s| s.iter().find(|s| s.label == label)) {
-        Some(screen) => screen_items(w, screen),
-        None => w.items.clone(),
-    })
-    .unwrap_or_default()
-}
-
-/// Bir dock penceresindeki düğme (süzülmüş kipte yalnız o ekrandaki pencereleriyle).
-pub fn item_at(label: &str, key: &str) -> Option<Item> {
-    items_at(label).into_iter().find(|i| i.key == key)
-}
-
-/// Win+n için liste: süzülmüş kipte verilen pencerenin (öndeki) ekranının dock'u, değilse hepsi.
-pub fn items_near(hwnd: u64) -> Vec<Item> {
-    let monitor = filtered().then(|| super::permon::monitor_id_of(hwnd)).flatten();
-    with(|w| match w.screens.as_ref().and_then(|s| s.iter().find(|s| Some(&s.monitor) == monitor.as_ref())) {
-        Some(screen) => screen_items(w, screen),
-        None => w.items.clone(),
-    })
-    .unwrap_or_default()
-}
-
-/// Sabitlenmemiş düğmeyi `label` dock'unda gördüğü sırada `to`ya taşır (sürükle-bırak). Taşındıysa true.
-pub fn move_loose(label: &str, key: &str, to: usize) -> bool {
-    let shown: Vec<String> = items_at(label).into_iter().filter(|i| i.pin_id.is_none()).map(|i| i.key).collect();
+/// Sabitlenmemiş düğmeyi sabitlenmemişler arasında `to`ya taşır (sürükle-bırak). Taşındıysa true.
+pub fn move_loose(key: &str, to: usize) -> bool {
+    let shown: Vec<String> = items().into_iter().filter(|i| i.pin_id.is_none()).map(|i| i.key).collect();
     let Some(from) = shown.iter().position(|k| k == key) else { return false };
     let moved = tasks::move_to(&shown, from, to);
     with(|w| w.loose = tasks::reorder_subset(&w.loose, &moved));
@@ -450,10 +381,6 @@ unsafe extern "system" fn on_window(_h: HWINEVENTHOOK, event: u32, hwnd: HWND, o
     }
     if let Some(window) = *WINDOW.lock().unwrap_or_else(|p| p.into_inner()) {
         schedule_hide(HWND(window as *mut _));
-        // Ekrana göre süzülürken pencere başka ekrana taşınmış olabilir (kabuk kancası bunu bildirmez).
-        if event != EVENT_SYSTEM_FOREGROUND && filtered() {
-            schedule(HWND(window as *mut _));
-        }
     }
 }
 
@@ -696,6 +623,13 @@ fn refresh() {
             tasks::pin_key(&a.target, lnk.as_deref())
         })
         .collect();
+    // Eski sürümde yardımcı süreciyle sabitlenmiş uygulama (steamwebhelper.exe) açıkken görülünce düzeltilir.
+    for pin in &apps {
+        let wrong = |i: &WinInfo| i.exe.eq_ignore_ascii_case(&pin.target) && i.relaunch.as_ref().is_some_and(|r| !r.eq_ignore_ascii_case(&i.exe));
+        if infos.iter().any(wrong) {
+            relaunch::repair_later(&app, pin.clone());
+        }
+    }
     let pins: Vec<Pin> = apps.iter().zip(keys).map(|(a, key)| Pin { id: &a.id, name: &a.name, key }).collect();
 
     let changed = with(|w| {
@@ -724,29 +658,15 @@ fn refresh() {
                 Some((it.key.clone(), (first.exe.clone(), first.aumid.clone())))
             })
             .collect();
-        let changed = items != w.items || w.force;
+        let changed = items != w.items;
         w.items = items;
-        w.force = false;
-        let Some(screens) = w.screens.clone() else {
-            return if changed { vec![(super::LABEL.to_owned(), w.items.clone())] } else { Vec::new() };
-        };
-        // Süzülmüş kip: her dock kendi ekranının listesini alır (pencere ekran değiştirmiş olabilir; her sayımda bakılır).
-        let mut out = Vec::new();
-        for screen in &screens {
-            let list = screen_items(w, screen);
-            if w.sent.get(&screen.label) != Some(&list) {
-                w.sent.insert(screen.label.clone(), list.clone());
-                out.push((screen.label.clone(), list));
-            }
-        }
-        out
+        changed.then(|| w.items.clone())
     })
-    .unwrap_or_default();
+    .flatten();
     super::peek::prune(&app, &alive);
-    for (label, items) in changed {
-        // Ana dock `dock://tasks` (süzme yokken mod.rs diğer dock'lara kopyalar), diğerleri kendi listesini alır.
-        let event = if label == super::LABEL { "dock://tasks" } else { "dock://tasks-all" };
-        let _ = app.emit_to(label.as_str(), event, items);
+    if let Some(items) = changed {
+        // mod.rs diğer ekranların dock'larına kopyalar.
+        let _ = app.emit_to(super::LABEL, "dock://tasks", items);
     }
 }
 
@@ -779,6 +699,20 @@ pub fn windows_of(path: &str) -> Vec<u64> {
         .filter(|w| tasks::eligible(w) && !w.exe.is_empty() && w.exe.to_lowercase() == path.to_lowercase())
         .map(|w| w.hwnd)
         .collect()
+}
+
+/// Kendi uygulama penceremiz (Ayarlar, Güncelleme), öteki uygulama pencerelerinin üstündeyse. `recent` onları bilmez.
+pub fn own_on_top() -> Option<u64> {
+    let own = OWN.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if own.is_empty() {
+        return None;
+    }
+    let own_pid = unsafe { GetCurrentProcessId() };
+    let mut exe_cache = HashMap::new();
+    let top = top_windows().into_iter().find(|&h| {
+        !unsafe { IsIconic(HWND(h as *mut _)) }.as_bool() && describe(h, own_pid, &mut exe_cache).is_some_and(|w| tasks::eligible(&w))
+    })?;
+    own.contains(&top).then_some(top)
 }
 
 /// Süreçlerin bütün üst düzey pencereleri (gizliler dahil).
@@ -847,7 +781,12 @@ fn describe(raw: u64, own_pid: u32, exe_cache: &mut HashMap<u32, String>) -> Opt
         return Some(info);
     }
     info.exe = exe_cache.entry(pid).or_insert_with(|| exe_path(pid).unwrap_or_default()).clone();
-    info.aumid = if pid == own_pid { None } else { aumid(hwnd) };
+    if pid != own_pid
+        && let Some(store) = relaunch::store_of(raw)
+    {
+        info.aumid = relaunch::text(&store, &super::icons::PKEY_AUMID);
+        info.relaunch = relaunch::command(&store).filter(|c| c.plain).map(|c| c.exe);
+    }
     Some(info)
 }
 
@@ -862,9 +801,21 @@ fn exe_path(pid: u32) -> Option<String> {
     ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
 }
 
-fn aumid(hwnd: HWND) -> Option<String> {
-    let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd) }.ok()?;
-    let value = unsafe { store.GetValue(&PKEY_AUMID) }.ok()?;
-    let text = value.to_string();
-    (!text.trim().is_empty()).then_some(text)
+/// Bütün üst düzey pencereler (gizliler dahil) ve süreçlerinin exe yolu.
+pub fn windows_with_exe() -> Vec<(u64, String)> {
+    let mut paths: HashMap<u32, String> = HashMap::new();
+    top_windows()
+        .into_iter()
+        .map(|h| {
+            let pid = pid_of(h);
+            (h, paths.entry(pid).or_insert_with(|| exe_path(pid).unwrap_or_default()).clone())
+        })
+        .filter(|(_, exe)| !exe.is_empty())
+        .collect()
+}
+
+/// Exe yolu `path` olan süreçlerin pencereleri (gizliler dahil).
+pub fn windows_of_exe(path: &str) -> Vec<u64> {
+    let path = path.to_lowercase();
+    windows_with_exe().into_iter().filter(|(_, exe)| exe.to_lowercase() == path).map(|(h, _)| h).collect()
 }

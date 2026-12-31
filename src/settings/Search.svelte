@@ -143,7 +143,8 @@
     padding: 4px;
     list-style: none;
     border-radius: 12px;
-    background: var(--surface-2);
+    /* Yüzey rengi yarı saydam: altına sayfanın zemini konmazsa arkadaki yazılar listeye karışır. */
+    background: linear-gradient(var(--surface-2), var(--surface-2)), var(--bg);
     border: 1px solid var(--line-strong);
     box-shadow: 0 10px 28px var(--ka-45);
   }

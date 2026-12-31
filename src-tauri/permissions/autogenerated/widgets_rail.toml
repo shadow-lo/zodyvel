@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-rail"
+description = "Enables the widgets_rail command without any pre-configured scope."
+commands.allow = ["widgets_rail"]
+
+[[permission]]
+identifier = "deny-widgets-rail"
+description = "Denies the widgets_rail command without any pre-configured scope."
+commands.deny = ["widgets_rail"]

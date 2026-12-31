@@ -142,16 +142,16 @@ pub async fn dock_menu(app: AppHandle, window: WebviewWindow, key: String, left:
         if super::toggled_off(&app, &format!("menu:{key}")) {
             return Ok(());
         }
-        let menu = build(&app, window.label(), &key);
+        let menu = build(&app, &key);
         open(&app, menu, Some((window, left, width)))
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-fn build(app: &AppHandle, label: &str, key: &str) -> Menu {
+fn build(app: &AppHandle, key: &str) -> Menu {
     let _com = icons::com();
-    let item = winwatch::item_at(label, key).or_else(|| winwatch::item(key));
+    let item = winwatch::item(key);
     let name = item.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Uygulama").into());
     let windows: Vec<Win> = item
         .map(|i| i.windows)

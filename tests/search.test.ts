@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildIndex, fold, rowsOf, search } from '../src/lib/search';
+import { buildIndex, fold, rowsOf, search, withoutLogo } from '../src/lib/search';
 import { LAYOUTS, THEMES } from '../src/lib/theme';
 import { GROUPS, PAGES, SOURCES } from '../src/settings/pages';
 
@@ -65,6 +65,13 @@ describe('arama dizini sayfa kaynağından üretilir', () => {
   it('kodla üretilen {…} başlıklar atlanır, açıklamadaki ifadeler temizlenir', () => {
     const rows = rowsOf('<h3>G</h3><div class="tx"><b>{t.name}</b><small>x</small></div><div class="tx"><b>Gerçek</b><small>{a} bir <i>şey</i></small></div>');
     expect(rows).toEqual([{ group: 'G', title: 'Gerçek', hint: 'bir şey' }]);
+  });
+
+  it('logosuz derlemede çizilmeyen satır aranmaz, ötekiler kalır', () => {
+    const titles = (source: string) => rowsOf(source).map(r => r.title);
+    const all = titles(sources.widget!);
+    expect(all).toContain('AI görünümü');
+    expect(titles(withoutLogo(sources.widget!))).toEqual(all.filter(t => t !== 'AI görünümü'));
   });
 
   it('IslandPage gibi satır sonuna bölünmüş etiketler okunur', () => {

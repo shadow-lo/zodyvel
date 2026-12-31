@@ -8,6 +8,8 @@
   import { wd } from '../data.svelte';
 
   const rows = $derived(wd.systemOn ? systemWidget(wd.load) : null);
+  /** Derece veren bir parça varsa sütunu çizilir; yoksa yeri grafiğe kalır. */
+  const warm = $derived(!!rows?.some(r => r.temp));
   let past = $state.raw<Record<string, number[]>>({});
   // Pencere gizlenince değer silinir: arada boşluk kalmasın diye grafik de baştan başlar.
   $effect(() => {
@@ -28,7 +30,10 @@
         <div class="line {row.key}" class:hot={row.hot}>
           <span class="name"><b>{row.label}</b>{#if row.sub}<small class="cut wide" title={row.sub}>{row.sub}</small>{/if}</span>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="under" d="{line}V100H{line.slice(1, line.indexOf(' '))}z" /><path class="top" d={line} /></svg>
-          <span class="val"><b>{row.value}</b><small class="tall wide">en çok %{Math.max(...(past[row.key] ?? [row.pct]))}</small></span>
+          <span class="nums">
+            <span class="val"><b>{row.value}</b><small class="tall wide">en çok %{Math.max(...(past[row.key] ?? [row.pct]))}</small></span>
+            {#if warm}<span class="temp" class:heated={row.heated}>{row.temp}</span>{/if}
+          </span>
         </div>
       {/each}
     </div>
@@ -73,9 +78,17 @@
     flex: none;
     width: 34px;
   }
-  .val {
+  .nums {
     flex: none;
     text-align: right;
+  }
+  .temp {
+    display: block;
+    font-size: 12px;
+    color: var(--w-dim);
+  }
+  .temp.heated {
+    color: var(--w-bad);
   }
   svg {
     flex: 1;
@@ -108,6 +121,14 @@
     }
   }
   @container w (min-width: 260px) {
+    .nums {
+      display: flex;
+      align-items: baseline;
+    }
+    .temp {
+      width: 34px;
+      font-size: 14px;
+    }
     .name {
       width: 104px;
     }

@@ -2,7 +2,8 @@
   // Genel bakış: ajanlar, bağlantılar, modüller (tıkla → ilgili sayfa) ve sık kullanılan anahtarlar.
   // Yeni görünümde üç kutu yerine adanın canlı önizlemesi (gerçek Zody, seçili tema; hareketsiz) ve yanında
   // "ilgi isteyen bir şey var mı" satırları; altta kullanıcının kendi kısayolları.
-  import Zody from '../../mascot/Zody.svelte';
+  import Crew from '../../mascot/Crew.svelte';
+  import { characterOf } from '../../mascot/characters';
   import { agentColor } from '../../lib/format';
   import { agentMood, pickLead } from '../../lib/mood';
   import { context, data } from '../../lib/store.svelte';
@@ -61,10 +62,10 @@
         <span class="bar"><i class="on"></i><i></i><i></i><i></i></span>
         <span class="row2">
           {#if lead}
-            <Zody mood={agentMood(lead.status, lead.asleep)} body={agentColor(lead.tool)} size={34} />
+            <Crew who={characterOf(lead.tool)} mood={agentMood(lead.status, lead.asleep)} body={agentColor(lead.tool)} size={34} />
             <span class="tx2"><strong>{lead.project}</strong><em>{lead.step || 'Bekliyor'}</em></span>
           {:else}
-            <Zody mood={ctx.mood} size={34} />
+            <Crew who="zody" mood={ctx.mood} size={34} />
             <span class="tx2"><strong>{'Ada boşta'}</strong><em>{'Ajan başlayınca burada görünür'}</em></span>
           {/if}
         </span>

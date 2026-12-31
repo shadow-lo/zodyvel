@@ -257,8 +257,12 @@ impl Sounds {
 const PACKS: [&str; 2] = ["zody", "windows"];
 
 /// Masaüstü widget kimlikleri (W7); src/widgets/model.ts `WidgetId` ile aynı.
-pub const WIDGET_IDS: [&str; 12] =
-    ["ai", "limit", "clock", "todos", "music", "timer", "note", "system", "github", "weather", "calendar", "water"];
+pub const WIDGET_IDS: [&str; 19] = [
+    "ai", "limit", "clock", "todos", "music", "timer", "note", "system", "github", "weather", "calendar", "water", "gauges", "gauge-cpu",
+    "gauge-gpu", "gauge-ram", "gauge-claude1", "gauge-claude2", "gauge-codex",
+];
+/// İlk kurulumda görünenler: baştaki on iki. Göstergeler sonradan geldi, kullanıcı isterse ekler.
+const FIRST_WIDGETS: usize = 12;
 
 /// Küçük, tek tek açılıp kapanan özellikler (modüllerin içindeki eklemeler). Kural: kapalı özellik veri
 /// okumaz, olay dinlemez, arayüzde yer kaplamaz. Bildirim yoran şeyler varsayılan kapalı.
@@ -392,7 +396,7 @@ pub struct Features {
     /// Yuvarlanmış (2 basamak) koordinat; arayüz doğrudan yazmaz.
     pub weather_lat: f64,
     pub weather_lon: f64,
-    /// Hangi widget'lar, hangi sırayla (W7). Bilinmeyen kimlik atılır, tekrar tek olur; varsayılan hepsi.
+    /// Hangi widget'lar, hangi sırayla (W7). Bilinmeyen kimlik atılır, tekrar tek olur; varsayılan göstergeler dışında hepsi.
     pub widget_list: Vec<String>,
     /// Masaüstündeki yerler ve boyutlar (19.12.2026). Yeri olmayan widget boş bir yere kendiliğinden konur; eski
     /// ayar dosyasında alan yoktur, o widget'lar böylece sağ üstten dizilir.
@@ -408,6 +412,22 @@ pub struct Features {
     /// Kenar çentiği nerede görünür: "everywhere" (bütün uygulamaların üstünde) ya da "desktop" (yalnız ekranda açık
     /// uygulama penceresi yokken). Tam ekranda ikisinde de gizli.
     pub drawer_scope: String,
+    /// Çentikte ne açılır: "widgets" (widget çekmecesi), "ai" (AI geçişi) ya da "system" (işlemci, ekran kartı, bellek).
+    /// Seçenekler `widgets::Kind`'da.
+    /// Seçilenin modülü kapalıyken widget çekmecesi açılır, seçim saklanır. Kısayol hep widget çekmecesini açar.
+    pub drawer_kind: String,
+    /// AI geçişinde halkaların ortası: "zody" ya da "logo". Logosuz derlemede hep "zody" (`widgets::LOGO`).
+    pub rail_face: String,
+    /// AI geçişinde hangi halkalar, hangi sırayla (`widgets::AI_RINGS`).
+    pub rail_ai: Vec<crate::widgets::Ring>,
+    /// Bilgisayar görünümünde halkaların ortası: "icon" (simge, derece altta) ya da "temp" (derece ortada).
+    pub rail_system_face: String,
+    /// Bilgisayar görünümünde hangi halkalar, hangi sırayla (`widgets::SYSTEM_RINGS`).
+    pub rail_system: Vec<crate::widgets::Ring>,
+    /// Gösterge widget'larının halkalarının ortası: "icon" ya da "temp". Raydan bağımsızdır, masaüstü ve çekmece ortak.
+    pub gauges_face: String,
+    /// "Göstergeler" kartında hangi halkalar, hangi sırayla (`widgets::gauges`).
+    pub gauges: Vec<crate::widgets::Ring>,
     /// Çekmecenin kendi widget listesi; masaüstününkinden bağımsızdır. Eski ayar dosyasında yoktur: ilk okumada
     /// masaüstü listesinden kopyalanır, sonra ikisi ayrı yaşar.
     pub drawer_list: Option<Vec<String>>,
@@ -476,12 +496,19 @@ impl Default for Features {
             weather_city: String::new(),
             weather_lat: 0.0,
             weather_lon: 0.0,
-            widget_list: WIDGET_IDS.iter().map(|s| s.to_string()).collect(),
+            widget_list: WIDGET_IDS[..FIRST_WIDGETS].iter().map(|s| s.to_string()).collect(),
             widget_places: Vec::new(),
             widget_look: "island".into(),
             widgets_desktop: true,
             widgets_drawer: false,
             drawer_scope: "everywhere".into(),
+            drawer_kind: "widgets".into(),
+            rail_face: "zody".into(),
+            rail_ai: crate::widgets::all_rings(&crate::widgets::AI_RINGS),
+            rail_system_face: "icon".into(),
+            rail_system: crate::widgets::all_rings(&crate::widgets::SYSTEM_RINGS),
+            gauges_face: "icon".into(),
+            gauges: crate::widgets::gauges(),
             drawer_list: None,
             drawer_places: Vec::new(),
         }
@@ -536,6 +563,9 @@ pub struct Appearance {
     /// Sekmeler teması › Açılış ekranı (Görünüm): "ai" AI Yöneticisi (varsayılan, eski davranış) ya da "welcome"
     /// Karşılama Ekranı. Yalnız Sekmeler'de etkili; bilinmeyen değer "ai" olur.
     pub tabs_home: String,
+    /// Tatlı Zody'ler: her AI ve servis kendi karakteriyle çizilir (src/mascot/characters.ts). Kapalıyken (varsayılan,
+    /// eski dosyada da) bugünkü Zody görünür.
+    pub cute_zody: bool,
     /// Karşılama Ekranı'nın parçaları (src/lib/home.ts): seçili diziliş ve iki dizilişin parçaları, sırayla.
     #[serde(default)]
     pub home: HomePrefs,
@@ -588,7 +618,7 @@ pub const MAX_NAME: usize = 24;
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "tabs".into(), name: String::new(), glass: true, tabs_migrated: true, tabs_home: "ai".into(), home: HomePrefs::default(), pixel_tone: PIXEL_TONES[0].into(), ring_theme: RING_THEMES[0].into() }
+        Self { theme: "gece".into(), surface: "siyah".into(), look: "new".into(), look_asked: true, layout: "tabs".into(), name: String::new(), glass: true, tabs_migrated: true, tabs_home: "ai".into(), cute_zody: false, home: HomePrefs::default(), pixel_tone: PIXEL_TONES[0].into(), ring_theme: RING_THEMES[0].into() }
     }
 }
 
@@ -1002,6 +1032,21 @@ impl Settings {
         if !matches!(self.features.drawer_scope.as_str(), "everywhere" | "desktop") {
             self.features.drawer_scope = Features::default().drawer_scope;
         }
+        if crate::widgets::Kind::parse(&self.features.drawer_kind).is_none() {
+            self.features.drawer_kind = Features::default().drawer_kind;
+        }
+        if !(crate::widgets::LOGO && self.features.rail_face == "logo") {
+            self.features.rail_face = Features::default().rail_face;
+        }
+        if !matches!(self.features.rail_system_face.as_str(), "icon" | "temp") {
+            self.features.rail_system_face = Features::default().rail_system_face;
+        }
+        if !matches!(self.features.gauges_face.as_str(), "icon" | "temp") {
+            self.features.gauges_face = Features::default().gauges_face;
+        }
+        self.features.gauges = crate::widgets::clean_gauges(std::mem::take(&mut self.features.gauges));
+        self.features.rail_ai = crate::widgets::clean_rings(std::mem::take(&mut self.features.rail_ai), &crate::widgets::AI_RINGS);
+        self.features.rail_system = crate::widgets::clean_rings(std::mem::take(&mut self.features.rail_system), &crate::widgets::SYSTEM_RINGS);
         if !matches!(self.features.notch_side.as_str(), "right" | "left") {
             self.features.notch_side = Features::default().notch_side;
         }
@@ -1389,7 +1434,7 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
     } else if f.widgets && (f.widgets_edge != pf.widgets_edge || f.widgets_drawer != pf.widgets_drawer) {
         crate::widgets::edge(app);
     } else if f.widgets && crate::widgets::notch_differs(prev, next) {
-        crate::widgets::notch_config();
+        crate::widgets::notch_config(app, prev, next);
     }
     if f.zody_chat != pf.zody_chat {
         crate::jobs::set_enabled(app, f.zody_chat);
@@ -1518,10 +1563,13 @@ mod tests {
     #[test]
     fn widget_list_keeps_order_drops_unknown_and_duplicates() {
         let mut s = Settings::default();
-        assert_eq!(s.features.widget_list.len(), 12, "varsayılan hepsi");
+        assert_eq!(s.features.widget_list.len(), 12, "göstergeler dışında hepsi");
         s.features.widget_list = vec!["system".into(), "x".into(), "ai".into(), "system".into(), "".into()];
         let mut s = s.sanitized();
         assert_eq!(s.features.widget_list, vec!["system".to_string(), "ai".to_string()]);
+        let mut gauges = s.clone();
+        gauges.features.widget_list = vec!["gauges".into(), "gauge-cpu".into(), "gauge-x".into()];
+        assert_eq!(gauges.sanitized().features.widget_list, vec!["gauges".to_string(), "gauge-cpu".to_string()]);
         s.features.widget_list.clear();
         let s = s.sanitized();
         assert_eq!(s.features.drawer_list.as_ref().map(Vec::len), Some(2), "çekmece listesi ayrı: masaüstü boşalınca değişmez");
@@ -1579,6 +1627,51 @@ mod tests {
         (s.features.notch_side, s.features.notch_style, s.features.notch_y) = ("top".into(), "?".into(), f64::NAN);
         let s = s.sanitized();
         assert_eq!((s.features.notch_side.as_str(), s.features.notch_style.as_str(), s.features.notch_y), ("right", "slim", 46.0));
+    }
+
+    #[test]
+    fn notch_opens_widgets_until_the_user_picks_another_view() {
+        // Eski ayar dosyası: alanlar yok.
+        let old: Settings = serde_json::from_str(r#"{"features":{"widgets":true,"notchStyle":"shortcuts"}}"#).unwrap();
+        let old = old.sanitized();
+        assert_eq!((old.features.drawer_kind.as_str(), old.features.rail_face.as_str()), ("widgets", "zody"));
+        let pick = |s: &Settings, kind: &str| patched(s, &serde_json::json!({"features":{"drawerKind": kind}})).unwrap().sanitized();
+        let ai = pick(&old, "ai");
+        assert_eq!((ai.features.drawer_kind.as_str(), ai.features.notch_style.as_str()), ("ai", "shortcuts"), "çentiğin biçimi saklanır");
+        assert_eq!(pick(&ai, "widgets"), old, "geri dönünce her şey eskisi gibi");
+        assert_eq!(pick(&ai, "?").features.drawer_kind, "widgets");
+        // AI kapatılınca seçim silinmez.
+        let mut off = ai.clone();
+        off.modules.no_ai = true;
+        assert_eq!(off.sanitized().features.drawer_kind, "ai");
+    }
+
+    #[test]
+    fn rail_logo_only_where_it_is_built_in() {
+        let read = |face: &str| {
+            let s: Settings = serde_json::from_value(serde_json::json!({"features":{"railFace": face}})).unwrap();
+            s.sanitized().features.rail_face
+        };
+        assert_eq!(read("logo"), if crate::widgets::LOGO { "logo" } else { "zody" });
+        assert_eq!([read("zody"), read("?"), read("")], ["zody"; 3]);
+    }
+
+    #[test]
+    fn rail_rings_and_faces_survive_bad_values() {
+        // Eski ayar dosyası: alanlar yok.
+        let old: Settings = serde_json::from_str(r#"{"features":{"widgets":true}}"#).unwrap();
+        let old = old.sanitized();
+        let ids = |rings: &[crate::widgets::Ring]| rings.iter().map(|r| format!("{}{}", if r.on { "" } else { "-" }, r.id)).collect::<Vec<_>>().join(" ");
+        assert_eq!((ids(&old.features.rail_ai), ids(&old.features.rail_system)), ("claude1 claude2 codex".into(), "cpu gpu ram".into()));
+        assert_eq!(old.features.rail_system_face, "icon");
+        let json = serde_json::json!({"features":{"railSystemFace":"temp","railSystem":[{"id":"ram","on":true},{"id":"x","on":true},{"id":"cpu","on":false}]}});
+        let picked = patched(&old, &json).unwrap().sanitized();
+        assert_eq!((picked.features.rail_system_face.as_str(), ids(&picked.features.rail_system)), ("temp", "ram -cpu gpu".into()));
+        let bad = patched(&picked, &serde_json::json!({"features":{"railSystemFace":"?","railAi":[]}})).unwrap().sanitized();
+        assert_eq!((bad.features.rail_system_face.as_str(), ids(&bad.features.rail_ai)), ("icon", "claude1 claude2 codex".into()));
+        assert_eq!((old.features.gauges_face.as_str(), ids(&old.features.gauges)), ("icon", "cpu gpu ram claude1 -claude2 -codex".into()));
+        let bad = patched(&old, &serde_json::json!({"features":{"gaugesFace":"logo","gauges":[{"id":"ram","on":true},{"id":"?","on":true}]}})).unwrap().sanitized();
+        assert_eq!((bad.features.gauges_face.as_str(), ids(&bad.features.gauges)), ("icon", "ram cpu gpu claude1 -claude2 -codex".into()));
     }
 
     #[test]
@@ -1889,6 +1982,7 @@ mod tests {
         assert_eq!((fresh.appearance.look.as_str(), fresh.appearance.look_asked), ("new", true), "yeni kurulum Yeni görünümle, sorusuz");
         assert_eq!(old.appearance.layout, "tabs", "temasız eski dosya Sekmeler'le açılır");
         assert!(!old.appearance.tabs_migrated, "eski dosyada geçiş bayrağı yok");
+        assert!(!old.appearance.cute_zody && !fresh.appearance.cute_zody, "Tatlı Zody'ler kapalı gelir");
         assert!(old.apps.is_empty());
         let odd = Settings { appearance: Appearance { layout: "grid".into(), ..Appearance::default() }, ..Settings::default() }.sanitized();
         assert_eq!(odd.appearance.layout, "tabs", "bilinmeyen tema Sekmeler olur");

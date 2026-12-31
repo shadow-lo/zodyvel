@@ -88,6 +88,10 @@
   --w-second: var(--accent-2);
   --w-third: #7aa8ff;
 }
+/* Halkalar rayın renklerindedir (rail/system.ts, rail/ai.ts). */
+.widget.gauge {
+  --w-tone: #6fe3cf;
+}
 .widget.github {
   --w-tone: var(--green);
   /* Kırık CI düğümünün çarpısı. */
@@ -171,7 +175,7 @@
   --w-on: #1c1d25;
   --w-water: 0.15;
 }
-[data-look='color'] .widget:is(.todos, .system, .limit) {
+[data-look='color'] .widget:is(.todos, .system, .limit, .gauge) {
   --w-bg: linear-gradient(180deg, color-mix(in oklab, var(--island) 74%, #a9b4d0), color-mix(in oklab, var(--island) 84%, #a9b4d0));
   --w-main: var(--accent-soft);
   --w-on: var(--on-accent);

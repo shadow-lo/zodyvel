@@ -1,6 +1,10 @@
 // Yalnız tarayıcı önizlemesi (pnpm dev, /widgets.html): örnek veri. Uygulama derlemesine girmez (data.svelte.ts).
 // Adresle denenebilenler: ?boy=min|s|m|l|uzun (bütün kartlar o boyda), ?durum=bos|kapali|yukleniyor|hata|dolu,
 // ?tema=gunbatimi&ada=lacivert (lib/theme.ts), ?duvar=acik|siyah, ?siyah ya da ?renkli (görünüm), ?gece, ?kapaksiz (müzik), ?yalniz=note,todos.
+// Çentikteki ray (/widgets-drawer.html?ray=ai|system, DrawerRoot.svelte): ?derece (derece ortada), ?derecesiz (aranıyor, kart uyuyor),
+// ?derecesiz=yok (hiç vermiyor), ?sicak, ?kartsiz (ekran kartı yok), ?logo, ?bekliyor, ?limitsiz, ?tek (bir halka), ?tekhesap,
+// Göstergeler: ?halka=6 (kaç halka seçili), ?derece, ?derecesiz ve ?sicak burada da geçerli.
+// ?kapali=ai,aisiz,system (modülü kapalı), ?hareket=less|off.
 import { tick } from 'svelte';
 import { demoAgents, demoMusic, demoToday } from '../lib/demo';
 import { applyTheme } from '../lib/theme';
@@ -22,6 +26,7 @@ const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w
 export function fill(target: typeof wd, themed = true): void {
   const q = new URLSearchParams(location.search);
   setLook(q.has('renkli') ? 'color' : q.has('siyah') ? 'black' : 'island');
+  target.cute = q.has('tatli');
   if (themed) applyTheme(q.get('tema') ?? 'gece', q.get('ada') ?? 'siyah', 'tabs');
   document.body.style.background = WALLS[(q.get('duvar') ?? 'koyu') as keyof typeof WALLS];
   const only = q.get('yalniz')?.split(',') as WidgetId[] | undefined;
@@ -51,7 +56,7 @@ export function fill(target: typeof wd, themed = true): void {
   target.today = demoToday();
   target.note = 'Sürüm fikri:\n• Dock ve ada aynı şekli konuşsun\n• Kartlar masaüstünden kullanılsın';
   target.artUrl = q.has('kapaksiz') ? null : COVER;
-  Object.assign(target, { baseRead: true, musicRead: true, waterRead: true });
+  Object.assign(target, { baseRead: true, aiRead: true, musicRead: true, waterRead: true });
   target.waterOn = true;
   target.waterGoal = 8;
   target.glasses = 4;
@@ -72,6 +77,26 @@ export function fill(target: typeof wd, themed = true): void {
       await tick();
     }
   }, 300);
+
+  const only1 = (ids: string[]) => ids.map((id, i) => ({ id, on: !q.has('tek') || i === 0 }));
+  target.rail = {
+    ai: only1(['claude1', 'claude2', 'codex']), aiFace: q.has('logo') ? 'logo' : 'zody', system: only1(['cpu', 'gpu', 'ram']), systemFace: q.has('derece') ? 'temp' : 'icon',
+    limits: !q.has('limitsiz'), names: q.has('tekhesap') ? ['', ''] : ['İş', 'Kişisel'], second: !q.has('tekhesap'),
+  };
+  if (q.has('tekhesap') || q.has('limitsiz')) target.limits = q.has('limitsiz') ? [] : target.limits.slice(0, 1);
+  const count = Number(q.get('halka') ?? 4);
+  target.gauges = { rings: ['cpu', 'gpu', 'ram', 'claude1', 'claude2', 'codex'].map((id, i) => ({ id, on: i < count })), face: q.has('derece') ? 'temp' : 'icon' };
+  target.motion = (q.get('hareket') ?? 'full') as typeof wd.motion;
+  target.waiting = q.has('bekliyor');
+  target.agents = target.agents.map((a, i) => ({ ...a, account: i % 2 ? 2 : 1, status: q.has('bekliyor') && i === 1 ? 'waiting_approval' : a.status }));
+  const never = q.get('derecesiz') === 'yok';
+  Object.assign(target.load, { cpuName: 'AMD Ryzen 5 6600H with Radeon Graphics' }, q.has('derecesiz') ? { cpuNoTemp: never ? 'missing' : 'searching' } : { cpuTemp: 62 });
+  target.load.gpus = q.has('kartsiz') ? [] : [{ name: 'NVIDIA GeForce RTX 3050 Ti Laptop GPU', util: q.has('sicak') ? 96 : 58, vramUsedGb: 1.8, vramTotalGb: 4, rail: true, ...(q.has('derecesiz') ? { noTemp: never ? ('missing' as const) : ('asleep' as const) } : { temp: q.has('sicak') ? 92 : 67, hot: q.has('sicak') }) }];
+
+  const off = q.get('kapali')?.split(',') ?? [];
+  target.noAi = off.includes('aisiz');
+  target.agentsOn = !target.noAi && !off.includes('ai');
+  target.systemOn = !off.includes('system');
 
   const durum = q.get('durum');
   if (durum === 'bos') {

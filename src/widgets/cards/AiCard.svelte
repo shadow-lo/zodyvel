@@ -1,7 +1,8 @@
 <script lang="ts">
   // AI durumu widget'ı: iri Zody, seni en çok ilgilendiren oturum ve ne kadardır sürdüğü. Dokununca oturumun penceresi
   // öne gelir (onay bekliyorsa ada açılır). Limitler ayrı karttadır (LimitCard). Zody durağandır.
-  import Zody from '../../mascot/Zody.svelte';
+  import { characterOf } from '../../mascot/characters';
+  import Face from '../Face.svelte';
   import Frame from '../Frame.svelte';
   import Hero from '../Hero.svelte';
   import { aiWidget, FILL_ROWS, type SessionRow } from '../model';
@@ -24,7 +25,7 @@
     {#if wd.askOn}<div class="btns wide long"><button type="button" class="btn" onclick={() => openTab('ask')}>Zody'ye yaz</button></div>{/if}
   {:else}
     <button type="button" class="whole" onclick={() => go(first)} aria-label="{first.project}: {first.say}" title="Penceresini öne getir"></button>
-    <div class="face"><Zody mood={first.mood} size={100} /></div>
+    <div class="face"><Face who={characterOf(first.tool)} mood={first.mood} size={100} /></div>
     <div class="side">
       <div class="lead"><b class="cut">{first.project}</b><small>{first.say}</small></div>
       {#if rest.length}
@@ -33,7 +34,7 @@
             {#each rest as row (row.id)}
               <li>
                 <button type="button" class="row hit" onclick={() => go(row)} title="Penceresini öne getir">
-                  <Zody mood={row.mood} size={24} />
+                  <Face who={characterOf(row.tool)} mood={row.mood} size={24} />
                   <span class="cut"><b>{row.project}</b><span class="tall">{row.text}</span></span>
                   <small>{tail(row)}</small>
                 </button>
@@ -58,7 +59,7 @@
     width: var(--z);
     height: var(--z);
   }
-  .face :global(.zody) {
+  .face :global(:is(.zody, .ch)) {
     --s: var(--z) !important;
   }
   .side {

@@ -6,7 +6,7 @@
   import { ago, agoText, brokenAccounts, countText, type SourceItem } from '../../../lib/sources';
   import { hub, sourceAction, sourcePreview, sourceState } from '../../../lib/sources.svelte';
   import { data } from '../../../lib/store.svelte';
-  import Zody from '../../../mascot/Zody.svelte';
+  import Crew from '../../../mascot/Crew.svelte';
 
   const src = $derived(sourceState('mail'));
   const slot = $derived((src.accounts?.find(a => a.status === 'ok') ?? src.accounts?.[0])?.slot);
@@ -81,7 +81,7 @@
     </div>
   {:else if src.status === 'ok'}
     <div class="empty">
-      <Zody mood="done" size={64} />
+      <Crew who="mail" mood="done" size={64} />
       <span class="tx"><b>Yeni mail yok</b><span class:err={error}>{error ?? 'Hepsini okudun.'}</span></span>
       <span class="near">{@render side()}</span>
     </div>

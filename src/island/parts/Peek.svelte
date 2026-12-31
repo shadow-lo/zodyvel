@@ -20,7 +20,7 @@
     <span class="line"><b>{text}</b>{#if info}<span class="info"> · {info}</span>{/if}</span>
   {:else}
     <span class="head">
-      <Mascot mood="idle" size={30} alive={wave} greet={wave} />
+      <Mascot who="zody" mood="idle" size={30} alive={wave} greet={wave} />
       {#if wave}
         <svg class="marks" viewBox="0 0 12 12" aria-hidden="true">
           <path d="M3 3.2 Q5.6 2 7.4 3.8 M2.4 6.4 Q6 5 9.4 7.6" />

@@ -346,6 +346,9 @@ pub struct Session {
     /// Köprünün bulduğu pencere ve sekme.
     #[serde(skip)]
     pub window: Option<Place>,
+    /// AI aracı ayar klasörünün anahtarı (`statusline::slot_of`); eski köprüde yok. Arayüze yalnız kart numarası gider.
+    #[serde(skip)]
+    pub account: Option<String>,
     /// Geçerli durumun başladığı an (bekleme hatırlatması: "12 dk'dır yanıt bekliyor").
     pub status_since: u64,
     /// Son turun başladığı an (kullanıcının isteği); hiç tur yoksa `None`.
@@ -414,6 +417,7 @@ impl Session {
             steps: Vec::new(),
             app: None,
             window: None,
+            account: None,
             status_since: now,
             turn_started_at: None,
             turn_ended_at: None,
@@ -782,6 +786,9 @@ impl State {
         if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
             if !cwd.is_empty() {
                 session.folder = Some(cwd.to_owned());
+            }
+            if let Some(key) = text(payload, "zodyvel_account").filter(|k| k.len() == 16) {
+                session.account = Some(key.to_owned());
             }
             if let Some(mode) = text(payload, "permission_mode").filter(|m| !m.is_empty()) {
                 session.mode = Some(mode.to_owned());
