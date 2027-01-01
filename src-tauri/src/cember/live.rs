@@ -45,7 +45,7 @@ const _: () = assert!(PROMPT_LIST.len() <= MAX_SUB);
 
 /// Bu ayarlarda görünen işlevler. Kapalı modülün dilimi yoktur ve verisi okunmaz.
 pub fn offered(s: &Settings) -> Vec<&'static str> {
-    let ai = s.modules.agents && !s.modules.no_ai;
+    let ai = s.widget_on(crate::parts::Part::Agents);
     [(ASK, s.features.ask_bar), (SESSIONS, ai), (PROJECTS, ai && s.start.enabled), (PROMPTS, ai), (CONTROL, true)].into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect()
 }
 

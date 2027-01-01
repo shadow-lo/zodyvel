@@ -52,7 +52,7 @@ export interface GlanceInput {
     Partial<Pick<AgentSession, 'steps' | 'limit' | 'holding'>>)[];
   /** R2 liste kipi (rowsMode): sahnedeki oturum da satıra girer. */
   all?: boolean;
-  /** Bugün modülü kapalıysa null. */
+  /** Yapılacaklar modülü kapalıysa null. */
   todos: readonly Todo[] | null;
   /** Ajanda modülü kapalıysa null. */
   events: CalEvent[] | null;

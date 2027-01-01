@@ -3,7 +3,7 @@
   // ve sıradaki iş. Saniye yok, dakikada bir tazelenir. Sıradaki iş Karşılama kartıyla aynı kuraldan gelir.
   import Frame from '../Frame.svelte';
   import { clockWidget, planArcs } from '../model';
-  import { openTab, wd } from '../data.svelte';
+  import { toTab, wd } from '../data.svelte';
 
   const events = $derived(wd.todayOn ? (wd.today?.events ?? null) : null);
   const view = $derived(clockWidget(wd.now, events, wd.todosOn ? (wd.today?.todos ?? null) : null));
@@ -16,7 +16,7 @@
 </script>
 
 <Frame id="clock" bare>
-  <button type="button" class="dial hit" onclick={() => openTab('agenda')} aria-label="Saat {view.time}. Ajandayı aç" title={view.next ? `${view.next.title}, ${view.next.foot || view.next.sub}` : 'Ajandayı aç'}>
+  <button type="button" class="dial hit" {...toTab('agenda')} aria-label={wd.closedTabs.has('agenda') ? `Saat ${view.time}` : `Saat ${view.time}. Ajandayı aç`} title={view.next ? `${view.next.title}, ${view.next.foot || view.next.sub}` : wd.closedTabs.has('agenda') ? undefined : 'Ajandayı aç'}>
     <svg viewBox="0 0 200 200" aria-hidden="true">
       <circle class="ring" cx="100" cy="100" r="93" />
       {#each arcs as arc, i (arc.key)}
@@ -36,7 +36,7 @@
       <small class="cut">{view.date}</small>
     </div>
     {#if view.next}
-      <button type="button" class="next hit" onclick={() => openTab(view.next?.go === 'todos' ? 'todos' : 'agenda')} title="Adada aç">
+      <button type="button" class="next hit" {...toTab(view.next.go === 'todos' ? 'todos' : 'agenda')}>
         <b class="cut">{view.next.title}</b><small class="cut">{view.next.foot || view.next.sub}</small>
       </button>
     {:else if wd.today && (wd.todayOn || wd.todosOn)}

@@ -250,7 +250,7 @@
               {#if found === null}
                 <p class="note">Bilgisayarına bakıyorum…</p>
               {:else}
-                <p class="note">{agentsTitle(seen)} {seen ? 'Hangilerini izleyeyim?' : "Claude Code ya da Codex kurunca Ayarlar › Bağlantılar'dan bağlarsın."}</p>
+                <p class="note">{agentsTitle(seen)} {seen ? 'Hangilerini izleyeyim?' : "Claude Code ya da Codex kurunca Ayarlar › Yapay zekâ'dan bağlarsın."}</p>
                 <div class="agents">
                   {#each found as i (i.provider)}
                     {@const on = i.exists || i.installed}
@@ -272,7 +272,7 @@
                     <button class="white" disabled={busy} onclick={() => void link()}>Seçtiklerimi bağla</button>
                   {/if}
                   <button class="ghost" disabled={busy} onclick={() => void finish('agents')}>{linked || !seen ? 'Tamam' : 'Bağlamadan geç'}</button>
-                  <small>Başka satıra dokunulmaz · Ayarlar › Bağlantılar'dan geri alınır</small>
+                  <small>Başka satıra dokunulmaz · Ayarlar › Yapay zekâ'dan geri alınır</small>
                 </div>
               {/if}
             {:else if row === 'practice'}

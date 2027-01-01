@@ -61,7 +61,7 @@
     review: 'Senden inceleme bekleyen PR yok.',
     notif: 'Okunmamış bildirim yok.',
   };
-  const NOTE: Record<string, string> = { off: 'GitHub kapalı.', needs_setup: 'Ayarlar › Kaynaklar’dan token ile bağla.', connecting: 'Bağlanıyor…' };
+  const NOTE: Record<string, string> = { off: 'GitHub kapalı.', needs_setup: 'Ayarlar › Mesaj ve mail › GitHub’dan token ile bağla.', connecting: 'Bağlanıyor…' };
   const STATUS: Record<string, { text: string; tone: string }> = {
     ok: { text: 'Bağlı', tone: 'ok' },
     connecting: { text: 'Bağlanıyor', tone: 'wait' },

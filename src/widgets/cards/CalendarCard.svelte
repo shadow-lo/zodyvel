@@ -4,7 +4,7 @@
   import Frame from '../Frame.svelte';
   import { WEEK } from '../../lib/home';
   import { calendarWidget } from '../model';
-  import { openTab, wd } from '../data.svelte';
+  import { toTab, wd } from '../data.svelte';
 
   const view = $derived(calendarWidget(wd.now, wd.todayOn ? (wd.today?.events ?? []) : []));
   const note = $derived(!wd.todayOn ? 'Ajanda kapalı.' : wd.today ? 'Yakında plan yok.' : wd.todayMissed ? 'Planlar okunamadı.' : 'Yükleniyor…');
@@ -12,7 +12,7 @@
 </script>
 
 <Frame id="calendar" meta="{view.day} {view.month.slice(0, 3)}, {view.weekday.slice(0, 3)}" tight open="agenda">
-  <button type="button" class="week wide hit" onclick={() => openTab('agenda')} aria-label="{view.day} {view.month}, {view.weekday}. Ajandayı aç">
+  <button type="button" class="week wide hit" {...toTab('agenda')} title={undefined} aria-label={wd.closedTabs.has('agenda') ? `${view.day} ${view.month}, ${view.weekday}` : `${view.day} ${view.month}, ${view.weekday}. Ajandayı aç`}>
     {#each view.week as d, i (d.date)}<span class:today={d.today} class:busy={d.busy}><small>{WEEK[i]}</small><b>{d.day}</b></span>{/each}
   </button>
   <div class="month wide">
@@ -24,7 +24,7 @@
   <div class="rows">
     <ul>
       {#each rows as plan (plan.id)}
-        <li><button type="button" class="row hit" onclick={() => openTab('agenda')} title="{plan.time} {plan.title}"><b class="at" class:long={!view.plans.length}>{plan.time}</b><span class="cut">{plan.title}</span>{#if plan.length}<small class="wide">{plan.length}</small>{/if}</button></li>
+        <li><button type="button" class="row hit" {...toTab('agenda')} title="{plan.time} {plan.title}"><b class="at" class:long={!view.plans.length}>{plan.time}</b><span class="cut">{plan.title}</span>{#if plan.length}<small class="wide">{plan.length}</small>{/if}</button></li>
       {:else}
         <li class="row"><small>{note}</small></li>
       {/each}

@@ -227,7 +227,7 @@ pub fn shelf_target(hub: State<'_, Arc<ShelfHub>>, session: Option<String>) {
 #[tauri::command]
 pub async fn shelf_send(app: AppHandle, session: String, ids: Vec<u64>) -> Result<send::Sent, String> {
     if !crate::settings::current(&app).features.shelf {
-        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar › Bilgisayar).").into());
     }
     let hub = app.state::<Arc<ShelfHub>>().inner().clone();
     let paths = hub.lock().paths(&ids);
@@ -261,7 +261,7 @@ pub fn shelf_remove(hub: State<'_, Arc<ShelfHub>>, id: Option<u64>) -> Shelf {
 pub fn path_of(app: &AppHandle, id: u64) -> Result<String, String> {
     let hub = app.try_state::<Arc<ShelfHub>>().ok_or(tr("Dosya rafı hazır değil."))?;
     if !hub.loaded.load(Ordering::Relaxed) {
-        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar › Bilgisayar).").into());
     }
     let path = hub.lock().paths(&[id]).pop().ok_or(tr("Raf öğesi bulunamadı."))?;
     if !Path::new(&path).exists() {
@@ -275,7 +275,7 @@ pub fn path_of(app: &AppHandle, id: u64) -> Result<String, String> {
 #[tauri::command]
 pub fn shelf_reveal(hub: State<'_, Arc<ShelfHub>>, id: u64) -> Result<(), String> {
     if !hub.loaded.load(Ordering::Relaxed) {
-        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar › Bilgisayar).").into());
     }
     let path = hub.lock().paths(&[id]).pop().ok_or(tr("Raf öğesi bulunamadı."))?;
     if !Path::new(&path).exists() {
@@ -301,7 +301,7 @@ fn prune(hub: &ShelfHub) {
 pub async fn shelf_drag_out(app: AppHandle, ids: Vec<u64>) -> Result<bool, String> {
     let hub = app.state::<Arc<ShelfHub>>().inner().clone();
     if !crate::settings::current(&app).features.shelf {
-        return Err(tr("Dosya rafı kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Dosya rafı kapalı (Ayarlar › Bilgisayar).").into());
     }
     let paths: Vec<String> = hub.lock().paths(&ids).into_iter().filter(|p| Path::new(p).exists()).collect();
     if paths.len() < ids.len() {

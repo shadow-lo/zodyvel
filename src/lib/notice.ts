@@ -282,7 +282,7 @@ export function noticeFor({
       mood: 'done',
       title: `${name} bitti · ${timerDone.minutes} dk`,
       detail: m && m.rounds > 1 ? `Bugün ${m.rounds}. tur · toplam ${minutesText(Math.round(m.totalMs / 60_000))}` : 'Süre doldu',
-      tab: 'today',
+      tab: 'meters',
       more: 0,
       finish: { kind: 'meter', minutes: timerDone.minutes, meterId: m?.id ?? null, name, color: m?.color ?? '', rounds: m?.rounds ?? 1, totalMs: m?.totalMs ?? timerDone.minutes * 60_000 },
     };

@@ -30,7 +30,7 @@ pub struct AppHit {
 }
 
 fn enabled(app: &AppHandle) -> Result<(), String> {
-    if settings::current(app).features.quick_search { Ok(()) } else { Err(tr("Arama çubuğu kapalı (Ayarlar › Özellikler).").into()) }
+    if settings::current(app).features.quick_search { Ok(()) } else { Err(tr("Arama çubuğu kapalı (Ayarlar › Bilgisayar).").into()) }
 }
 
 // ───────────────────────────── saf kısım ─────────────────────────────

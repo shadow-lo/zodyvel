@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::parts::Part;
 use crate::settings::Settings;
 
 /// Halkaların ortasında marka logosu bu derlemede var mı. Markaların izni netleşene kadar herkese açık sürüm onsuz
@@ -43,8 +44,8 @@ impl Kind {
     fn available(self, s: &Settings) -> bool {
         match self {
             Kind::Widgets => true,
-            Kind::Ai => s.modules.agents,
-            Kind::System => s.modules.system,
+            Kind::Ai => s.widget_on(Part::Agents),
+            Kind::System => s.widget_on(Part::System),
         }
     }
 

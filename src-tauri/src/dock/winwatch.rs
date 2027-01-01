@@ -670,7 +670,7 @@ fn refresh() {
     }
 }
 
-pub(super) fn pid_of(hwnd: u64) -> u32 {
+pub fn pid_of(hwnd: u64) -> u32 {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut _), Some(&raw mut pid)) };
     pid

@@ -153,7 +153,7 @@
     {:else if !git.overview.git}
       <p class="bad">Git bulunamadı. Git for Windows’u kur ya da GitHub Desktop’u güncelle.</p>
     {:else if repos.length === 0}
-      <p class="calm">Depo bulunamadı. <button class="link" onclick={openSettings}>Ayarlar › Kaynaklar › GitHub</button>’dan depolarının olduğu klasörü ekle.</p>
+      <p class="calm">Depo bulunamadı. <button class="link" onclick={openSettings}>Ayarlar › Mesaj ve mail › GitHub</button>’dan depolarının olduğu klasörü ekle.</p>
     {:else}
       {#each repos as r (r.path)}
         {@const open = openPath === r.path}
@@ -252,7 +252,7 @@
     {/if}
   {:else}
     <p class="calm">
-      Bilgisayarındaki depolarda commit ve push için <button class="link" onclick={openSettings}>Ayarlar › Kaynaklar › GitHub</button> › “Bilgisayarımdaki
+      Bilgisayarındaki depolarda commit ve push için <button class="link" onclick={openSettings}>Ayarlar › Mesaj ve mail › GitHub</button> › “Bilgisayarımdaki
       depolar”ı aç.
     </p>
   {/if}

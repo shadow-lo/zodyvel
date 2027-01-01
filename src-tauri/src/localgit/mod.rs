@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
+use crate::parts::Part;
 use tauri::{AppHandle, Manager};
 
 use crate::lang::tr;
@@ -65,8 +66,8 @@ pub struct CommitResult {
 }
 
 fn enabled(app: &AppHandle) -> Result<(), String> {
-    let f = crate::settings::current(app).features;
-    if f.sources && f.source_github && f.local_git { Ok(()) } else { Err(tr("Yerel Git kapalı (Ayarlar › Kaynaklar › GitHub).").into()) }
+    let settings = crate::settings::current(app);
+    if settings.part_wanted(Part::Github) && settings.features.local_git { Ok(()) } else { Err(tr("Yerel Git kapalı (Ayarlar › Mesaj ve mail › GitHub).").into()) }
 }
 
 /// Yerel Git kapandı: taranmış depo listesi bellekten atılır (denetim D10).

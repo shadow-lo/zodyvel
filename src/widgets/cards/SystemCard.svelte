@@ -20,7 +20,7 @@
 
 <Frame id="system" meta={rows ? 'son 2 dk' : ''} open="pc">
   {#if !wd.systemOn}
-    <Hero full plain title="Sistem modülü kapalı" text="Ayarlar › Modüller'den aç." />
+    <Hero full plain title="Sistem modülü kapalı" text="Ayarlar › Bilgisayar'dan aç." />
   {:else if !rows}
     <Hero full plain title="Ölçülüyor…" text="İlk değer birazdan gelir" />
   {:else}

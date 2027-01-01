@@ -1,16 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildIndex, fold, rowsOf, search, withoutLogo } from '../src/lib/search';
+import { fold, search } from '../src/lib/search';
 import { LAYOUTS, THEMES } from '../src/lib/theme';
-import { GROUPS, PAGES, SOURCES } from '../src/settings/pages';
+import { PAGES } from '../src/settings/pages';
+import { ROWS } from '../src/settings/rows';
+import { build } from '../src/settings/searchIndex';
 
-const page = (file: string) => readFileSync(new URL(`../src/settings/pages/${file}.svelte`, import.meta.url), 'utf8');
-const sources = Object.fromEntries(PAGES.map(p => [p.id, page(SOURCES[p.id])]));
-const themes = [
-  ...LAYOUTS.map(l => ({ page: 'gorunum', group: 'Tema', title: l.name, hint: l.note })),
-  ...THEMES.map(t => ({ page: 'gorunum', group: 'Renk tonu', title: t.name, hint: t.note })),
-];
-const index = buildIndex(PAGES, sources, themes);
+const index = build(true);
 
 describe('arama: Türkçe katlama', () => {
   it('büyük/küçük harf, ı/i ve aksanlar', () => {
@@ -19,78 +14,49 @@ describe('arama: Türkçe katlama', () => {
     expect(fold('Gün batımı')).toBe('gun batimi');
   });
 
-  it('klavyede aksansız yazılan sorgu bulur', () => {
+  it('klavyede aksansız ve kesme işaretsiz yazılan sorgu bulur', () => {
     expect(search(index, 'gorunum')[0]?.title).toBe('Görünüm');
-    expect(search(index, 'ozellikler')[0]?.title).toBe('Özellikler');
     expect(search(index, 'ISIK').length).toBe(search(index, 'ışık').length);
     expect(search(index, 'gun batimi')[0]?.title).toBe('Gün batımı');
+    expect(search(index, 'zodynin isleri')[0]?.id).toBe('isler');
   });
 });
 
-describe('arama dizini sayfa kaynağından üretilir', () => {
-  it('her sayfanın dosyası eşlemede var ve pages/ klasöründe okunur', () => {
-    for (const p of PAGES) expect(sources[p.id]?.length, p.id).toBeGreaterThan(100);
-    expect(Object.keys(SOURCES).sort()).toEqual(PAGES.map(p => p.id).sort());
-  });
-
-  it('Yeni görünümün menü grupları her sayfayı bir kez, menü sırasıyla içerir', () => {
-    expect(GROUPS.flatMap(g => g.pages)).toEqual(PAGES.map(p => p.id));
-  });
-
-  it('Özellikler satırları grup başlığıyla gelir', () => {
-    const shelf = index.find(e => e.title === 'Dosya rafı');
-    expect(shelf?.page).toBe('ozellikler');
-    expect(shelf?.group).toBe('Dosyalar');
-    expect(index.some(e => e.title === 'Plan onayı adada' && e.group === 'Claude')).toBe(true);
-  });
-
-  it('her sayfanın kendisi ve her <b> başlıklı satırı dizinde', () => {
-    for (const p of PAGES) {
-      expect(index.some(e => e.kind === 'page' && e.page === p.id), p.id).toBe(true);
-      for (const row of rowsOf(sources[p.id]!)) {
-        expect(index.some(e => e.page === p.id && e.title === row.title), `${p.id}: ${row.title}`).toBe(true);
-      }
-    }
-  });
-
-  it('yeni eklenen bir satır kendiliğinden bulunur (dizin elle güncellenmez)', () => {
-    const extra = `${sources.ozellikler}\n<section class="group"><h3>Yeni grup</h3><label class="row"><span class="tx"><b>Parlak şerit</b><small>Deneme açıklaması</small></span></label></section>`;
-    const next = buildIndex(PAGES, { ...sources, ozellikler: extra });
-    const hit = search(next, 'parlak serit')[0];
-    expect(hit?.title).toBe('Parlak şerit');
-    expect(hit?.group).toBe('Yeni grup');
-    expect(hit?.page).toBe('ozellikler');
-  });
-
-  it('kodla üretilen {…} başlıklar atlanır, açıklamadaki ifadeler temizlenir', () => {
-    const rows = rowsOf('<h3>G</h3><div class="tx"><b>{t.name}</b><small>x</small></div><div class="tx"><b>Gerçek</b><small>{a} bir <i>şey</i></small></div>');
-    expect(rows).toEqual([{ group: 'G', title: 'Gerçek', hint: 'bir şey' }]);
+describe('arama dizini', () => {
+  it('her sayfa, her satır ve tema adları dizinde', () => {
+    for (const p of PAGES) expect(index.some(e => e.kind === 'page' && e.id === p.id), p.id).toBe(true);
+    for (const r of ROWS) expect(index.some(e => e.kind === 'row' && e.id === r.id && e.title === r.title), r.id).toBe(true);
+    for (const l of [...LAYOUTS, ...THEMES]) expect(index.some(e => e.title === l.name && e.page === 'gorunum'), l.name).toBe(true);
   });
 
   it('logosuz derlemede çizilmeyen satır aranmaz, ötekiler kalır', () => {
-    const titles = (source: string) => rowsOf(source).map(r => r.title);
-    const all = titles(sources.widget!);
-    expect(all).toContain('AI görünümü');
-    expect(titles(withoutLogo(sources.widget!))).toEqual(all.filter(t => t !== 'AI görünümü'));
+    const plain = build(false).map(e => e.id);
+    expect(ROWS.some(r => r.logo)).toBe(true);
+    for (const r of ROWS) expect(plain.includes(r.id), r.id).toBe(!r.logo);
   });
 
-  it('IslandPage gibi satır sonuna bölünmüş etiketler okunur', () => {
-    const open = index.find(e => e.title === 'Açılış');
-    expect(open?.page).toBe('ada');
-    expect(open?.hint).toContain('Üzerine gelince');
+  it('sonuç nerede olduğunu yazar', () => {
+    const where = (id: string) => index.find(e => e.id === id)?.where;
+    expect(where('limit.claude-limit-kartlari')).toBe('Yapay zekâ › Limit ve kullanım');
+    expect(where('ada.boyut')).toBe('Ada');
+    expect(where('ada.acilma-gecikmesi')).toBe('Ada › Diğer ayarlar');
   });
 });
 
 describe('arama sıralaması', () => {
-  it('ad eşleşmesi açıklama eşleşmesinden önce gelir; sayfa satırdan önce', () => {
+  it('ad eşleşmesi önce gelir; sayfa satırdan önce', () => {
     const hits = search(index, 'ada');
-    expect(hits[0]?.kind).toBe('page');
-    expect(hits[0]?.title).toBe('Ada');
+    expect(hits[0]).toMatchObject({ kind: 'page', title: 'Ada' });
+  });
+
+  it('eski ad ve eş anlamlı da bulur', () => {
+    expect(search(index, 'minimal mod')[0]?.id).toBe('ada.yalniz-zody');
+    expect(search(index, 'ai kullanmıyorum')[0]?.id).toBe('ai.yapay-zeka-kullan');
   });
 
   it('boş sorgu sonuç vermez; çok sözcük hepsini ister', () => {
     expect(search(index, '  ')).toEqual([]);
-    expect(search(index, 'dosya rafi').some(e => e.title === 'Dosya rafı')).toBe(true);
+    expect(search(index, 'dosya rafi').some(e => e.page === 'pc')).toBe(true);
     expect(search(index, 'dosya zzzzqq')).toEqual([]);
   });
 
@@ -98,12 +64,8 @@ describe('arama sıralaması', () => {
     expect(search(index, 'a').length).toBeLessThanOrEqual(8);
   });
 
-  it('renk tonu ve tema adı Görünüm sayfasına götürür', () => {
-    const hit = search(index, 'okyanus')[0];
-    expect(hit?.page).toBe('gorunum');
-    expect(hit?.group).toBe('Renk tonu');
-    const cockpit = search(index, 'kokpit')[0];
-    expect(cockpit?.page).toBe('gorunum');
-    expect(cockpit?.group).toBe('Tema');
+  it('renk tonu ve tema adı kendi satırına götürür', () => {
+    expect(search(index, 'okyanus')[0]?.id).toBe('gorunum.renk');
+    expect(search(index, 'kokpit')[0]?.id).toBe('gorunum.tema');
   });
 });

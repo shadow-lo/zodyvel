@@ -13,7 +13,7 @@
   import type { DotState } from '../../lib/dots';
   import type { DotsSlot } from '../../lib/theme';
   import type { Tab } from '../../lib/tabs';
-  import type { HomePiece, HomePrefs, HomePreset, Settings } from '../../lib/types';
+  import { todosOn, type HomePiece, type HomePrefs, type HomePreset, type Settings } from '../../lib/types';
   import HomeDay from '../parts/home/HomeDay.svelte';
   import HomeMusic from '../parts/home/HomeMusic.svelte';
   import HomeWater from '../parts/home/HomeWater.svelte';
@@ -54,7 +54,7 @@
   const say = $derived(
     editing
       ? `En çok ${HOME_MAX} parça seç, oklarla sırala.`
-      : idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: m.today ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(ctx.music?.playing) }),
+      : idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: todosOn(m) ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(ctx.music?.playing) }),
   );
   const clock = $derived(new Date(data.minute || Date.now()));
   const hhmm = $derived(clock.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }));
@@ -68,7 +68,7 @@
   }
   const setPreset = (id: HomePreset) => void save(h => (h.preset = id));
   const setPieces = (list: HomePiece[]) => void save(h => (h[h.preset] = list));
-  const openModules = () => void call('open_settings', { page: 'moduller' });
+  const openModules = () => void call('open_settings', { page: 'sekmeler' });
 </script>
 
 <div class="body">
@@ -108,7 +108,7 @@
             {#if id === 'music'}
               <HomeMusic music={ctx.music} onopen={onmusic} />
             {:else if id === 'day'}
-              <HomeDay {now} events={m.agenda ? (ctx.today?.events ?? []) : null} todos={m.today ? (ctx.today?.todos ?? []) : null} {ontab} />
+              <HomeDay {now} events={m.agenda ? (ctx.today?.events ?? []) : null} todos={todosOn(m) ? (ctx.today?.todos ?? []) : null} {ontab} />
             {:else if id === 'weather'}
               <HomeWeather />
             {:else if id === 'water'}
@@ -152,7 +152,7 @@
     {/key}
   {:else}
     <button class="strip empty" onclick={chosen.length ? openModules : () => (editing = true)}>
-      {chosen.length ? "Bu dizilişin modülleri kapalı. Modüller'i aç" : 'Burası boş. Parça ekle'}
+      {chosen.length ? "Bu dizilişin modülleri kapalı. Sekmeler'i aç" : 'Burası boş. Parça ekle'}
     </button>
   {/if}
 

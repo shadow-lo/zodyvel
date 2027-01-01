@@ -101,7 +101,7 @@ pub fn enabled(app: &AppHandle) -> bool {
 }
 
 fn gate(app: &AppHandle) -> Result<(), String> {
-    if enabled(app) { Ok(()) } else { Err(tr("Zody'nin işleri kapalı (Ayarlar › Özellikler › Zody sohbeti).").into()) }
+    if enabled(app) { Ok(()) } else { Err(tr("Zody'nin işleri kapalı (Ayarlar › Zody asistanı › Zody ile konuş).").into()) }
 }
 
 /// Ayarlardan (Zody sohbeti açıldı/kapandı). Kapanınca çalışan iş durdurulur (Defter'de "durduruldu"), sıradaki

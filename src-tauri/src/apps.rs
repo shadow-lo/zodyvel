@@ -338,7 +338,7 @@ pub fn bgra_to_rgba(mut px: Vec<u8>) -> Vec<u8> {
 fn extract_rgba(path: &str, px: i32) -> Option<Vec<u8>> {
     // .lnk: kabuğun görüntü fabrikası kısayol oku olmadan simgeyi verir (SHGetFileInfo oku ekliyordu).
     if path.to_ascii_lowercase().ends_with(".lnk")
-        && let Some(rgba) = shell_item_rgba(path, px)
+        && let Some(rgba) = shell_item_rgba(path, px).filter(|p| !crate::dock::icons::blank(p))
     {
         return Some(rgba);
     }
@@ -395,14 +395,10 @@ fn shell_item_rgba(path: &str, px: i32) -> Option<Vec<u8>> {
 }
 
 fn extract_rgba_legacy(path: &str, px: i32) -> Option<Vec<u8>> {
-    use std::ffi::c_void;
-    use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
-    };
     use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Shell::{SHDefExtractIconW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
-    use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx, HICON};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
     use windows::core::HSTRING;
 
     unsafe {
@@ -418,36 +414,69 @@ fn extract_rgba_legacy(path: &str, px: i32) -> Option<Vec<u8>> {
             }
         }
         let pixels = (!icon.is_invalid()).then(|| {
-            let dc = CreateCompatibleDC(None);
-            let header = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: px,
-                    biHeight: -px, // yukarıdan aşağı
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut bits: *mut c_void = std::ptr::null_mut();
-            let out = CreateDIBSection(Some(dc), &header, DIB_RGB_COLORS, &mut bits, None, 0).ok().and_then(|bmp| {
-                let old = SelectObject(dc, bmp.into());
-                let drawn = DrawIconEx(dc, 0, 0, icon, px, px, 0, None, DI_NORMAL).is_ok();
-                let copy = (drawn && !bits.is_null()).then(|| std::slice::from_raw_parts(bits as *const u8, (px * px * 4) as usize).to_vec());
-                SelectObject(dc, old);
-                let _ = DeleteObject(bmp.into());
-                copy
-            });
-            let _ = DeleteDC(dc);
+            let out = icon_rgba(icon, px);
             let _ = DestroyIcon(icon);
             out
         });
         if init {
             CoUninitialize();
         }
-        pixels.flatten().map(bgra_to_rgba)
+        pixels.flatten()
+    }
+}
+
+/// Yalnız dosyanın içindeki simge; dosyada simge yoksa ya da dosya okunamıyorsa None (Windows'un genel simgesi değil).
+pub(crate) fn own_icon_rgba(path: &str, px: i32) -> Option<Vec<u8>> {
+    use windows::Win32::UI::Shell::SHDefExtractIconW;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
+    let mut icon = HICON::default();
+    // SAFETY: simge burada oluşturulur, çizildikten sonra yok edilir.
+    unsafe {
+        let _ = SHDefExtractIconW(&windows::core::HSTRING::from(path), 0, 0, Some(&mut icon), None, px as u32);
+        if icon.is_invalid() {
+            return None;
+        }
+        let out = icon_rgba(icon, px);
+        let _ = DestroyIcon(icon);
+        out
+    }
+}
+
+/// Simgeyi `px` boyunda RGBA olarak çizer; simge çağıranındır.
+///
+/// # Safety
+/// `icon` geçerli bir simge olmalı.
+pub(crate) unsafe fn icon_rgba(icon: windows::Win32::UI::WindowsAndMessaging::HICON, px: i32) -> Option<Vec<u8>> {
+    use std::ffi::c_void;
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx};
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let header = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: px,
+                biHeight: -px, // yukarıdan aşağı
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let out = CreateDIBSection(Some(dc), &header, DIB_RGB_COLORS, &mut bits, None, 0).ok().and_then(|bmp| {
+            let old = SelectObject(dc, bmp.into());
+            let drawn = DrawIconEx(dc, 0, 0, icon, px, px, 0, None, DI_NORMAL).is_ok();
+            let copy = (drawn && !bits.is_null()).then(|| std::slice::from_raw_parts(bits as *const u8, (px * px * 4) as usize).to_vec());
+            SelectObject(dc, old);
+            let _ = DeleteObject(bmp.into());
+            copy
+        });
+        let _ = DeleteDC(dc);
+        out.map(bgra_to_rgba)
     }
 }
 

@@ -68,6 +68,14 @@ pub struct StartPrefs {
     pub widgets: StartWidgets,
 }
 
+impl StartPrefs {
+    /// Widget Başlat menüsünde duruyor mu (`parts::sync`). Hiç düzenlenmemiş alan önerileri gösterir.
+    pub fn uses(&self, id: &str) -> bool {
+        let w = &self.widgets;
+        self.enabled && [&w.island, &w.left, &w.right].into_iter().any(|list| list.as_ref().map_or(matches!(id, "todos" | "music" | "calendar"), |tiles| tiles.iter().any(|t| t.id == id)))
+    }
+}
+
 impl Default for StartPrefs {
     fn default() -> Self {
         Self { enabled: false, look: "island".into(), pins: None, projects: Vec::new(), widgets: StartWidgets::default() }
@@ -180,6 +188,8 @@ pub struct View {
     shot: bool,
     /// Dock kullanımda: güç menüsünde "Dock'u kapat" görünür.
     dock_on: bool,
+    /// Güç menüsünde "Hazırda beklet" var: Dock'un güç paneliyle aynı koşul, her açılışta okunur.
+    hibernate: bool,
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
@@ -210,20 +220,15 @@ fn release() {
     files::release_files();
 }
 
-/// Güç menüsünün seçenekleri (arayüz: src/start/PowerMenu.svelte). Oturumu kapatma ve hazırda bekletme menüde yok.
-fn power_choice(id: &str) -> Option<Power> {
-    Power::parse(id).filter(|p| !matches!(p, Power::SignOut | Power::Hibernate))
-}
-
-/// Kilitle, uyku, yeniden başlat, kapat: Dock'un güç panelinin yolu, zorla kapatma yok. Son ikisinin ikinci tıklaması
-/// arayüzde istenir. "dock": Dock kapanır, Windows görev çubuğu gelir (tepsiyle aynı yol, ayar kaydedilir).
+/// Güç menüsünün seçimi (arayüz: src/start/PowerMenu.svelte): Dock'un güç panelinin yolu, zorla kapatma yok. Oturumu
+/// kapatma, yeniden başlatma ve kapatmanın ikinci tıklaması arayüzde istenir. "dock": Dock kapanır, Windows görev çubuğu gelir (tepsiyle aynı yol, ayar kaydedilir).
 #[tauri::command]
 pub fn start_power(app: AppHandle, window: WebviewWindow, choice: String) -> Result<(), String> {
     if window.label() != LABEL {
         return Err(tr("Bu pencere güç seçeneklerini kullanamaz.").into());
     }
     apps::enabled(&app)?;
-    let power = power_choice(&choice);
+    let power = Power::parse(&choice);
     if power.is_none() && choice != "dock" {
         return Err(tr("Geçersiz seçim.").into());
     }
@@ -500,7 +505,7 @@ impl Menu {
         // Önce yer: ölçek o ekrana göre değişir, boy sonra kesinleşir.
         let _ = window.set_position(PhysicalPosition::new(rect.left, rect.top));
         let _ = window.set_size(PhysicalSize::new((rect.right - rect.left) as u32, (rect.bottom - rect.top) as u32));
-        Some(View { frame: spot.frame, glass, shot, dock_on: crate::dock::is_on() })
+        Some(View { frame: spot.frame, glass, shot, dock_on: crate::dock::is_on(), hibernate: power::hibernate_shown() })
     }
 
     /// Açıkken fare kartın dışına indi mi. Pencerenin saydam payına indiyse odak bizde kalır, önceki pencereye verilir.
@@ -616,6 +621,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn start_uses_its_own_tiles_only_when_enabled() {
+        let mut p = StartPrefs::default();
+        assert!(!p.uses("todos"), "Başlat kapalı");
+        p.enabled = true;
+        assert!(p.uses("todos") && !p.uses("timer"), "öneriler: Yapılacaklar var, sayaç yok");
+        let timer = vec![tiles::Tile { id: "timer".into(), size: tiles::Size::S }];
+        p.widgets = StartWidgets { island: Some(timer), left: Some(Vec::new()), right: Some(Vec::new()), hidden: false };
+        assert!(p.uses("timer") && !p.uses("todos"));
+    }
+
+    #[test]
     fn glass_follows_the_island_setting() {
         let look = |layout: &str, glass| settings::Appearance { layout: layout.into(), glass, ..Default::default() };
         assert!(glass_on(&look("tabs", true)));
@@ -648,9 +664,9 @@ mod tests {
     }
 
     #[test]
-    fn power_menu_knows_only_its_four_choices() {
-        assert_eq!(["lock", "sleep", "restart", "shutdown"].map(power_choice), [Power::Lock, Power::Sleep, Power::Restart, Power::Shutdown].map(Some));
-        assert_eq!(["signout", "hibernate", "taskbar", "dock", "", "Shutdown"].map(power_choice), [None; 6]);
+    fn dock_is_not_a_power_choice() {
+        // "dock" ayrı yoldan gider; bir güç seçimiyle karışmamalı.
+        assert_eq!(["taskbar", "dock", "", "Shutdown"].map(Power::parse), [None; 4]);
     }
 
     #[test]

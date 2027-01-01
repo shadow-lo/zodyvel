@@ -65,6 +65,8 @@
   });
 
   const foot = $derived(id === 'system' ? 'Görev Yöneticisi' : id === 'calendar' ? 'Takvimi aç' : id === 'music' ? 'Şarkı sözleri adada' : 'Adada aç');
+  /** Adada kapalı parçanın sekmesi yok: düğmesi de yok. */
+  const leaves = $derived(id === 'system' || id === 'calendar' || !wd.closedTabs.has(TABS[id]));
   function leave() {
     // Dock takvimi aynı pencerede, aynı yerde açılır.
     if (id === 'calendar') return void call('dock_flyout', { kind: 'calendar', left: 0, width: 0 });
@@ -84,7 +86,7 @@
 {:else if id === 'github'}<Github {cards} />
 {:else}<Agenda {cards} />{/if}
 <div class="foot">
-  <button type="button" class="lnk" onclick={leave}>{foot}<Ic name="ne" size={13} /></button>
+  {#if leaves}<button type="button" class="lnk" onclick={leave}>{foot}<Ic name="ne" size={13} /></button>{/if}
   <!-- Ayar paneli, karonun bulunduğu dock'ta bu widget seçili açılır (Dock.svelte). -->
   <button type="button" class="ib" title="Widget'ı ayarla" aria-label="Widget'ı ayarla" onclick={() => send('dock://adjust', id)}><Ic name="set" /></button>
 </div>

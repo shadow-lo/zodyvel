@@ -7,7 +7,7 @@ import { nextItem } from '../src/lib/tabbar';
 import type { AgentStatus, ApprovalRequest, MeterState, ModeRun } from '../src/lib/types';
 import type { Tab } from '../src/lib/tabs';
 
-const ALL: Partial<Record<Tab, boolean>> = { ai: true, music: true, mail: true, today: true, zody: true, meters: true, modes: true, shelf: true, github: true, pc: true };
+const ALL: Partial<Record<Tab, boolean>> = { ai: true, music: true, mail: true, today: true, zody: true, meters: true, modes: true, shelf: true, github: true, pc: true, apps: true };
 const ask = (over: Partial<ApprovalRequest> = {}) =>
   ({ id: 'r1', kind: 'permission', action: 'Komut çalıştırmak istiyor', detail: 'pnpm test', files: [], risks: [], questions: [], actionable: true, ...over }) as unknown as ApprovalRequest;
 
@@ -20,7 +20,8 @@ describe('Sade çubuğu', () => {
   });
   it('kapalı modülün yerine sıradaki gelir', () => {
     expect(compactBar(compactTabs({ ...ALL, mail: false })).bar).toEqual(['ai', 'music', 'today', 'zody', 'meters']);
-    expect(compactBar(compactTabs({}))).toEqual({ bar: ['ai', 'apps'], grid: [] });
+    expect(compactBar(compactTabs({ apps: true }))).toEqual({ bar: ['ai', 'apps'], grid: [] });
+    expect(compactBar(compactTabs({}))).toEqual({ bar: ['ai'], grid: [] });
   });
   it('sırayla geçiş "…" ızgarasından da geçer', () => {
     const bar = [...compactBar(compactTabs(ALL)).bar, 'more' as Tab];

@@ -236,7 +236,7 @@ pub async fn brain_ask(app: AppHandle, text: String, model: String, via: Option<
     let ses = via.as_deref() == Some("voice");
     let hub = hub(&app)?;
     if !hub.acik_mi() {
-        return Err(tr("Zody asistanı kapalı (Ayarlar → Zody asistanı).").into());
+        return Err(tr("Zody asistanı kapalı (Ayarlar › Zody asistanı).").into());
     }
     let metin = text.trim().to_owned();
     if metin.is_empty() || metin.chars().count() > EN_UZUN_ISTEK {

@@ -3,7 +3,8 @@
 // verinin komut izinlerini almaz. Dock'a oturum, depo ya da proje adı hiç gelmez: yalnız sayılar ve durumlar.
 import { minuteOf } from '../lib/agenda';
 import { cardView, leftLabel, type LimitTone } from '../lib/limits';
-import type { CalEvent, MeterState, NowPlaying, PlanAccount, Settings, Todo } from '../lib/types';
+import { widgetOn, type Part } from '../lib/parts';
+import { type CalEvent, type MeterState, type NowPlaying, type PlanAccount, type Settings, type Todo } from '../lib/types';
 import { githubWidget, weatherWidget, type GithubTone, type NobetData, type WeatherData } from '../widgets/extra';
 import { calendarWidget, systemWidget, timerWidget, todosWidget, type WidgetLoad } from '../widgets/model';
 import type { TileId } from './tiles';
@@ -211,15 +212,16 @@ export function tileTitle(id: TileId, d: TileData): string {
 /** Modülü kapalı olduğu için Dock'ta görünmeyen karolar ve nedeni (ayar paneli ve Ayarlar › Dock). */
 export function missingTiles(s: Settings | undefined): Partial<Record<TileId, string>> {
   if (!s) return {};
-  const { modules: m, features: f } = s;
+  const on = (id: Part) => widgetOn(s, id);
   return {
-    ...(m.agents ? {} : { ai: 'AI modülü kapalı.' }),
-    ...(m.music ? {} : { music: 'Müzik modülü kapalı.' }),
-    ...(f.widgetWeather && f.weatherCity ? {} : { weather: 'Hava durumu kapalı ya da şehir seçilmedi.' }),
-    ...(f.water ? {} : { water: 'Su ve mola kapalı.' }),
-    ...(m.system ? {} : { system: 'Sistem modülü kapalı.' }),
-    ...(m.today ? {} : { todos: 'Bugün modülü kapalı.', timer: 'Bugün modülü kapalı.' }),
-    ...(m.agenda ? {} : { calendar: 'Ajanda modülü kapalı.' }),
+    ...(on('agents') ? {} : { ai: 'AI modülü kapalı.' }),
+    ...(on('music') ? {} : { music: 'Müzik modülü kapalı.' }),
+    ...(on('weather') && s.features.weatherCity ? {} : { weather: 'Hava durumu kapalı ya da şehir seçilmedi.' }),
+    ...(on('water') ? {} : { water: 'Su ve mola kapalı.' }),
+    ...(on('system') ? {} : { system: 'Sistem modülü kapalı.' }),
+    ...(on('todos') ? {} : { todos: 'Yapılacaklar modülü kapalı.' }),
+    ...(on('meters') ? {} : { timer: 'Zodymetre modülü kapalı.' }),
+    ...(on('agenda') ? {} : { calendar: 'Ajanda modülü kapalı.' }),
   };
 }
 

@@ -11,7 +11,7 @@ import { toolName } from './format';
 import { matchJob, TEMPLATES, type JobPlan } from './job-match';
 import { plansOn } from './agenda';
 import { isoDate, timerLeft, whenLabel } from './today';
-import type { AgentSession, ApprovalRequest, Battery, NowPlaying, TodayData, VolumeState } from './types';
+import { metersOn, todosOn, type AgentSession, type ApprovalRequest, type Battery, type NowPlaying, type TodayData, type VolumeState } from './types';
 import type { JobEffort, JobModel, MergeAsk } from './jobs';
 import { matchSaved, savedPlan, whenLabel as jobWhenLabel, type JobWhen, type SavedJob } from './small-jobs';
 
@@ -109,7 +109,7 @@ export interface World {
   /** Yalnız ses komutunda okunur (controls.read). */
   volume?: VolumeState | null;
   /** Kapalı modüller: Zody o konuda "kapalı" der. */
-  modules: { agents: boolean; music: boolean; today: boolean; system: boolean; modes?: boolean; agenda?: boolean };
+  modules: { agents: boolean; music: boolean; today: boolean; todos?: boolean; meters?: boolean; system: boolean; modes?: boolean; agenda?: boolean };
   /** J6: kayıtlı işlerim ("haftalık raporu çalıştır"). */
   saved?: readonly SavedJob[];
 }
@@ -161,7 +161,7 @@ export function confused(): Reply {
   };
 }
 
-const off = (what: string): Reply => ({ text: `${what} kapalı. Ayarlar › Modüller'den açabilirsin.`, tone: 'warn', mood: 'confused' });
+const off = (what: string, page = 'Günlük'): Reply => ({ text: `${what} kapalı. Ayarlar › ${page} sayfasından açabilirsin.`, tone: 'warn', mood: 'confused' });
 
 const STATUS: Record<AgentSession['status'], string> = {
   running: 'çalışıyor',
@@ -172,7 +172,7 @@ const STATUS: Record<AgentSession['status'], string> = {
 };
 
 function agentsReply(w: World): Reply {
-  if (!w.modules.agents) return off('AI modülü');
+  if (!w.modules.agents) return off('AI modülü', 'Yapay zekâ');
   const live = w.agents.filter(a => !a.asleep || a.status === 'waiting_approval');
   if (!live.length) return { text: 'Şu an açık bir ajan oturumu yok. Hepsi dinleniyor.', mood: 'idle' };
   const lines = live.slice(0, 3).map(a => {
@@ -195,7 +195,7 @@ function dayReply(w: World, offset: 0 | 1): Reply {
 }
 
 function timerReply(w: World): Reply {
-  if (!w.modules.today || !w.today) return off('Bugün modülü');
+  if (!metersOn(w.modules) || !w.today) return off('Zodymetre modülü');
   // Zodymetreler (Faz 5a): sohbet ilk Zodymetre'yi kullanır.
   const t = w.today.meters[0];
   const left = t ? timerLeft(t, w.now.getTime()) : 0;
@@ -211,7 +211,7 @@ function askReply(topic: AskTopic, w: World): Reply {
     case 'agents':
       return agentsReply(w);
     case 'approvals':
-      if (!w.modules.agents) return off('AI modülü');
+      if (!w.modules.agents) return off('AI modülü', 'Yapay zekâ');
       return w.approvals.length
         ? { text: `${w.approvals.length} onay bekliyor. AI bölümünde kartı açıp karar verebilirsin.`, tone: 'warn' }
         : { text: 'Bekleyen onay yok.', mood: 'happy' };
@@ -220,7 +220,7 @@ function askReply(topic: AskTopic, w: World): Reply {
     case 'tomorrow':
       return dayReply(w, 1);
     case 'todos': {
-      if (!w.modules.today || !w.today) return off('Bugün modülü');
+      if (!todosOn(w.modules) || !w.today) return off('Yapılacaklar modülü');
       const open = w.today.todos.filter(t => !t.done);
       if (!open.length) return { text: 'Yapılacaklar listen boş.', mood: 'happy' };
       return { text: `${open.length} iş açık: ${open.slice(0, 4).map(t => t.text).join(', ')}${open.length > 4 ? '…' : '.'}` };
@@ -312,7 +312,7 @@ const PAGES = { wifi: 'Wi-Fi', bluetooth: 'Bluetooth', sound: 'Ses', nightlight:
 
 /** Niyeti cevaba çevirir. Kural beyninin kalbi; `seed` cevap çeşitlemesi için (testte sabit). */
 export function replyFor(intent: Intent, w: World, seed = 0): Reply | null {
-  const todayOff = !w.modules.today ? off('Bugün modülü') : null;
+  const timerOff = !metersOn(w.modules) ? off('Zodymetre modülü') : null;
   switch (intent.kind) {
     case 'unknown':
       return null;
@@ -324,17 +324,17 @@ export function replyFor(intent: Intent, w: World, seed = 0): Reply | null {
       return musicReply(intent.op, w);
     case 'pause':
       if (w.music?.playing && w.modules.music) return musicReply('pause', w);
-      if (w.today?.meters[0]?.endsAt && w.modules.today) return { text: 'Zamanlayıcıyı duraklattım.', steps: [{ action: 'today.timer_pause' }] };
+      if (w.today?.meters[0]?.endsAt && metersOn(w.modules)) return { text: 'Zamanlayıcıyı duraklattım.', steps: [{ action: 'today.timer_pause' }] };
       return { text: 'Durduracak bir şey bulamadım: müzik çalmıyor, zamanlayıcı da kurulu değil.' };
     case 'resume':
       if (w.music && !w.music.playing && w.modules.music) return musicReply('play', w);
-      if (w.today?.meters[0] && !w.today.meters[0].endsAt && w.today.meters[0].leftMs > 0 && w.modules.today)
+      if (w.today?.meters[0] && !w.today.meters[0].endsAt && w.today.meters[0].leftMs > 0 && metersOn(w.modules))
         return { text: 'Zamanlayıcı devam ediyor.', steps: [{ action: 'today.timer_start' }] };
       return { text: 'Devam ettirecek bir şey bulamadım.' };
     case 'volume':
       return volumeReply(intent, w);
     case 'timer':
-      if (todayOff) return todayOff;
+      if (timerOff) return timerOff;
       if (intent.minutes > 180) return { text: 'Zamanlayıcı en çok 180 dakika olabiliyor.', tone: 'warn' };
       return {
         text: `${intent.minutes} dakikalık zamanlayıcı başladı.`,
@@ -342,7 +342,7 @@ export function replyFor(intent: Intent, w: World, seed = 0): Reply | null {
         steps: [{ action: 'today.timer_set', args: { minutes: intent.minutes } }, { action: 'today.timer_start' }],
       };
     case 'timerOp': {
-      if (todayOff) return todayOff;
+      if (timerOff) return timerOff;
       const map = {
         pause: { action: 'today.timer_pause', text: 'Zamanlayıcıyı duraklattım.' },
         start: { action: 'today.timer_start', text: 'Zamanlayıcı devam ediyor.' },
@@ -358,7 +358,7 @@ export function replyFor(intent: Intent, w: World, seed = 0): Reply | null {
         ? { text: 'Çalışma modu odak döngüsüyle başladı: 25 dakika odak, sonra mola. Kolay gelsin!', mood: 'happy', steps: [{ action: 'today.focus_start' }] }
         : { text: 'Odak döngülü modu bitirdim.', steps: [{ action: 'today.focus_stop' }] };
     case 'todo': {
-      if (todayOff) return todayOff;
+      if (!todosOn(w.modules)) return off('Yapılacaklar modülü');
       const args = intent.tag ? { text: intent.text, tag: intent.tag } : { text: intent.text };
       return { text: `"${intent.text}" yapılacaklara eklendi${intent.tag ? ` (#${intent.tag})` : ''}.`, mood: 'happy', steps: [{ action: 'today.todo_add', args }] };
     }

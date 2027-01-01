@@ -1,12 +1,12 @@
 <script lang="ts">
   // Bugünkü iş: AI ile geçen süre, değişen satırlar ve son yedi gün.
   import type { WorkCard } from './cards';
-  import { onIsland } from './data.svelte';
+  import { toIsland } from './data.svelte';
 
   let { card, large }: { card: WorkCard; large: boolean } = $props();
 </script>
 
-<button class="all" class:large data-nav onclick={() => onIsland('ai')} title="Adada aç">
+<button class="all" class:large data-nav {...toIsland('ai')}>
   <span class="text"><b class="s-cut">{card.title}</b><small class="s-sub" class:s-cut={!large}>{large ? card.detail : card.lines}</small></span>
   <span class="days" aria-hidden="true">
     {#each card.days as d, i (i)}

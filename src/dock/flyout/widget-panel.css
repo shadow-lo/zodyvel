@@ -47,6 +47,7 @@
 .wp .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; font-size: 12px; color: var(--text-2); }
 .wp .lnk { display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 9px; font-weight: 600; color: var(--text-2); }
 .wp .ib { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; color: var(--text-2); }
+.wp .foot .ib { margin-left: auto; }
 .wp :is(.lnk, .ib):hover { background: var(--surface-2); color: var(--text); }
 .wp .rd { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); transition: transform 120ms ease-out; }
 .wp .rd.q { background: none; color: var(--text-2); }

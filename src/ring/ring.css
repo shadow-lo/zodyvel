@@ -1,4 +1,5 @@
-/* Çember menünün bütün temalarda aynı kalan kısmı. Hareketler yalnız transform ve opacity. */
+/* Çember menünün bütün temalarda aynı kalan kısmı. Hareketler yalnız transform ve opacity.
+   `:where(.ring)`: ayar penceresinde de yüklenir, kısa sınıf adları (.zody, .st, .nm) oradaki öğelere değmesin. */
 .ring {
   --spring: cubic-bezier(0.2, 0.95, 0.25, 1.08);
   --ink: #0c0b14;
@@ -13,24 +14,24 @@
 .ring * { box-sizing: border-box; pointer-events: none; }
 .ring .box { position: absolute; left: -300px; top: -300px; width: 600px; height: 600px; overflow: visible; }
 .ring .defs { position: absolute; }
-.near-ring, .far-ring { opacity: 0; transition: opacity 0.14s; }
+:where(.ring) :is(.near-ring, .far-ring) { opacity: 0; transition: opacity 0.14s; }
 .ring.open :is(.near-ring, .far-ring) { opacity: 1; }
 
 /* Zemin ve gölgesi: hareket etmez, yalnız belirir. */
-.disc { position: absolute; left: -195px; top: -195px; width: 390px; height: 390px; border-radius: 50%; }
+:where(.ring) .disc { position: absolute; left: -195px; top: -195px; width: 390px; height: 390px; border-radius: 50%; }
 
 .ring.open .near-ring .wa { animation: ring-in 0.42s var(--spring) both; animation-delay: calc(var(--i) * 16ms); }
 .ring.open .far-ring .wa { animation: ring-out 0.34s var(--spring) both; animation-delay: calc(var(--i) * 26ms); }
 @keyframes ring-in { from { opacity: 0; transform: rotate(-26deg) scale(0.45); } }
 @keyframes ring-out { from { opacity: 0; transform: scale(0.84); } }
 
-.wg { transform-origin: 300px 300px; transition: transform 0.22s var(--spring); }
-.wg.sel { transform: scale(1.035); }
-.wd { stroke: var(--rim); stroke-width: 1; }
-.wo { opacity: 0; transition: opacity 0.15s; }
-.wg.sel .wo { opacity: 1; }
+:where(.ring) .wg { transform-origin: 300px 300px; transition: transform 0.22s var(--spring); }
+:where(.ring) .wg.sel { transform: scale(1.035); }
+:where(.ring) .wd { stroke: var(--rim); stroke-width: 1; }
+:where(.ring) .wo { opacity: 0; transition: opacity 0.15s; }
+:where(.ring) .wg.sel .wo { opacity: 1; }
 
-.it { position: absolute; width: 0; height: 0; transform: translate(var(--x), var(--y)); }
+:where(.ring) .it { position: absolute; width: 0; height: 0; transform: translate(var(--x), var(--y)); }
 .ring .b {
   position: absolute; left: -46px; top: -31px; width: 92px; height: 62px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -61,26 +62,26 @@
 /* İkinci halkanın dilimi dar: uzun ad taşmaz, iki satıra iner. */
 .ring .out .lb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: break-word; text-align: center; max-width: 76px; font-size: 12px; line-height: 1.28; padding-bottom: 1px; margin-bottom: -3px; }
 
-.st { --s: #ffc857; position: absolute; right: -7px; top: -5px; width: 11px; height: 11px; border-radius: 50%; background: var(--s); border: 2px solid var(--gap); }
-.st.work { --s: #ff9a5c; }
-.st.done { --s: #62e39b; }
-.st.rest { --s: #8d93a8; }
-.st.error { --s: #ff6b6b; }
-.st.n { width: 18px; height: 18px; right: -12px; top: -7px; font-size: 11px; font-weight: 700; line-height: 14px; text-align: center; color: #2a1a00; }
+:where(.ring) .st { --s: #ffc857; position: absolute; right: -7px; top: -5px; width: 11px; height: 11px; border-radius: 50%; background: var(--s); border: 2px solid var(--gap); }
+:where(.ring) .st.work { --s: #ff9a5c; }
+:where(.ring) .st.done { --s: #62e39b; }
+:where(.ring) .st.rest { --s: #8d93a8; }
+:where(.ring) .st.error { --s: #ff6b6b; }
+:where(.ring) .st.n { width: 18px; height: 18px; right: -12px; top: -7px; font-size: 11px; font-weight: 700; line-height: 14px; text-align: center; color: #2a1a00; }
 
 /* Düzenleyicinin işaretleri. */
-.wg.ghost .wd { fill: rgb(139 124 255 / 0.16); stroke: #8b7cff; stroke-width: 2; stroke-dasharray: 7 6; }
-.wg.ghost :is(.chev, .tick) { display: none; }
+:where(.ring) .wg.ghost .wd { fill: rgb(139 124 255 / 0.16); stroke: #8b7cff; stroke-width: 2; stroke-dasharray: 7 6; }
+:where(.ring) .wg.ghost :is(.chev, .tick) { display: none; }
 .ring.open .it.ghost .b { opacity: 0.4; }
 .ring.open .it.dim:not(.sel) .b { opacity: 0.45; }
 
-.hub { position: absolute; text-align: center; }
-.nm { position: absolute; left: -62px; width: 124px; top: 2px; font-weight: 650; font-size: 15px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nt { position: absolute; left: -52px; width: 104px; top: 22px; font-size: 12px; line-height: 1.2; max-height: 29px; overflow: hidden; color: var(--sub); }
-.nt.msg { color: var(--warn); }
-.zody { position: absolute; left: -27px; top: -52px; width: 54px; height: 44px; }
-.zody .eyes { transition: transform 0.16s cubic-bezier(0.3, 0.7, 0.2, 1); }
-.ptr { fill: none; stroke: var(--pc, #8b7cff); stroke-width: 4; stroke-linecap: round; opacity: 0; transform-origin: 300px 300px; transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.15s; }
+:where(.ring) .hub { position: absolute; text-align: center; }
+:where(.ring) .nm { position: absolute; left: -62px; width: 124px; top: 2px; font-weight: 650; font-size: 15px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where(.ring) .nt { position: absolute; left: -52px; width: 104px; top: 22px; font-size: 12px; line-height: 1.2; max-height: 29px; overflow: hidden; color: var(--sub); }
+:where(.ring) .nt.msg { color: var(--warn); }
+:where(.ring) .zody { position: absolute; left: -27px; top: -52px; width: 54px; height: 44px; }
+:where(.ring) .zody .eyes { transition: transform 0.16s cubic-bezier(0.3, 0.7, 0.2, 1); }
+:where(.ring) .ptr { fill: none; stroke: var(--pc, #8b7cff); stroke-width: 4; stroke-linecap: round; opacity: 0; transform-origin: 300px 300px; transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.15s; }
 .ring.has .ptr { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {

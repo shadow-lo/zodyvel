@@ -12,14 +12,14 @@
   const first = $derived(view.rows[0]);
   const rest = $derived(view.rows.slice(1));
   const asks = $derived(first?.tone === 'wait');
-  const go = (row: SessionRow) => (row.status === 'waiting_approval' ? openTab('ai') : void openSession(row.id));
+  const go = (row: SessionRow) => (row.status === 'waiting_approval' && !wd.closedTabs.has('ai') ? openTab('ai') : void openSession(row.id));
   /** Satırın sağı: süren işte süre, bitende durum. */
   const tail = (row: SessionRow) => (row.tone === 'done' ? 'bitti' : row.tone === 'error' ? 'hata' : row.ago);
 </script>
 
 <Frame id="ai" bare>
   {#if !wd.agentsOn}
-    <Hero full mood="sleep" title="AI modülü kapalı" text="Ayarlar › Modüller'den aç." />
+    <Hero full mood="sleep" title="AI modülü kapalı" text="Ayarlar › Yapay zekâ'dan aç." />
   {:else if !first}
     <Hero full mood="sleep" title="Zody uyuyor" text="Açık oturum yok" />
     {#if wd.askOn}<div class="btns wide long"><button type="button" class="btn" onclick={() => openTab('ask')}>Zody'ye yaz</button></div>{/if}

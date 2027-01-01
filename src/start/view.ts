@@ -15,6 +15,8 @@ export interface StartView {
   dock: number;
   /** Dock kullanımda (güç menüsünde "Dock’u kapat" görünür). */
   dockOn: boolean;
+  /** Güç menüsünde "Hazırda beklet" var (Dock'un güç paneliyle aynı koşul). */
+  hibernate: boolean;
   glass: boolean;
   /** Yeni cam örneği var. */
   shot: boolean;

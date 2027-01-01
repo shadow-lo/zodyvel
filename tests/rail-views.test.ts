@@ -22,19 +22,19 @@ describe('ortak', () => {
     expect([of('ai', false, true), of('system', true, false)]).toEqual(['widgets', 'widgets']);
   });
 
-  it('modülü kapalı görünüm seçilemez; nedeni ve Modüller sayfasındaki satırı söylenir', () => {
+  it('modülü kapalı görünüm seçilemez; nedeni ve ayar satırı söylenir', () => {
     const of = (agents: boolean, system: boolean, noAi = false) => closed({ agents, system, noAi }).map(c => [c.id, c.why, c.row]);
     expect(of(true, true)).toEqual([]);
-    expect(of(false, true)).toEqual([['ai', 'AI Yöneticisi modülü kapalı.', 'AI Yöneticisi']]);
-    expect(of(false, false, true)).toEqual([['ai', '“AI kullanmıyorum” açık.', 'AI kullanmıyorum'], ['system', 'modülü kapalı.', 'Bilgisayar']]);
+    expect(of(false, true)).toEqual([['ai', 'AI Yöneticisi modülü kapalı.', 'Oturumları adada göster']]);
+    expect(of(false, false, true)).toEqual([['ai', 'Yapay zekâ kapalı.', 'Yapay zekâ kullan'], ['system', 'modülü kapalı.', 'İşlemci, ekran kartı ve bellek']]);
   });
 
   it('dişli panelindeki açıklamalar: kapalı görünüm ve AI rayında kapalı limit kartları', () => {
     const all = { agents: true, system: true };
     const pages = (...args: Parameters<typeof railNotes>) => railNotes(...args).map(n => [n.name, n.link, n.page]);
     expect([pages('ai', all, true), pages('system', all, false)]).toEqual([[], []]);
-    expect(pages('ai', { agents: true, system: false }, false)).toEqual([[undefined, 'Özellikler', 'ozellikler'], ['Bilgisayar', 'Modüller', 'moduller']]);
-    expect(pages('system', { agents: false, system: true }, false)).toEqual([['AI', 'Modüller', 'moduller']]);
+    expect(pages('ai', { agents: true, system: false }, false)).toEqual([[undefined, 'Limit ve kullanım', 'limit'], ['Bilgisayar', 'Bilgisayar', 'pc']]);
+    expect(pages('system', { agents: false, system: true }, false)).toEqual([['AI', 'Yapay zekâ', 'ai']]);
   });
 
   it('halka listesi: bilinmeyen ve tekrar atılır, eksik sona açık eklenir', () => {

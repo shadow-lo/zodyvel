@@ -1,20 +1,23 @@
 <script lang="ts">
-  // Ayarlar › Kaynaklar › GitHub › Bilgisayarımdaki depolar (Yerel Git): adada "Depolarım" sekmesinde bu
+  // Mesaj ve mail › GitHub › Bilgisayarımdaki depolar (Yerel Git): adada "Depolarım" sekmesinde bu
   // klasörlerdeki depoların commitlenmemiş değişiklikleri görünür, onaylı commit ve push yapılır. Klasör depo
   // ise kendisi, değilse 2 kat altındaki depolar. "GitHub Desktop'tan al" GitHub Desktop'un depo listesinden
   // yolları bir kez okur (yalnız yol; GitHub Desktop'a dokunmaz).
   import { callOrThrow, inTauri } from '../../../lib/ipc';
   import { foldersFrom } from '../../../lib/localgit';
+  import { isOn } from '../../../lib/modules';
   import { data } from '../../../lib/store.svelte';
   import { update } from '../../state.svelte';
+  import Row from '../../ui/Row.svelte';
 
-  const on = $derived(data.settings.features.localGit);
+  // GitHub kaynağı kapalıyken depolar da adada yok: anahtar kapalı görünür, açınca ikisi birden açılır.
+  const on = $derived(isOn(data.settings, 'github') && data.settings.features.localGit);
   const folders = $derived(data.settings.git.folders);
   let busy = $state(false);
   let note = $state<string | null>(null);
   let error = $state<string | null>(null);
 
-  function setOn(value: boolean) {
+  function turn(value: boolean) {
     void update(s => {
       s.features.localGit = value;
       if (value) {
@@ -66,16 +69,13 @@
   }
 </script>
 
-<div class="lg">
-  <label class="row">
-    <span class="tx">
-      <b>Bilgisayarımdaki depolar</b>
-      <small>Adada GitHub › “Depolarım”: commitlenmemiş değişiklikler, onaylı Commit, Push, Pull ve Geri al. Push, Fetch ve Pull Zodyvel’e bağlı GitHub tokenını kullanır (yalnız github.com’a gider); yoksa bilgisayarındaki git girişini.</small>
-    </span>
-    <input class="switch" type="checkbox" role="switch" checked={on} onchange={e => setOn(e.currentTarget.checked)} />
-  </label>
-
-  {#if on}
+<Row id="github.bilgisayarimdaki-depolar" checked={on} onchange={turn} />
+{#if on}
+  <Row id="github.depo-klasorleri">
+    <button type="button" class="btn" onclick={pick} disabled={busy}>Klasör ekle</button>
+    <button type="button" class="btn" onclick={fromDesktop} disabled={busy}>GitHub Desktop’tan al</button>
+  </Row>
+  <div class="sub lg">
     {#if folders.length}
       <ul class="folders">
         {#each folders as f (f)}
@@ -85,41 +85,19 @@
     {:else}
       <p class="muted">Henüz klasör yok. Depolarının durduğu klasörü (ör. <code>Masaüstü\work</code>) ekle; içindeki depolar bulunur. “Yeni görev”in son klasörlerindeki depolar kendiliğinden görünür.</p>
     {/if}
-    <div class="form">
-      <button class="btn" onclick={pick} disabled={busy}>Klasör ekle</button>
-      <button class="btn" onclick={fromDesktop} disabled={busy}>GitHub Desktop’tan al</button>
-    </div>
     {#if note}<p class="muted">{note}</p>{/if}
     {#if error}<p class="err">{error}</p>{/if}
     <p class="note">
       Dosya içerikleri okunmaz ve hiçbir yere gönderilmez; yalnız <code>git status</code>. Commit ve push adada onay ister. <code>.env</code>, anahtar
       ve şifre dosyası gibi görünenler varsayılan olarak commit dışında kalır. Pull, dal değiştirme ve zorla push yok; onlar için GitHub Desktop.
     </p>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
   .lg {
     display: grid;
     gap: 10px;
-    margin-top: 6px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .tx {
-    display: grid;
-    gap: 2px;
-    flex: 1;
-    min-width: 0;
-  }
-  .tx small {
-    color: var(--text-2);
-    font-size: var(--fs-12);
   }
   p {
     margin: 0;
@@ -169,10 +147,5 @@
   .x:hover {
     background: var(--surface-3);
     color: var(--text);
-  }
-  .form {
-    display: flex;
-    gap: 8px;
-    align-items: center;
   }
 </style>

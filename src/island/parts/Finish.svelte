@@ -6,6 +6,8 @@
   // kalıpta modun renginde: kapattığı uygulamaları yeniden açmayı ya da 5 dk mola vermeyi sunar.
   import { onMount } from 'svelte';
   import type { FinishAction, Notice } from '../../lib/notice';
+  import { data } from '../../lib/store.svelte';
+  import { metersOn } from '../../lib/types';
   import ModeGlyph from './ModeGlyph.svelte';
   import Px from './Px.svelte';
   import Ring from './Ring.svelte';
@@ -50,7 +52,7 @@
 
 <div class="fin" style:--k={k}>
   <span class="gl" aria-hidden="true"></span>
-  <button class="hit" onclick={onopen} aria-label={result ? 'Değişenleri aç' : mode ? 'Modlar\'ı aç' : 'Bugün\'ü aç'}></button>
+  <button class="hit" onclick={onopen} aria-label={result ? 'Değişenleri aç' : mode ? 'Modlar\'ı aç' : 'Zodymetre\'yi aç'}></button>
   <span class="burst">
     <Ring ratio={1} size={50} stroke={4} color="var(--k)" />
     {#if mode}
@@ -74,7 +76,7 @@
         <button class="btn ok" onclick={() => onaction('apply')} title="İşlendi say ve bildirimi kapat">Uygula</button>
       {:else if mode}
         {#if mode.reopen.length}<button class="btn" onclick={() => onaction('reopen')}>{reopenLabel}</button>{/if}
-        <button class="btn" onclick={() => onaction('break')}>Mola ver · 5 dk</button>
+        {#if metersOn(data.settings.modules)}<button class="btn" onclick={() => onaction('break')}>Mola ver · 5 dk</button>{/if}
       {:else}
         <button class="btn" onclick={() => onaction('add')}>+5 dk</button>
         <button class="btn" onclick={() => onaction('again')}>Yeniden</button>

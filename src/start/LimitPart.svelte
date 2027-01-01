@@ -4,14 +4,14 @@
   import { ledText } from './pixel-start';
   import Bars from './Bars.svelte';
   import type { LimitCard } from './cards';
-  import { onIsland } from './data.svelte';
+  import { toIsland } from './data.svelte';
   import { TONE } from './model';
 
   let { card, large }: { card: LimitCard; large: boolean } = $props();
   const px = usePixel();
 </script>
 
-<button class="all" data-nav onclick={() => onIsland('ai')} title="Adada aç">
+<button class="all" data-nav {...toIsland('ai')}>
   {#if large}
     <span class="big"><strong {...ledText(!!px?.on, card.title)}>{card.title}</strong><small class="s-cut">{card.sub}</small></span>
     <span class="s-sub say" style:color={card.tone === 'ok' ? undefined : TONE[card.tone]}>{card.say}</span>

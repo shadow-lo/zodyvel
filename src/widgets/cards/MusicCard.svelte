@@ -5,7 +5,7 @@
   import Frame from '../Frame.svelte';
   import Glyph from '../Glyph.svelte';
   import Hero from '../Hero.svelte';
-  import { musicControl, openPlayer, openTab, wd } from '../data.svelte';
+  import { musicControl, openPlayer, toTab, wd } from '../data.svelte';
   import { musicWidget } from '../model';
 
   const view = $derived(wd.musicOn ? musicWidget(wd.music) : null);
@@ -14,7 +14,7 @@
 
 <Frame id="music" bare tone={view && wd.artUrl ? 'lit' : ''}>
   {#if !wd.musicOn}
-    <Hero full plain title="Müzik modülü kapalı" text="Ayarlar › Modüller'den aç." />
+    <Hero full plain title="Müzik modülü kapalı" text="Ayarlar › Günlük'ten aç." />
   {:else if !view}
     <Hero full plain title="Çalan bir şey yok" text="Müzik başlayınca burada görünür" />
   {:else}
@@ -22,7 +22,7 @@
       {#if wd.artUrl}<img src={wd.artUrl} alt="" onerror={() => (wd.artUrl = null)} />{:else}<Glyph name="note" size={56} />{/if}
     </button>
     <div class="over">
-      <button type="button" class="name hit" onclick={() => openTab('music')} title="Adada aç">
+      <button type="button" class="name hit" {...toTab('music')}>
         <span class="say">{view.title}</span>
         <small class="cut">{sub || ' '}</small>
       </button>

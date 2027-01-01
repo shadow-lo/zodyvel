@@ -5,10 +5,10 @@
   import Glyph from '../Glyph.svelte';
   import Hero from '../Hero.svelte';
   import { timerSweep, timerWidget } from '../model';
-  import { openTab, todayOp, wd } from '../data.svelte';
+  import { toTab, todayOp, wd } from '../data.svelte';
 
   let tick = $state(Date.now());
-  const view = $derived(wd.todosOn ? timerWidget(wd.today?.meters ?? [], tick) : null);
+  const view = $derived(wd.timerOn ? timerWidget(wd.today?.meters ?? [], tick) : null);
   const running = $derived(view?.running ?? false);
   const label = $derived(view ? (view.finished ? 'Bitti' : view.label) : '25:00');
   const sweep = $derived(view ? timerSweep(view.leftMs, view.minutes) : 150);
@@ -43,12 +43,12 @@
 {/snippet}
 
 <Frame id="timer" bare>
-  {#if !wd.todosOn}
-    <Hero full mood="sleep" title="Bugün modülü kapalı" text="Ayarlar › Modüller'den aç." />
+  {#if !wd.timerOn}
+    <Hero full mood="sleep" title="Zodymetre modülü kapalı" text="Ayarlar › Günlük'ten aç." />
   {:else if !wd.today}
     <Hero full mood={wd.todayMissed ? 'error' : 'idle'} title={wd.todayMissed ? 'Okunamadı' : 'Yükleniyor…'} />
   {:else}
-    <button type="button" class="dial hit" onclick={() => openTab('meters')} aria-label="{view?.name ?? 'Odak'}: {label}. Adada aç" title="Adada aç">
+    <button type="button" class="dial hit" {...toTab('meters')} aria-label={wd.closedTabs.has('meters') ? `${view?.name ?? 'Odak'}: ${label}` : `${view?.name ?? 'Odak'}: ${label}. Adada aç`}>
       <svg viewBox="0 0 200 200" aria-hidden="true">
         {#each { length: 60 } as _, i (i)}
           <rect x="99" y="4" width="2" height={i % 5 ? 6 : 11} rx="1" opacity={i % 5 ? 0.35 : 0.85} transform="rotate({i * 6} 100 100)" />

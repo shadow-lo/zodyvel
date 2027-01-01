@@ -3,7 +3,8 @@
 import { nextPlan, untilText } from '../lib/agenda';
 import { calculate, formatResult } from '../lib/calc';
 import { asUrl, score, windowsHits, type WinSetting } from '../lib/quick';
-import type { AgentSession, NowPlaying, Settings, TodayData, ZodyMood } from '../lib/types';
+import { widgetOn, type Part } from '../lib/parts';
+import { type AgentSession, type NowPlaying, type Settings, type TodayData, type ZodyMood } from '../lib/types';
 import { aiWidget, type SessionRow } from '../widgets/model';
 
 /** Sabitlenen uygulama (Rust start::Pin). */
@@ -64,19 +65,19 @@ export const TONE = { ok: 'var(--text)', warn: 'var(--amber)', bad: 'var(--st-er
 /** Menü açıkken okunacak veriler. Kapalı modülün verisi hiç istenmez, parçası çizilmez. */
 export function feedsOf(s: Pick<Settings, 'modules' | 'features'> | undefined): Feeds {
   if (!s) return NO_FEEDS;
-  const { modules: m, features: f } = s;
-  const ai = aiOn(s);
+  const f = s.features;
+  const on = (id: Part) => widgetOn(s, id);
   return {
-    ai: ai && m.agents,
-    plans: m.agenda,
-    todos: m.today,
-    music: m.music,
-    weather: !!f.widgetWeather && !!f.weatherCity,
-    limits: ai && f.planLimit,
-    usage: ai && m.agents && f.usage,
-    git: f.sources && f.sourceGithub && f.localGit,
-    timer: m.today,
-    system: m.system,
+    ai: on('agents'),
+    plans: on('agenda'),
+    todos: on('todos'),
+    music: on('music'),
+    weather: on('weather') && !!f.weatherCity,
+    limits: aiOn(s) && f.planLimit,
+    usage: on('agents') && on('usage'),
+    git: on('github') && f.localGit,
+    timer: on('meters'),
+    system: on('system'),
   };
 }
 
@@ -260,12 +261,14 @@ export const POWER = [
   { id: 'dock', name: 'Dock’u kapat', ask: true },
   { id: 'lock', name: 'Kilitle', ask: false },
   { id: 'sleep', name: 'Uyku', ask: false },
+  { id: 'hibernate', name: 'Hazırda beklet', ask: false },
+  { id: 'signout', name: 'Oturumu kapat', ask: true },
   { id: 'restart', name: 'Yeniden başlat', ask: true },
   { id: 'shutdown', name: 'Kapat', ask: true },
 ] as const;
 export type PowerId = (typeof POWER)[number]['id'];
-/** Menüde görünenler: Dock kapalıyken "Dock’u kapat" yok. */
-export const powerItems = (dockOn: boolean) => POWER.filter(p => p.id !== 'dock' || dockOn);
+/** Menüde görünenler: Dock kapalıyken "Dock’u kapat", Windows'un güç menüsünde yokken "Hazırda beklet" yok. */
+export const powerItems = (dockOn: boolean, hibernate: boolean) => POWER.filter(p => (p.id !== 'dock' || dockOn) && (p.id !== 'hibernate' || hibernate));
 export type Armed = { id: PowerId; at: number } | null;
 
 /** Çift tıklama ikinci onay sayılmasın diye iki basış arasında geçmesi gereken süre (ms). */
@@ -283,25 +286,29 @@ export function pressPower(armed: Armed, id: PowerId, now: number): { run: boole
 /** Ayarlar'ın sayfaları (settings/pages.ts PAGES ile aynı, test denetler): o dosya Ayarlar penceresinin durumunu da
  *  getirir, bu pencereye gereksiz izin açardı. */
 export const SETTING_PAGES: readonly { id: string; name: string }[] = [
-  { id: 'genel', name: 'Genel bakış' },
-  { id: 'gorunum', name: 'Görünüm' },
+  { id: 'ekran', name: 'Ekranım' },
   { id: 'ada', name: 'Ada' },
-  { id: 'moduller', name: 'Modüller' },
-  { id: 'kaynaklar', name: 'Kaynaklar' },
-  { id: 'ozellikler', name: 'Özellikler' },
+  { id: 'sekmeler', name: 'Sekmeler ve sırası' },
+  { id: 'centik', name: 'Yan çentik' },
   { id: 'widget', name: "Widget'lar" },
   { id: 'dock', name: 'Dock' },
   { id: 'baslat', name: 'Başlat menüsü' },
   { id: 'cember', name: 'Çember menü' },
+  { id: 'gorunum', name: 'Görünüm' },
+  { id: 'ai', name: 'Yapay zekâ' },
+  { id: 'limit', name: 'Limit ve kullanım' },
   { id: 'zody', name: 'Zody asistanı' },
   { id: 'isler', name: "Zody'nin işleri" },
-  { id: 'bildirim', name: 'Bildirimler' },
-  { id: 'baglanti', name: 'Bağlantılar' },
+  { id: 'mesaj', name: 'Mesaj ve mail' },
+  { id: 'mail', name: 'Mail' },
+  { id: 'github', name: 'GitHub' },
+  { id: 'gunluk', name: 'Günlük' },
+  { id: 'pc', name: 'Bilgisayar' },
+  { id: 'bildirim', name: 'Bildirim ve ses' },
   { id: 'kisayol', name: 'Kısayollar' },
-  { id: 'baslangic', name: 'Başlangıç' },
-  { id: 'hakkinda', name: 'Hakkında' },
+  { id: 'sistem', name: 'Zodyvel' },
 ];
-const AI_PAGES = ['zody', 'isler'];
+const AI_PAGES = ['limit', 'zody', 'isler'];
 
 export type RowKind = 'calc' | 'url' | 'app' | 'project' | 'file' | 'setting' | 'winset' | 'web' | 'zody';
 

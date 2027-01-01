@@ -11,7 +11,8 @@
     projects: readonly Project[];
     onopen: (name: string) => void;
     onchoose: (name: string) => void;
-    onisland: () => void;
+    /** AI sekmesi adada kapalıysa yok. */
+    onisland?: () => void;
   }
   let { look, projects, onopen, onchoose, onisland }: Props = $props();
 </script>
@@ -29,7 +30,7 @@
           </button>
         {/if}
         <div class="act">
-          {#if p.look}<button class="s-btn main" data-nav onclick={onisland}>Adada gör</button>
+          {#if p.look && onisland}<button class="s-btn main" data-nav onclick={onisland}>Adada gör</button>
           {:else if p.apps.length}<button class="s-btn" data-nav onclick={() => onopen(p.name)}>Hepsini aç</button>{/if}
           {#if !p.apps.length}<button class="s-btn" data-nav onclick={() => onchoose(p.name)}>Uygulama seç</button>{/if}
         </div>

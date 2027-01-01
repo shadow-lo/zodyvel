@@ -401,6 +401,7 @@ fn apply(app: &AppHandle, prefs: DockPrefs) {
         close_window(app);
     }
     crate::island::dock_changed(true);
+    crate::parts::sync(app);
     let _ = app.emit("dock://state", state);
 }
 
@@ -700,6 +701,17 @@ fn main_thread_alive(app: &AppHandle) -> bool {
         let _ = done.send(());
     });
     ran.is_ok() && wait.recv_timeout(std::time::Duration::from_secs(2)).is_ok()
+}
+
+/// Dock açık mı (`parts::sync`).
+pub fn enabled(app: &AppHandle) -> bool {
+    current_prefs(app).enabled
+}
+
+/// Karo açık Dock'ta duruyor mu (`parts::sync`).
+pub fn uses(app: &AppHandle, id: &str) -> bool {
+    let prefs = current_prefs(app);
+    prefs.enabled && prefs.widgets.iter().any(|w| w == id)
 }
 
 fn current_prefs(app: &AppHandle) -> DockPrefs {
@@ -1022,19 +1034,43 @@ pub fn dock_move(app: AppHandle, key: String, to: usize) -> Result<(), String> {
     .map(|_| ())
 }
 
+/// Dosyanın içinde görünür bir simge var mı.
+fn has_icon(exe: &str) -> bool {
+    crate::apps::own_icon_rgba(exe, 32).is_some_and(|p| !icons::blank(&p))
+}
+
 /// Düğme simgesi (data:image/png). Sabitte apps.rs önbelleği; açık uygulamada exe ya da Mağaza simgesi.
 #[tauri::command]
 pub async fn dock_icon(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    let window = winwatch::item(&key).and_then(|i| i.windows.first().copied());
     if let Some(id) = pin_id(&key) {
-        return crate::apps::apps_icon(app, id.to_owned()).await;
+        let target = settings::current(&app).apps.into_iter().find(|a| a.id == id).map(|a| a.target).unwrap_or_default();
+        let own = crate::apps::apps_icon(app, id.to_owned()).await?;
+        let Some(hwnd) = window else { return Ok(own) };
+        return tauri::async_runtime::spawn_blocking(move || {
+            // Dosyasında simge yoksa eldeki, Windows'un genel program simgesidir; açık penceresininki daha doğru.
+            let generic = target.to_ascii_lowercase().ends_with(".exe") && !has_icon(&target);
+            if own.is_none() || generic { icons::window_icon_url(hwnd).or(own) } else { own }
+        })
+        .await
+        .map_err(|e| e.to_string());
     }
     let Some((exe, aumid)) = window_source(&key) else { return Ok(None) };
     let dir = settings::data_dir(&app).map(|d| d.join("icons"));
     tauri::async_runtime::spawn_blocking(move || {
         // Pencere yardımcı sürecinse simge uygulamanın kendisinden (Steam: steam.exe).
-        let exe = loose_target(&key).filter(|t| crate::apps::is_program(t)).unwrap_or(exe);
+        let source = exe;
+        let exe = loose_target(&key).filter(|t| crate::apps::is_program(t)).unwrap_or_else(|| source.clone());
+        let item = |id: String| icons::item_icon_url(&format!("shell:AppsFolder\\{id}"));
+        let shown = || window.and_then(icons::window_icon_url);
+        // Paketin kimliği pencereninkinden farklı olabilir ya da pencerede hiç yazmaz (Xbox klasöründeki oyunlar).
+        let package = || window.filter(|_| icons::in_package(&source, |p| p.exists())).and_then(icons::package_aumid);
+        let host = icons::runs_others(&source);
         aumid
-            .and_then(|id| icons::item_icon_url(&format!("shell:AppsFolder\\{id}")))
+            .and_then(item)
+            .or_else(|| if host { shown() } else { package().and_then(item) })
+            // Dosyada simge yoksa ya da Windows okutmuyorsa genel program simgesi yerine pencereninki.
+            .or_else(|| if has_icon(&exe) { None } else { shown() })
             .or_else(|| (!exe.is_empty()).then(|| crate::apps::icon_url(&exe, dir.as_deref(), true)).flatten())
     })
     .await

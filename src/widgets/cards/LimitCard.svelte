@@ -16,7 +16,7 @@
 
 <Frame id="limit" title="Limit" meta={view ? 'yenilenmesine' : ''} open="ai">
   {#if !view}
-    <Hero full plain title="Limit bilgisi yok" text="Ayarlar › Özellikler'den Claude limit kartlarını aç." />
+    <Hero full plain title="Limit bilgisi yok" text="Ayarlar › Limit ve kullanım'dan Claude limit kartlarını aç." />
   {:else}
     <div class="cells">
       {#each view.rows as row (row.key)}

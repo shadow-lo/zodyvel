@@ -27,7 +27,7 @@ export const ringOf = (id: GaugeWidget): GaugeId | null => (id === 'gauges' ? nu
 export function shut(id: GaugeId, modules: Modules): { title: string; short: string } | null {
   if (isSystem(id)) return modules.system ? null : { title: 'Sistem modülü kapalı', short: 'Sistem kapalı' };
   if (modules.agents) return null;
-  return { title: modules.noAi ? '“AI kullanmıyorum” açık' : 'AI Yöneticisi modülü kapalı', short: 'AI kapalı' };
+  return { title: modules.noAi ? 'Yapay zekâ kapalı' : 'AI Yöneticisi modülü kapalı', short: 'AI kapalı' };
 }
 
 export interface GaugeInput extends Omit<AiInput, 'prefs'> {

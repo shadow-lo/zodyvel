@@ -38,7 +38,7 @@
       </div>
     </div>
   {:else if !list.length}
-    <Hero full plain title="Göstergeler kapalı" text="Ayarlar › Modüller'den aç." />
+    <Hero full plain title="Göstergeler kapalı" text="Ayarlar › Bilgisayar'dan aç." />
   {:else if list.length === 1}
     <GaugeOne g={list[0]!} press={pressGauge} />
   {:else}

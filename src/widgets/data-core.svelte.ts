@@ -2,7 +2,8 @@
 // Dock'un paneli yalnız bunu içe alır; oturumlara dokunan komutların izni o pencereye verilmez (scripts/capabilities.mjs).
 // Oturum özeti, not ve yazma odağı data.svelte.ts'te. Yeni yoklama yok; her akış yalnız istendiği sürece açıktır.
 import { call, inTauri, on } from '../lib/ipc';
-import type { AgentSession, MusicUpdate, NowPlaying, PlanAccount, Settings, TodayData, TodayOp, WidgetLook, WidgetPlace } from '../lib/types';
+import { closedTabs, NO_CLOSED, widgetOn } from '../lib/parts';
+import { type AgentSession, type MusicUpdate, type NowPlaying, type PlanAccount, type Settings, type TodayData, type TodayOp, type WidgetLook, type WidgetPlace } from '../lib/types';
 
 import { applyTheme } from '../lib/theme';
 import { dayKey, weekDays } from '../lib/water';
@@ -35,8 +36,11 @@ export const wd = $state({
   /** "Zody'ye sor" çubuğu açık mı (kapalıysa düğmesi çizilmez). */
   askOn: true,
   todayOn: true,
-  /** Bugün modülü (yapılacaklar + Zodymetre); Ajanda'dan ayrı. */
+  /** Yapılacaklar ve Zodymetre widget olarak kullanılabilir mi (adadaki anahtardan bağımsız). */
   todosOn: true,
+  timerOn: true,
+  /** Adada kapalı sekmeler: widget onları açmaz (`toTab`). */
+  closedTabs: NO_CLOSED,
   musicOn: true,
   /** Sistem modülü (kapalıysa kart ölçüm istemez, "kapalı" der). */
   systemOn: true,
@@ -92,19 +96,22 @@ function prefs(s: Settings | undefined, themed: boolean) {
   if (themed && s.appearance) applyTheme(s.appearance.theme, s.appearance.surface, s.appearance.layout, s.appearance.pixelTone);
   wd.cute = !!s.appearance?.cuteZody;
   wd.motion = s.island?.motion ?? 'full';
-  wd.agentsOn = s.modules?.agents ?? true;
+  const on = (id: Parameters<typeof widgetOn>[1]) => (s.modules && s.features ? widgetOn(s, id) : true);
+  wd.closedTabs = s.modules && s.features ? closedTabs(s) : NO_CLOSED;
+  wd.agentsOn = on('agents');
   wd.noAi = s.modules?.noAi ?? false;
   wd.askOn = s.features?.askBar ?? true;
-  wd.todayOn = s.modules?.agenda ?? true;
-  wd.todosOn = s.modules?.today ?? true;
-  wd.musicOn = s.modules?.music ?? true;
-  wd.systemOn = s.modules?.system ?? true;
+  wd.todayOn = on('agenda');
+  wd.todosOn = on('todos');
+  wd.timerOn = on('meters');
+  wd.musicOn = on('music');
+  wd.systemOn = on('system');
   wd.note = s.clock?.note ?? '';
-  wd.waterOn = s.features?.water ?? true;
+  wd.waterOn = on('water');
   wd.waterGoal = s.features?.waterGoal ?? 8;
   wd.waterFrom = s.features?.waterFrom ?? 9;
   wd.waterTo = s.features?.waterTo ?? 21;
-  wd.weatherOn = s.features?.widgetWeather ?? false;
+  wd.weatherOn = s.modules && s.features ? widgetOn(s, 'weather') : false;
   wd.weatherCity = s.features?.weatherCity ?? '';
   // Liste aynıysa dokunulmaz: akışlar boşuna yeniden kurulmasın.
   const list = known(s.features?.widgetList);
@@ -197,6 +204,12 @@ export async function todayOp(op: TodayOp): Promise<boolean> {
 /** Widget'a tıklayınca ada ilgili sekmede açılır (Rust `widgets_open` izin listesi); 'ask' Zody'ye sor çubuğudur. */
 export function openTab(target: 'ai' | 'music' | 'today' | 'todos' | 'agenda' | 'meters' | 'pc' | 'zody' | 'ask'): void {
   void call('widgets_open', { target });
+}
+
+/** Adayı açan düğmenin özellikleri: sekmesi adada kapalıysa düğme basılmaz ve adadan söz etmez. */
+export function toTab(target: Parameters<typeof openTab>[0]) {
+  const closed = wd.closedTabs.has(target);
+  return { disabled: closed, title: closed ? undefined : 'Adada aç', onclick: () => openTab(target) };
 }
 
 /** Çalan uygulamanın penceresi ya da sekmesi. */

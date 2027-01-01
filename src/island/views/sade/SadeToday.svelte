@@ -9,13 +9,14 @@
   import { data, startTyping, todayApply, type IslandContext } from '../../../lib/store.svelte';
   import type { IslandShell } from '../../shell/shell.svelte';
   import SadeEmpty from './SadeEmpty.svelte';
+  import { todosOn } from '../../../lib/types';
 
   let { s, ctx }: { s: IslandShell; ctx: IslandContext } = $props();
   const now = $derived(new Date(Math.max(data.minute, Date.now())));
   const time = $derived(now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }));
   const day = $derived(now.toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'long' }));
   const plan = $derived(data.settings.modules.agenda && ctx.today ? nextPlan(ctx.today.events, now) : null);
-  const todosOn = $derived(data.settings.modules.today);
+  const listOn = $derived(todosOn(data.settings.modules));
   // Önce açık işler; yer kalırsa bitenler de durur (yanlış basılan geri alınabilsin).
   const todos = $derived([...(ctx.today?.todos ?? [])].sort((a, b) => Number(a.done) - Number(b.done)).slice(0, 3));
 
@@ -44,13 +45,13 @@
 </script>
 
 <div class="sd">
-  <div class="two" class:one={!todosOn}>
+  <div class="two" class:one={!listOn}>
     <div class="clock">
       <span class="big">{time}</span>
       <span class="cut">{day}{temp === null ? '' : ` · ${Math.round(temp)}°`}</span>
       {#if plan}<span class="pane plan" title={plan.event.title} style:--c={plan.event.color || 'var(--blue)'}><i></i><span class="tx"><b class="cut">{plan.event.title}</b><span class="t cut">{planWhen(plan, now)}</span></span></span>{/if}
     </div>
-    {#if todosOn}
+    {#if listOn}
       <div class="list">
         {#each todos as t (t.id)}
           <button class="job" class:done={t.done} title={t.done ? 'Geri al' : 'Bitir'} aria-pressed={t.done} onclick={async () => (error = await todayApply({ op: 'toggleTodo', id: t.id }))}>

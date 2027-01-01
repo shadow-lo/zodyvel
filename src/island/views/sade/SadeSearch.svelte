@@ -20,7 +20,7 @@
   let apps = $state.raw<QuickSources['apps']>([]);
   let windows = $state.raw<WinSetting[]>([]);
   let icons = $state<Record<string, string | null>>({});
-  const settings = [...PAGES.map(p => ({ id: p.id as string, name: p.name })), { id: 'genel', name: 'Zodyvel ayarları' }];
+  const settings = [...PAGES.map(p => ({ id: p.id as string, name: p.name })), { id: 'ekran', name: 'Zodyvel ayarları' }];
   const result = $derived(quickResults(query, { apps, shortcuts: (data.settings.apps ?? []).map(a => ({ id: a.id, name: a.name })), settings, windows }, ROWS));
   const items = $derived(result.items.slice(0, ROWS));
 

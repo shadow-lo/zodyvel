@@ -1,62 +1,32 @@
-// Arama dizini: sayfaların kaynağı derleme sırasında metin olarak alınır (`?raw`), satırlar lib/search.ts'de
-// ayıklanır. Çalışma anında sayfalar çizilmez; dizin ilk aramada bir kez kurulur.
+// Arama dizini: sayfalar (pages.ts) ve satırlar (rows.ts). İlk aramada bir kez kurulur.
 
-import { buildIndex, fold, withoutLogo, type Entry } from '../lib/search';
-import { lang, t } from '../lib/i18n';
-import { MODULE_GROUPS, MODULES } from '../lib/modules';
+import { buildIndex, type Entry, type Source } from '../lib/search';
 import { PIXEL_TONES } from '../lib/pixel';
 import { LAYOUTS, THEMES } from '../lib/theme';
-import { FEATURE_GROUP_PAGE, GROUPS, PAGES, SOURCES, topOf } from './pages';
-import type { Page } from './state.svelte';
+import { PAGES, pathOf, type Page } from './pages';
+import { ROWS, rowOf, type RowDef } from './rows';
 
-const raw = import.meta.glob('./pages/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-/** Sayfaya gömülü bölümler: satırları o sayfanın aramasına eklenir (şimdilik yok). */
-const EMBEDDED: Partial<Record<string, string>> = {};
+const whereOf = (page: Page, more = false): string => (more ? `${pathOf(page)} › Diğer ayarlar` : pathOf(page));
 
-const drawn = (source: string): string => (__LOGO__ ? source : withoutLogo(source));
+function rowSource(r: RowDef): Source {
+  return { kind: 'row', id: r.id, page: r.page, title: r.title, hint: r.text, where: whereOf(r.page, r.more), also: [...(r.was ?? []), r.words ?? ''] };
+}
 
-/** Kaynak Türkçedir: satır yazıları, eklentinin kurduğu anahtarla ("{0}" yer tutuculu) seçili dile çevrilir. */
-function translated(source: string): string {
-  if (lang === 'tr') return source;
-  return source.replace(/(<(b|h3|small)\b[^>]*>)([^<]*)(?=<\/\2\s*>)/g, (all, open: string, _tag, text: string) => {
-    let n = 0;
-    const key = text.replace(/\{(?:[^{}]|\{[^{}]*\})*\}/g, () => `{${n++}}`).replace(/\s+/g, ' ').trim();
-    const out = t(key);
-    return out === key ? all : open + out;
-  });
+/** Bir satırın seçenekleri de adıyla aranır ("Okyanus", "Kokpit"): aynı satıra gider. */
+function options(id: string, list: readonly { name: string; note?: string }[]): Source[] {
+  const r = rowOf(id);
+  return list.map(o => ({ kind: 'row', id, page: r.page, title: o.name, hint: o.note, where: `${pathOf(r.page)} › ${r.title}` }));
+}
+
+export function build(logo: boolean): Entry[] {
+  return buildIndex([
+    ...PAGES.map((p): Source => ({ kind: 'page', id: p.id, page: p.id, title: p.name, hint: p.lead, where: 'Sayfa' })),
+    ...ROWS.filter(r => logo || !r.logo).map(rowSource),
+    ...options('gorunum.tema', LAYOUTS),
+    ...options('gorunum.renk', THEMES),
+    ...options('gorunum.piksel-rengi', PIXEL_TONES),
+  ]);
 }
 
 let cached: Entry[] | null = null;
-
-export function index(): Entry[] {
-  if (!cached) {
-    const sources = Object.fromEntries(PAGES.map(p => [p.id, translated(drawn(raw[`./pages/${SOURCES[p.id]}.svelte`] ?? '') + (EMBEDDED[p.id] ?? ''))]));
-    // Tema adları ve modüller kodla üretildiği için kaynaktan okunamaz; elle eklenir.
-    const themes = [
-      ...LAYOUTS.map(l => ({ page: 'gorunum', group: 'Tema', title: l.name, hint: l.note })),
-      ...THEMES.map(t => ({ page: 'gorunum', group: 'Renk tonu', title: t.name, hint: t.note })),
-      ...PIXEL_TONES.map(t => ({ page: 'gorunum', group: 'Piksel rengi', title: t.name, hint: t.note })),
-      // T1: Modüller sayfasının satırları da listeden çizilir.
-      ...MODULES.map(m => ({ page: 'moduller', group: MODULE_GROUPS.find(g => g.id === m.group)!.title, title: m.title, hint: m.text })),
-    ];
-    cached = place(buildIndex(PAGES, sources, themes));
-  }
-  return cached;
-}
-
-/** Denetim Merkezi: Özellikler satırları konularının üst sayfasına gider; satırın "nerede" yazısı üst sayfanın
- *  adıdır. Menüdeki üst sayfa adları ("Sistem", "Zody ve AI") da aranır. */
-function place(entries: Entry[]): Entry[] {
-  const out = entries.map(e => {
-    const page = e.kind === 'row' && e.page === 'ozellikler' ? (FEATURE_GROUP_PAGE[e.group] ?? e.page) : (e.page as Page);
-    if (e.kind === 'page') return e;
-    const pageName = GROUPS.find(g => g.id === topOf(page))!.title;
-    return { ...e, page, pageName, fWhere: fold(`${pageName} ${e.group}`) };
-  });
-  const names = new Set(PAGES.map(p => fold(p.name)));
-  for (const g of GROUPS) {
-    if (names.has(fold(g.title))) continue;
-    out.push({ kind: 'page', page: g.pages[0]!, pageName: g.title, group: '', title: g.title, hint: '', fTitle: fold(g.title), fHint: '', fWhere: fold(g.title) });
-  }
-  return out;
-}
+export const index = (): Entry[] => (cached ??= build(__LOGO__));

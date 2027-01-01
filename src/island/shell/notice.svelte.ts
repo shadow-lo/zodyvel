@@ -17,7 +17,7 @@ import { endedNote, watchText, type JobsChanged, type WatchFound } from '../../l
 import { SITE_RED_MS, siteNote, type SiteDown } from '../../lib/sites';
 import { weekKey, weeklyNote } from '../../lib/usage';
 import { data, loadUsage, onDue, saveSettings } from '../../lib/store.svelte';
-import type { AgentStatus, ApprovalRequest, Battery, TaskFailed } from '../../lib/types';
+import { metersOn, type AgentStatus, type ApprovalRequest, type Battery, type TaskFailed } from '../../lib/types';
 import { allowed, messageEntry } from '../../lib/messages';
 import type { WinNote } from '../../lib/win-notes.svelte';
 import { winterNext } from '../../lib/winter';
@@ -79,7 +79,7 @@ export class Notices {
     const m = data.settings.modules;
     const onlyAi = this.#s.onlyAi;
     return this.entries.filter(({ src }) =>
-      src.type === 'event' ? m.agenda && !onlyAi : src.type === 'mode' ? m.modes : src.type === 'timer' ? (src.done.focus ? m.modes : m.today) : true,
+      src.type === 'event' ? m.agenda && !onlyAi : src.type === 'mode' ? m.modes : src.type === 'timer' ? (src.done.focus ? m.modes : metersOn(m)) : true,
     );
   });
   // Rahatsız etme açıkken kart çıkmaz: bildirimler sırada, onaylar çentikte küçük bekler. Kullanıcının kendi kurduğu
@@ -346,12 +346,13 @@ export class Notices {
       const apps = new Set(prefs?.on ? prefs.apps.map(a => a.id.toLowerCase()) : []);
       untrack(() => (this.entries = dropWhere(this.entries, ({ src }) => src.type === 'toast' && Boolean(src.toast.win && (src.toast.win.msg ? !allowed(src.toast, messages) : !apps.has(src.toast.win.aumid.toLowerCase()))))));
     });
-    // Dolan zamanlayıcının bildirimi Bugün, gelen planın bildirimi Ajanda görülünce kalkar.
+    // Dolan zamanlayıcının bildirimi Zodymetre ya da Bugün, gelen planın bildirimi Ajanda görülünce kalkar.
     $effect(() => {
       if (s.island.level === 0) return;
       const tab = s.tab;
       void this.entries;
-      if (tab === 'today' && data.timerDone?.meter) data.timerDone = null;
+      const timers = tab === 'today' || tab === 'meters';
+      if (timers && data.timerDone?.meter) data.timerDone = null;
       if (tab === 'agenda' && data.eventDue) data.eventDue = null;
       if (tab === 'modes') {
         if (data.modeDone) data.modeDone = null;
@@ -360,7 +361,7 @@ export class Notices {
       untrack(
         () =>
           (this.entries = dropWhere(this.entries, ({ src }) =>
-            tab === 'today' ? src.type === 'timer' && !src.done.focus : tab === 'agenda' ? src.type === 'event' : tab === 'modes' ? src.type === 'mode' || (src.type === 'timer' && Boolean(src.done.focus)) : false,
+            timers ? src.type === 'timer' && !src.done.focus : tab === 'agenda' ? src.type === 'event' : tab === 'modes' ? src.type === 'mode' || (src.type === 'timer' && Boolean(src.done.focus)) : false,
           )),
       );
     });

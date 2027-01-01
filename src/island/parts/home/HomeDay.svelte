@@ -7,7 +7,7 @@
     now: number;
     /** Ajanda kapalıysa null. */
     events: CalEvent[] | null;
-    /** Bugün kapalıysa null. */
+    /** Yapılacaklar kapalıysa null. */
     todos: readonly Todo[] | null;
     ontab: (tab: 'agenda' | 'todos') => void;
   }

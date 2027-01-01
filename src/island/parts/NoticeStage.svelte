@@ -29,7 +29,7 @@
   const TONE: Partial<Record<ZodyMood, string>> = { attention: 'var(--amber)', done: 'var(--green)', error: 'var(--red)' };
   /** Riskli onay isteği: kart da Zody de uyarı renginde. */
   const danger = $derived(stage.request !== null && stage.request !== undefined && risky(stage.request));
-  const tone = $derived(danger ? 'var(--risk)' : card?.tab === 'today' || card?.tab === 'modes' ? 'var(--accent-2)' : (TONE[card?.mood ?? 'idle'] ?? 'var(--accent-soft)'));
+  const tone = $derived(danger ? 'var(--risk)' : card?.tab === 'today' || card?.tab === 'meters' || card?.tab === 'modes' ? 'var(--accent-2)' : (TONE[card?.mood ?? 'idle'] ?? 'var(--accent-soft)'));
 
   let bg = $state<HTMLElement>();
   let inner = $state<HTMLElement>();

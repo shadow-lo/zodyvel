@@ -15,7 +15,7 @@ describe('Sekmeler varsayılan', () => {
 describe('Sekmeler: sabitlenenler çubukta', () => {
   it('uygulamalar üst çubuğun sağında; altta ayrı satır yok', () => {
     const shell = readFileSync('src/island/shell/shell.svelte.ts', 'utf8');
-    expect(shell).toMatch(/pinApps = \$derived\(this\.flat \? \(data\.settings\.apps \?\? \[\]\) : \[\]\)/);
+    expect(shell).toMatch(/pinApps = \$derived\(this\.flat && pinsOn\(data\.settings\.modules\) \? \(data\.settings\.apps \?\? \[\]\) : \[\]\)/);
     const stage = readFileSync('src/island/shell/IslandStage.svelte', 'utf8');
     expect(stage).toMatch(/<TabsBar[\s\S]*?apps=\{s\.pinApps\}/);
     expect(stage).not.toContain('PinRow');

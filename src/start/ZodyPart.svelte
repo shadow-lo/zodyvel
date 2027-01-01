@@ -18,7 +18,7 @@
   </ul>
 {/if}
 <div class="acts">
-  <button class="s-btn" class:main={line.waiting} data-nav onclick={() => onIsland('ai')}>Adada gör</button>
+  {#if !sd.closedTabs.has('ai')}<button class="s-btn" class:main={line.waiting} data-nav onclick={() => onIsland('ai')}>Adada gör</button>{/if}
   <button class="s-btn" data-nav onclick={onask}>Zody’ye yaz</button>
 </div>
 

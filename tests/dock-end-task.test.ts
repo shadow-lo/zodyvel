@@ -3,6 +3,7 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { demoMenu } from '../src/dock/demo';
 import Menu from '../src/dock/flyout/Menu.svelte';
+import { rowOf } from '../src/settings/rows';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -11,7 +12,13 @@ describe('Dock: Görevi sonlandır', () => {
     const page = read('src/settings/pages/Dock.svelte');
     expect(page).toContain('endTask: false');
     expect(page).toContain('dock.prefs.endTask ?? false');
-    expect(page).toMatch(/Görevi sonlandır"<\/b>[\s\S]{0,300}Kaydedilmemiş iş kaybolur/);
+    // Uyarı "?" metninde değil, satırın hep görünen yazısında; sayfa onu başka yazıyla değiştirmez.
+    const row = rowOf('dock.sag-tikta-gorevi-sonlandir');
+    expect(row.title).toContain('Görevi sonlandır');
+    expect(row.text).toContain('Kaydedilmemiş iş kaybolur');
+    const tag = /<Row id="dock\.sag-tikta-gorevi-sonlandir"[^\n]*/.exec(page)![0];
+    expect(tag).toContain('endTask');
+    expect(tag).not.toMatch(/\s(text|title)=/);
   });
 
   it('satır kimliği Rust ile aynı, sonuç gelene kadar ikinci basış iş yapmaz', () => {

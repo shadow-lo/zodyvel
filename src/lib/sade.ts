@@ -6,7 +6,7 @@ import { approvalText, readable } from './approval';
 import { percent } from './format';
 import type { Tab } from './tabs';
 import { leadMeter, minutesText, modeLeft, timerLeft } from './today';
-import type { AgentSession, ApprovalRequest, Battery, CalEvent, MeterState, ModeDef, ModeRun, Settings, ShelfItem, Todo } from './types';
+import { todosOn, type AgentSession, type ApprovalRequest, type Battery, type CalEvent, type MeterState, type ModeDef, type ModeRun, type Settings, type ShelfItem, type Todo } from './types';
 
 /** Sıra: önce çubuk, sonra ızgara. */
 export const COMPACT_ORDER = ['ai', 'music', 'mail', 'today', 'zody', 'meters', 'modes', 'shelf', 'github', 'pc', 'apps'] as const satisfies readonly Tab[];
@@ -14,9 +14,9 @@ export type CompactTab = (typeof COMPACT_ORDER)[number];
 /** Çubuktaki sekme sayısı ("…" hariç). */
 export const COMPACT_BAR = 5;
 
-/** Bu temada açılabilen bölümler; ilk sekme (AI modülü kapalıyken Ana sayfa), Sabitler ve ızgara her zaman var. */
+/** Bu temada açılabilen bölümler; ilk sekme (AI modülü kapalıyken Ana sayfa) ve ızgara her zaman var. */
 export function compactTabs(enabled: Partial<Record<Tab, boolean>>): Tab[] {
-  return [...COMPACT_ORDER.filter(t => t === 'ai' || t === 'apps' || enabled[t]), 'more'];
+  return [...COMPACT_ORDER.filter(t => t === 'ai' || enabled[t]), 'more'];
 }
 
 /** Çubuk ve ızgara. */
@@ -166,12 +166,12 @@ export function moreValue(tab: Tab, i: { now: number; meters: MeterState[]; mode
 
 /** Zody'nin hazır cümleleri: basınca yalnız yazı satırına yazılır. Her dildeki karşılığını Zody anlar
  *  (tests/sade.test.ts); modülü kapalı olan gösterilmez. */
-export function quickSays(m: Pick<Settings['modules'], 'agenda' | 'today' | 'modes'>): { name: string; text: string }[] {
+export function quickSays(m: Pick<Settings['modules'], 'agenda' | 'today' | 'todos' | 'modes'>): { name: string; text: string }[] {
   const ask = 'Bugün ne var?';
   const focus = '25 dk odaklan';
   return [
     ...(m.agenda ? [{ name: ask, text: ask }] : []),
-    ...(m.today ? [{ name: 'İş ekle', text: `${'Yapılacak:'} ` }] : []),
+    ...(todosOn(m) ? [{ name: 'İş ekle', text: `${'Yapılacak:'} ` }] : []),
     ...(m.modes ? [{ name: focus, text: focus }] : []),
   ];
 }

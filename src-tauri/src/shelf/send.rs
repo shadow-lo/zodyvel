@@ -110,7 +110,7 @@ fn route(app: &AppHandle, session: &str, paths: &[String], sent: &mut Sent) -> R
         return Err(tr("Dosya bulunamadı.").into());
     }
     let agents = app.state::<Arc<AgentHub>>();
-    if !agents.enabled() {
+    if !agents.answers() {
         return Err(tr("AI modülü kapalı.").into());
     }
     let (live, window) = agents.drop_route(session).ok_or(tr("Bu oturum artık yok."))?;

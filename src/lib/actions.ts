@@ -90,6 +90,12 @@ export interface AuditEntry {
   sonuc: string;
 }
 
+/** Asistan kapalıyken erişim yalnız azaltılır: şu an geçerli seviyenin üstü seçilemez (acil durdurmadan sonra yalnız Kapalı). */
+export function levelLocked(assistantOn: boolean, now: AccessState | null, next: AccessLevel): boolean {
+  const rank = (id: AccessLevel) => ACCESS_LEVELS.findIndex(l => l.id === id);
+  return !assistantOn && rank(next) > rank(now?.effective ?? 'closed');
+}
+
 export const accessGet = () => call<AccessState>('access_get');
 export const accessSet = (level: AccessLevel) => callOrThrow<AccessState>('access_set', { level });
 export const onAccessChanged = (handler: (s: AccessState) => void) => on<AccessState>('access://changed', handler);

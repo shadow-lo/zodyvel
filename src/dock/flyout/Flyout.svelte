@@ -5,6 +5,7 @@
   //
   // Hareket (eskiz): panel tıklanan düğmenin üstünden yaylanarak büyür, içindeki bölümler sırayla belirir; kapanırken
   // kısa bir inişle kaybolur. Yalnız transform ve opacity.
+  import { widgetOn } from '../../lib/parts';
   import { onMount, tick } from 'svelte';
   import { call, inTauri, on } from '../../lib/ipc';
   import { motionLevel, osReducedMotion, type MotionLevel } from '../../lib/motion';
@@ -32,6 +33,7 @@
   let origin = $state(0);
   let hibernate = $state(false);
   let settings = $state<Settings | undefined>();
+  const plans = $derived(!!settings && widgetOn(settings, 'agenda'));
   let motion = $state<MotionLevel>('full');
   // Her açılışta içerik yeniden okunsun diye sayaç (bileşen yeniden kurulur).
   let shown = $state(0);
@@ -103,7 +105,7 @@
       if (shown === 0) void open(s);
       if (s?.kind) return;
       await loaded;
-      void warm(settings?.modules.agenda ?? false);
+      void warm(plans);
     });
     if (import.meta.env.DEV && !inTauri) {
       const q = new URLSearchParams(location.search);
@@ -148,7 +150,7 @@
         <!-- İçeriğine göre boylanır (fit.ts); ekrana sığmazsa gövde kayar. -->
         <div class="body fit" use:fit>
           {#if kind === 'calendar'}
-            <Calendar agenda={settings?.modules.agenda ?? false} />
+            <Calendar agenda={plans} />
           {:else if tile}
             <WidgetPanel id={tile} cards={cards ?? look.cards} onready={() => ready()} close={dismiss} />
           {:else if kind === 'power'}

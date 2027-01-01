@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { call } from '../../lib/ipc';
+  import { call, callOrThrow, inTauri } from '../../lib/ipc';
   import type { CalEvent } from '../../lib/types';
   import type { WeatherCard, WeatherReply } from './widgets';
 
@@ -113,9 +113,24 @@
       void call<string | null>('notifs_icon', { aumid: next.aumid }).then(url => (appIcons[next.aumid] = url ?? null));
     }
   }
-  function clearAll() {
+  async function clearAll() {
     notes = [];
-    void call('notifs_clear');
+    await call('notifs_clear');
+    // Kaldırılamayan ya da bu arada gelen varsa yeniden görünür: liste Windows'takiyle aynı kalsın.
+    void loadNotes();
+  }
+  // Açılamayan bildirim: nedeni kısa süre kendi satırında yazar.
+  let failed = $state<{ id: number; why: string } | null>(null);
+  let failTimer = 0;
+  async function open(n: Notif) {
+    if (!inTauri) return;
+    try {
+      await callOrThrow('notifs_open', { id: n.id });
+    } catch (why) {
+      failed = { id: n.id, why: String(why) };
+      window.clearTimeout(failTimer);
+      failTimer = window.setTimeout(() => (failed = null), 4000);
+    }
   }
   // Kapanan satır: yalnız opacity ve transform (kural 2); altındakiler flip ile (transform) yukarı oturur.
   function leave(_node: Element) {
@@ -160,7 +175,10 @@
     void loadNotes();
     // Panel açık kaldıkça geri sayım güncel kalsın.
     const timer = window.setInterval(() => (now = new Date()), 30_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(failTimer);
+    };
   });
 </script>
 
@@ -256,14 +274,14 @@
     </div>
     {#each notes.slice(0, SHOWN) as n (n.id)}
       <div class="nt" class:new={unread.has(n.id)} out:leave animate:flip={{ duration: 200 }}>
-        <button class="nt-open" onclick={() => void call('notifs_open', { id: n.id })} title={n.app}>
+        <button class="nt-open" onclick={() => void open(n)} title={n.app}>
           {#if appIcons[n.aumid]}
             <img class="ic" src={appIcons[n.aumid]} alt="" />
           {:else}
             <span class="ic letter" style:background={TINTS[tint(n.app || n.title)]}>{initial(n.app || n.title)}</span>
           {/if}
           <span class="ti">{n.title || n.app}</span>
-          <span class="tx">{n.body || n.app}</span>
+          <span class="tx" role="status">{failed?.id === n.id ? failed.why : n.body || n.app}</span>
         </button>
         <span class="tm">{notifTime(n.at, now)}</span>
         <button class="x" aria-label="Bildirimi kapat" onclick={() => dismiss(n)}>

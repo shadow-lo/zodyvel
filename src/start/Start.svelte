@@ -13,6 +13,7 @@
   import { pixelToneById } from '../lib/pixel';
   import { providePixel } from '../lib/pixel-look';
   import { applyTheme, themeOf } from '../lib/theme';
+  import { closedTabs } from '../lib/parts';
   import type { Settings } from '../lib/types';
   import AppMenu from './AppMenu.svelte';
   import AppPick from './AppPick.svelte';
@@ -164,6 +165,7 @@
   function theme(s: Settings | undefined) {
     if (!s) return;
     settings = s;
+    sd.closedTabs = closedTabs(s);
     pins = s.start?.pins ?? [];
     sets = s.start?.projects ?? [];
     board.saved = s.start?.widgets;
@@ -575,7 +577,7 @@
           {:else if here.id === 'files'}
             <FilesTab {look} onmenu={fileMenu} onfolder={folderMenu} />
           {:else}
-            <ProjectsTab {look} {projects} onopen={name => void openProject(name)} onchoose={name => void choose(name)} onisland={() => void onIsland('ai')} />
+            <ProjectsTab {look} {projects} onopen={name => void openProject(name)} onchoose={name => void choose(name)} onisland={sd.closedTabs.has('ai') ? undefined : () => void onIsland('ai')} />
           {/if}
         </div>
         {#if sd.note}<p class="note" role="status">{sd.note}</p>{/if}
@@ -583,7 +585,7 @@
       <div class="foot" data-rise>
         {#if board.editing}<p class="hint">Sürükleyip sırala, basıp boyunu seç. Kapalı modüllerin widget’ı listede yok.</p>{:else}
         <StartTabs {tabs} current={searching ? null : here.id} {motion} onpick={t => pick(t)} onedit={here.id === 'home' && !searching ? editWidgets : undefined} onsettings={() => openSettings()} onwindows={() => void openWindows(WINDOWS_HOME)} power={powerOpen} onpower={() => (powerOpen = !powerOpen)} />
-        {#if powerOpen}<PowerMenu {motion} dockOn={view.dockOn} onrun={id => void power(id)} onclose={() => ((powerOpen = false), box?.focus({ preventScroll: true }))} />{/if}
+        {#if powerOpen}<PowerMenu {motion} dockOn={view.dockOn} hibernate={view.hibernate} onrun={id => void power(id)} onclose={() => ((powerOpen = false), box?.focus({ preventScroll: true }))} />{/if}
         {/if}
       </div>
     </div>

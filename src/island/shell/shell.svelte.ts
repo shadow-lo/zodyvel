@@ -6,7 +6,7 @@ import { inTauri, on, call } from '../../lib/ipc';
 import { away, trackDone } from '../../lib/cockpit.svelte';
 import { clearRecall, recallOn, rememberDone } from '../../lib/recall.svelte';
 import { sessionDots } from '../../lib/cockpit';
-import type { VolumeOsd } from '../../lib/types';
+import { pinsOn, todosOn, type VolumeOsd } from '../../lib/types';
 import * as store from '../../lib/store.svelte';
 import { context, data, loadSettings, noteActivity, setSystemWatch } from '../../lib/store.svelte';
 import { pixelToneById } from '../../lib/pixel';
@@ -105,8 +105,8 @@ export class IslandShell {
   /** Piksel teması: kare çizim (Px, Zody, PixelGround). Bileşenler bağlamdan okur (lib/pixel-look.ts). */
   pixel = $derived(themeOf(this.layout).tone !== null);
   pixelTone = $derived(pixelToneById(data.settings.appearance.pixelTone));
-  /** Sekmeler teması: sabitlenen uygulamalar üst çubuğun sağında, her açık sekmede (TabsBar). */
-  pinApps = $derived(this.flat ? (data.settings.apps ?? []) : []);
+  /** Sekmeler teması (Sabitlenenler modülü açıksa): sabitlenen uygulamalar üst çubuğun sağında, her açık sekmede (TabsBar). */
+  pinApps = $derived(this.flat && pinsOn(data.settings.modules) ? (data.settings.apps ?? []) : []);
   /** Sekmeler › Açılış ekranı "Karşılama Ekranı" (Görünüm; yalnız bu temada): ilk sekme AI ayrıntısı yerine karşılama
    *  (mini AI sahnesi) açar; tıklayınca ayrıntı. Varsayılan "AI Yöneticisi" (eski davranış). */
   welcome = $derived(this.flat && !this.compact && data.settings.appearance.tabsHome === 'welcome');
@@ -197,7 +197,7 @@ export class IslandShell {
       scene: this.miniScene,
       agents: this.ctx.agents,
       all: this.rows,
-      todos: m.today ? (today?.todos ?? null) : null,
+      todos: todosOn(m) ? (today?.todos ?? null) : null,
       events: m.agenda ? (today?.events ?? null) : null,
       now: this.sceneIn.now,
     });

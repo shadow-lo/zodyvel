@@ -2,7 +2,7 @@
   // Müzik: kapak, ad, konum ve üç düğme. Saniye saati yalnız çalarken ve menü açıkken işler; çubuk transform ile ilerler.
   import Key from './Key.svelte';
   import { seconds, tickSeconds } from '../lib/seconds.svelte';
-  import { musicControl, onIsland, sd } from './data.svelte';
+  import { musicControl, toIsland, sd } from './data.svelte';
   import { progress } from './model';
 
   const music = $derived(sd.music);
@@ -12,7 +12,7 @@
   const at = $derived(music && progress(music, music.playing ? Math.max(seconds.now, music.updatedAt) : 0));
 </script>
 
-<button class="s-head song" data-nav onclick={() => onIsland('music')} title="Adada aç">
+<button class="s-head song" data-nav {...toIsland('music')}>
   <i class="cover">{#if music && sd.artUrl}<img src={sd.artUrl} alt="" draggable="false" onerror={() => (sd.artUrl = null)} />{:else}<Key name="note" size={24} />{/if}</i>
   <span>
     {#if music}<h3 class="s-cut">{music.title || 'Bilinmeyen parça'}</h3><small class="s-cut s-sub">{music.artist || music.app}</small>

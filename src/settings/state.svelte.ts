@@ -1,23 +1,24 @@
 // Ayarlar penceresinin ortak durumu: kaydetme, Windows ile başlat, bağlantı denetimi, açık sayfa.
-// Sayfalar ayrı bileşenler; Genel bakış ve menü rozeti aynı veriye bakar.
+// Sayfalar ayrı bileşenler; menü rozeti aynı veriye bakar.
 
 import { call, callOrThrow } from '../lib/ipc';
 import { data, saveSettings } from '../lib/store.svelte';
 import type { Autostart, Inspection, Settings } from '../lib/types';
-
-export type Page = 'genel' | 'gorunum' | 'ada' | 'moduller' | 'ozellikler' | 'kaynaklar' | 'bildirim' | 'baglanti' | 'kisayol' | 'widget' | 'dock' | 'baslat' | 'cember' | 'baslangic' | 'hakkinda' | 'zody' | 'isler';
+import { resolvePage, type Page } from './pages';
 
 const PAGE_KEY = 'zodyvel.settings.page';
 function savedPage(): Page {
   try {
-    return (localStorage.getItem(PAGE_KEY) as Page | null) ?? 'genel';
+    return resolvePage(localStorage.getItem(PAGE_KEY)) ?? 'ekran';
   } catch {
-    return 'genel';
+    return 'ekran';
   }
 }
 
 export const ui = $state({
   page: savedPage(),
+  /** "Diğer ayarlar" katlaması açık olan sayfalar. */
+  more: {} as Partial<Record<Page, boolean>>,
   saving: false,
   failed: false,
   /** Windows ile başlat: doğruluk kaynağı kayıt defteri (tepsiden de değişebilir). */
@@ -26,12 +27,12 @@ export const ui = $state({
   connections: [] as Inspection[],
 });
 
-/** Aramadan gidilen ayarın adı; sayfa çizilince satır kısa süre vurgulanır (Settings.svelte). */
-export const reveal = $state({ title: '', tick: 0 });
+/** Aramadan gidilen satır; sayfa çizilince kısa süre vurgulanır (Settings.svelte). */
+export const reveal = $state({ row: '', tick: 0 });
 
-export function go(page: Page, title = ''): void {
-  if (title) {
-    reveal.title = title;
+export function go(page: Page, row = ''): void {
+  if (row) {
+    reveal.row = row;
     reveal.tick++;
   }
   ui.page = page;

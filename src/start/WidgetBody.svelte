@@ -20,7 +20,7 @@
   import WorkPart from './WorkPart.svelte';
   import ZodyPart from './ZodyPart.svelte';
   import { changesCard, limitCard, systemBars, workCard } from './cards';
-  import { musicControl, onIsland, sd } from './data.svelte';
+  import { musicControl, onIsland, toIsland, sd } from './data.svelte';
   import { dayLine, zodyLine, zodyShort, TONE, type Feeds } from './model';
   import { ledText } from './pixel-start';
   import type { Size, WidgetId } from './widgets';
@@ -111,20 +111,20 @@
 {:else if id === 'note'}
   <div class="mini"><span class="g"><StartIcon name="note" size={22} /></span><b class="s-cut">Not</b><small class="s-cut" title={sd.memo}>{sd.memo.split('\n')[0] || 'boş'}</small></div>
 {:else if size === 'S'}
-  {@const go = mini.go}
+  {@const go = mini.go && !sd.closedTabs.has(mini.go) ? mini.go : undefined}
   {#if go}<button class="mini" data-nav onclick={() => onIsland(go)} title="Adada aç">{@render small()}</button>{:else}<div class="mini">{@render small()}</div>{/if}
 {:else if id === 'sessions'}
   {#if size === 'L'}<ZodyPart {onask} />
   {:else}
     <div class="mid">
       <div class="s-head"><Zody mood={zody!.mood} size={46} /><span><h3 class="s-cut">{zody!.title}</h3><small class="s-cut s-sub" title={zody!.sub}>{zody!.sub}</small></span></div>
-      <button class="s-btn low" class:main={zody!.waiting} data-nav onclick={() => onIsland('ai')}>Adada gör</button>
+      {#if !sd.closedTabs.has('ai')}<button class="s-btn low" class:main={zody!.waiting} data-nav onclick={() => onIsland('ai')}>Adada gör</button>{/if}
     </div>
   {/if}
 {:else if id === 'calendar'}
   {#if size === 'L'}<DayPart {feeds} />
   {:else}
-    <button class="mid" data-nav onclick={() => onIsland('agenda')} title="Adada aç">
+    <button class="mid" data-nav {...toIsland('agenda')}>
       <span class="s-head"><strong {...ledText(!!px?.on, String(now.getDate()))}>{now.getDate()}</strong><span><b class="h s-cut">{now.toLocaleDateString('tr-TR', { month: 'long' })}, {weekday}</b><small class="s-cut s-sub">{plan ? `${plan.title}, ${plan.sub.toLocaleLowerCase('tr')}` : 'Yaklaşan plan yok'}</small></span></span>
     </button>
   {/if}
@@ -135,7 +135,7 @@
   {:else}
     <div class="mid">
       <div class="s-head">
-        <button class="song" data-nav onclick={() => onIsland('music')} title="Adada aç">{@render cover(52)}<span><b class="h s-cut">{mini.title}</b><small class="s-cut s-sub">{mini.sub}</small></span></button>
+        <button class="song" data-nav {...toIsland('music')}>{@render cover(52)}<span><b class="h s-cut">{mini.title}</b><small class="s-cut s-sub">{mini.sub}</small></span></button>
         {#if sd.music}<button class="play" data-nav disabled={!sd.music.canToggle} onclick={() => musicControl('toggle')} aria-label={sd.music.playing ? 'Duraklat' : 'Çal'}><Key name={sd.music.playing ? 'pause' : 'play'} /></button>{/if}
       </div>
     </div>
@@ -162,7 +162,7 @@
   {#if changes?.rows.length}<ChangesPart card={changes} large={size === 'L'} />{:else}{@render state(changes ?? wait)}{/if}
 {:else if id === 'system'}
   {#if bars}
-    <button class="mid" class:tall={size === 'L'} data-nav onclick={() => onIsland('pc')} title="Adada aç">
+    <button class="mid" class:tall={size === 'L'} data-nav {...toIsland('pc')}>
       {#if size === 'L'}<h3>Bilgisayar</h3><div class="end"><Bars rows={bars} /></div>
       {:else}<Bars rows={bars.filter(b => b.key === 'cpu' || b === ram)} />{/if}
     </button>

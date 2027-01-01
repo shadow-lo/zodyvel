@@ -37,7 +37,7 @@ describe('göstergeler', () => {
   });
 
   it('nedeni söyler: AI kapalı, sistem kapalı', () => {
-    expect(shut('codex', off)!.title).toBe('“AI kullanmıyorum” açık');
+    expect(shut('codex', off)!.title).toBe('Yapay zekâ kapalı');
     expect(shut('claude1', { ...off, noAi: false })!.title).toBe('AI Yöneticisi modülü kapalı');
     expect(shut('ram', { agents: true, system: false, noAi: false })!.short).toBe('Sistem kapalı');
     expect(shut('cpu', off)).toBeNull();

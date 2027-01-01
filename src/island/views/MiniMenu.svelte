@@ -17,6 +17,7 @@
   import ZodyDots from '../parts/ZodyDots.svelte';
   import SourceZody from '../parts/SourceZody.svelte';
   import MusicStrip from '../parts/MusicStrip.svelte';
+  import { todosOn } from '../../lib/types';
 
   interface Props {
     ctx: IslandContext;
@@ -44,7 +45,7 @@
     return id ? (ctx.agents.find(a => a.id === id) ?? null) : null;
   });
   const hello = $derived(greeting(new Date(now).getHours(), data.settings.appearance.name));
-  const say = $derived(idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: data.settings.modules.today ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(strip && ctx.music?.playing) }));
+  const say = $derived(idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: todosOn(data.settings.modules) ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(strip && ctx.music?.playing) }));
 
   const STATUS: Record<string, string> = { running: 'Çalışıyor', waiting_input: 'Cevabını bekliyor', waiting_approval: 'Onayını bekliyor', done: 'Bitti', error: 'Hata verdi' };
   const doing = $derived(lead ? lead.step || firstWords(lead.lastReply, 80) || STATUS[lead.status] || '' : '');
@@ -129,7 +130,7 @@
         </button>
       {/each}
       {#if view.tiles.length < 6}
-        <button class="tile add" onclick={openSettings} title="Ayarlar › Kaynaklar">+ Kaynak ekle</button>
+        <button class="tile add" onclick={openSettings} title="Ayarlar › Mesaj ve mail">+ Kaynak ekle</button>
       {/if}
       {#if view.noSessions}<small class="paused">Çalışan Claude oturumu yok</small>{/if}
     </section>

@@ -15,7 +15,7 @@
   import { agentMood, pickLead } from '../../lib/mood';
   import { hhmm, leadMeter, nextEvent, whenLabel } from '../../lib/today';
   import { CARDS, MAX_CARDS, cardGrid, cleanCards, clockText, meterLeft, toggleCard, visibleCards, type CardAvailability, type CardId } from '../../lib/clock-cards';
-  import type { AgentStatus, Settings } from '../../lib/types';
+  import { metersOn, todosOn, type AgentStatus, type Settings } from '../../lib/types';
   import type { Tab } from '../../lib/tabs';
 
   interface Props {
@@ -59,7 +59,7 @@
   // Hangi kartın verisi var. Kapalı modülün kartı seçili kalsa da çizilmez.
   const available = $derived<CardAvailability>({
     music: data.settings.modules.music,
-    meter: data.settings.modules.today,
+    meter: metersOn(data.settings.modules),
     ai: data.settings.modules.agents,
     agenda: data.settings.modules.today,
     mail: data.settings.features.sources && data.settings.features.sourceMail,
@@ -144,7 +144,8 @@
   function go(id: CardId) {
     if (id === 'music') ontab('music');
     else if (id === 'ai') ontab('ai');
-    else if (id === 'meter' || id === 'agenda') ontab('today');
+    else if (id === 'meter') ontab('meters');
+    else if (id === 'agenda') ontab('today');
     else if (id === 'shelf') ontab('shelf');
     else if (id === 'pc') ontab('pc');
     else if (id === 'mail') onmail?.();
@@ -215,7 +216,7 @@
       <span class="ic">{@render icon('agenda')}</span>
       <span class="tx">
         <b>{next ? next.title : 'Ajanda'}</b>
-        <small>{next ? whenLabel(next, now) : `${ctx.today?.todos.filter(t => !t.done).length ?? 0} yapılacak`}</small>
+        <small>{next ? whenLabel(next, now) : !todosOn(data.settings.modules) ? 'Bugün başka plan yok' : `${ctx.today?.todos.filter(t => !t.done).length ?? 0} yapılacak`}</small>
       </span>
     {:else if id === 'mail'}
       <span class="ic mailic">{@render icon('mail')}{#if mail && mail.badge > 0}<i class="badge">{mail.badge > 99 ? '99+' : mail.badge}</i>{/if}</span>

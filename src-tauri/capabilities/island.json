@@ -38,8 +38,6 @@
     "allow-apps-pick",
     "allow-audit-clear",
     "allow-audit-recent",
-    "allow-autostart-get",
-    "allow-autostart-set",
     "allow-brain-ask",
     "allow-calls-action",
     "allow-calls-icon",

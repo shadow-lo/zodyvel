@@ -27,6 +27,8 @@ export const START_PIXELS = {
   dock: ['pc', '#8fc6ff'],
   lock: ['lock', '#ffd97a'],
   sleep: ['moon', '#c7b4ff'],
+  hibernate: ['flake', '#8fc6ff'],
+  signout: ['exit', '#ffc39a'],
   restart: ['restart', '#8be6e0'],
   pen: ['edit', '#8fe8b4'],
   calendar: ['cal', '#8fc6ff'],

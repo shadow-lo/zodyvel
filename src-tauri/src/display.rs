@@ -37,7 +37,7 @@ impl Mode {
     }
 }
 
-/// Ada boyutu yüzdesi: Ayarlar → Ada → "Boyut" (src/settings/pages/IslandPage.svelte ile aynı aralık).
+/// Ada boyutu yüzdesi: Ayarlar → Ada → "Boyut" (src/settings/pages/Ada.svelte ile aynı aralık).
 pub const SIZE_MIN: u32 = 85;
 pub const SIZE_MAX: u32 = 130;
 pub const SIZE_STEP: u32 = 5;

@@ -10,6 +10,7 @@
   import Crew from '../../../mascot/Crew.svelte';
   import TabIcon from '../../parts/TabIcon.svelte';
   import type { IslandShell } from '../../shell/shell.svelte';
+  import { todosOn } from '../../../lib/types';
 
   let { s, ctx }: { s: IslandShell; ctx: IslandContext } = $props();
   const now = $derived(new Date(Math.max(data.minute, Date.now())));
@@ -21,7 +22,7 @@
     homeTiles({
       now,
       events: m.agenda ? (ctx.today?.events ?? null) : null,
-      todos: m.today ? (ctx.today?.todos ?? null) : null,
+      todos: todosOn(m) ? (ctx.today?.todos ?? null) : null,
       music: ctx.music,
       mail: ctx.tabs.includes('mail') && mail.status === 'ok' ? mail.badge : 0,
       mode: ctx.modeRun ? (ctx.modeDef?.name ?? null) : null,
@@ -57,7 +58,7 @@
       <span class="tx">
         <b>{hello}</b>
         <span>Bugün için bir şey yazılı değil.</span>
-        {#if m.today}<button class="btn" onclick={addTodo}>İş ekle</button>{/if}
+        {#if todosOn(m)}<button class="btn" onclick={addTodo}>İş ekle</button>{/if}
       </span>
     </div>
   {/if}

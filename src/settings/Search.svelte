@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Ayarlarda arama kutusu: sayfa ve ayar adlarında arar, seçince o sayfaya gidip satırı vurgular.
-  // Ctrl+K ya da "/" ile odaklanır. Dizin src/settings/searchIndex.ts'de, sayfa kaynaklarından üretilir.
+  // Ayarlarda arama kutusu: sayfa, ayar ve eski ayar adlarında arar; seçince o sayfaya gidip satırı vurgular.
+  // Ctrl+K ya da "/" ile odaklanır. Dizin searchIndex.ts'te.
   import { onMount } from 'svelte';
   import { search, type Hit } from '../lib/search';
   import Icon from './Icon.svelte';
   import { index } from './searchIndex';
-  import { go, type Page } from './state.svelte';
+  import type { Page } from './pages';
+  import { go } from './state.svelte';
 
   let query = $state('');
   let open = $state(false);
@@ -21,7 +22,7 @@
   });
 
   function pick(hit: Hit): void {
-    go(hit.page as Page, hit.kind === 'row' ? hit.title : '');
+    go(hit.page as Page, hit.kind === 'row' ? hit.id : '');
     query = '';
     open = false;
     box?.blur();
@@ -71,7 +72,7 @@
       aria-expanded={showList}
       aria-controls="search-list"
       aria-activedescendant={showList && hits.length ? `hit-${active}` : undefined}
-      placeholder="Ayarlarda ara  (Ctrl+K)"
+      placeholder="Ne arıyorsun?"
       autocomplete="off"
       spellcheck="false"
       onfocus={() => (open = true)}
@@ -81,15 +82,15 @@
   </label>
   {#if showList}
     <ul id="search-list" role="listbox" aria-label="Arama sonuçları">
-      {#each hits as hit, i (`${hit.page}/${hit.group}/${hit.title}`)}
+      {#each hits as hit, i (`${hit.kind}/${hit.id}/${hit.title}`)}
         <li id="hit-{i}" role="option" aria-selected={i === active}>
           <button class:on={i === active} tabindex="-1" onmousedown={e => e.preventDefault()} onclick={() => pick(hit)} onmousemove={() => (active = i)}>
             <b>{hit.title}</b>
-            <small>{hit.kind === 'page' ? 'Sayfa' : hit.group ? `${hit.pageName} › ${hit.group}` : hit.pageName}</small>
+            <small>{hit.where}</small>
           </button>
         </li>
       {:else}
-        <li class="none" role="option" aria-selected="false" aria-disabled="true">“{query.trim()}” için sonuç yok</li>
+        <li class="none" role="option" aria-selected="false" aria-disabled="true">“{query.trim()}” bulunamadı. Başka bir kelime dene.</li>
       {/each}
     </ul>
   {/if}
@@ -98,15 +99,15 @@
 <style>
   .search {
     position: relative;
-    width: min(420px, 100%);
+    width: 100%;
   }
   .field {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 10px;
+    gap: 10px;
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 12px;
     background: var(--surface);
     border: 1px solid var(--line);
     color: var(--text-3);
@@ -136,11 +137,13 @@
   ul {
     position: absolute;
     z-index: 10;
-    top: 40px;
+    top: 48px;
     left: 0;
     right: 0;
     margin: 0;
-    padding: 4px;
+    max-height: 380px;
+    overflow: auto;
+    padding: 6px;
     list-style: none;
     border-radius: 12px;
     /* Yüzey rengi yarı saydam: altına sayfanın zemini konmazsa arkadaki yazılar listeye karışır. */
@@ -154,7 +157,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    padding: 7px 10px;
+    padding: 9px 12px;
     border-radius: 8px;
     text-align: left;
   }
@@ -166,8 +169,8 @@
   }
   li small {
     color: var(--text-3);
-    font-size: var(--fs-11);
-    white-space: nowrap;
+    font-size: var(--fs-12);
+    text-align: right;
   }
   .none {
     padding: 9px 10px;

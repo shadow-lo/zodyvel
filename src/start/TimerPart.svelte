@@ -6,7 +6,7 @@
   import { ledText } from './pixel-start';
   import Ring from './Ring.svelte';
   import { timerCard } from './cards';
-  import { onIsland, runTimer, sd } from './data.svelte';
+  import { toIsland, runTimer, sd } from './data.svelte';
   import { seconds, tickSeconds } from '../lib/seconds.svelte';
   import type { Size } from './widgets';
 
@@ -26,12 +26,12 @@
 {/snippet}
 
 {#if size === 'S'}
-  <button class="mini" data-nav onclick={() => onIsland('meters')} title="Adada aç"><Ring part={card.part} size={32} {color} /><b class="s-cut" {...ledText(!!px?.on, card.title)}>{card.title}</b><small class="s-cut">{card.name}</small></button>
+  <button class="mini" data-nav {...toIsland('meters')}><Ring part={card.part} size={32} {color} /><b class="s-cut" {...ledText(!!px?.on, card.title)}>{card.title}</b><small class="s-cut">{card.name}</small></button>
 {:else}
   <div class="row" class:large={size === 'L'}>
     <Ring part={card.part} size={size === 'L' ? 104 : 50} {color} />
     <div class="text">
-      <button data-nav onclick={() => onIsland('meters')} title="Adada aç"><b class="s-cut" {...ledText(!!px?.on, card.title)}>{card.title}</b><small class="s-cut s-sub">{size === 'L' ? card.name : card.sub}</small></button>
+      <button data-nav {...toIsland('meters')}><b class="s-cut" {...ledText(!!px?.on, card.title)}>{card.title}</b><small class="s-cut s-sub">{size === 'L' ? card.name : card.sub}</small></button>
       {#if size === 'L'}{@render play()}{/if}
     </div>
     {#if size === 'M'}{@render play()}{/if}

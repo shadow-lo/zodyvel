@@ -14,6 +14,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::parts::Part;
 use tauri::AppHandle;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -114,14 +115,14 @@ pub struct Config {
 
 impl Config {
     pub fn read(s: &Settings) -> Config {
-        let (f, m) = (&s.features, &s.modules);
+        let f = &s.features;
         let kind = Kind::of(s);
         let shortcuts = f.notch_style == "shortcuts" && !kind.rail();
-        let cells = [(Cell::Todos, m.today), (Cell::Music, m.music), (Cell::Timer, m.today), (Cell::Water, f.water)];
+        let cells = [(Cell::Todos, Part::Todos), (Cell::Music, Part::Music), (Cell::Timer, Part::Meters), (Cell::Water, Part::Water)];
         Config {
             kind,
             side: if f.notch_side == "left" { Side::Left } else { Side::Right },
-            cells: if shortcuts { cells.into_iter().filter(|(_, on)| *on).map(|(c, _)| c).collect() } else { Vec::new() },
+            cells: if shortcuts { cells.into_iter().filter(|(_, part)| s.widget_on(*part)).map(|(c, _)| c).collect() } else { Vec::new() },
             y: f.notch_y,
             desktop_only: f.drawer_scope == "desktop",
             animate: s.island.motion != "off",

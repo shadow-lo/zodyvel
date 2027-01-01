@@ -5,7 +5,7 @@ import { addDays, dayDiff, isoDay, nextPlan, plansOn } from './agenda';
 import { since } from './format';
 import { cardView, type WindowView } from './limits';
 import { money, tokens, type UsageTotals } from './usage';
-import type { AgentSession, AgentStatus, CalEvent, HomePiece, HomePrefs, HomePreset, PlanAccount, Settings, Todo } from './types';
+import { todosOn, type AgentSession, type AgentStatus, type CalEvent, type HomePiece, type HomePrefs, type HomePreset, type PlanAccount, type Settings, type Todo } from './types';
 
 /** Şeritte en çok bu kadar parça. */
 export const HOME_MAX = 4;
@@ -17,7 +17,7 @@ export interface PieceInfo {
   title: string;
   /** Şeritteki genişlik payı (grid fr). */
   weight: number;
-  /** Kapalıyken söylenecek modül adı (Ayarlar › Modüller'deki adıyla). */
+  /** Kapalıyken söylenecek modül adı (lib/modules.ts'deki adıyla). */
   module: string;
 }
 
@@ -46,14 +46,14 @@ export function cleanPieces(list: readonly string[]): HomePiece[] {
   return known.slice(0, HOME_MAX);
 }
 
-/** Parçanın modülü açık mı. Takvim, Ajanda ya da Bugün'den biri açıksa; Limit, limit kartları ya da kullanım özeti açıksa. */
+/** Parçanın modülü açık mı. Takvim, Ajanda ya da Yapılacaklar'dan biri açıksa; Limit, limit kartları ya da kullanım özeti açıksa. */
 export function pieceOn(s: Pick<Settings, 'modules' | 'features'>, id: HomePiece): boolean {
   const { modules: m, features: f } = s;
   switch (id) {
     case 'music':
       return m.music;
     case 'day':
-      return m.agenda || m.today;
+      return m.agenda || todosOn(m);
     case 'weather':
       return f.widgetWeather;
     case 'water':
@@ -122,7 +122,7 @@ export interface NextInput {
   now: number;
   /** Ajanda modülü kapalıysa null. */
   events: CalEvent[] | null;
-  /** Bugün modülü kapalıysa null. */
+  /** Yapılacaklar modülü kapalıysa null. */
   todos: readonly Todo[] | null;
 }
 

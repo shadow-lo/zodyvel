@@ -3,7 +3,7 @@
   // `bare`: başlık yok, içerik kendini anlatır (ekran okuyucu adı yine söylenir).
   import type { Snippet } from 'svelte';
   import Icon from '../settings/Icon.svelte';
-  import { openTab } from './data.svelte';
+  import { toTab, wd, type openTab } from './data.svelte';
   import { WIDGET_ICONS } from './icons';
   import { WIDGET_NAMES, type WidgetId } from './model';
 
@@ -28,8 +28,8 @@
 <section class="widget {id} {tone}" class:bare aria-label={WIDGET_NAMES[id]}>
   {@render back?.()}
   {#if !bare}<h3>
-    {#if open}
-      <button type="button" onclick={() => openTab(open)} title="Adada aç"><Icon name={WIDGET_ICONS[id]} size={16} />{title ?? WIDGET_NAMES[id]}</button>
+    {#if open && !wd.closedTabs.has(open)}
+      <button type="button" {...toTab(open)}><Icon name={WIDGET_ICONS[id]} size={16} />{title ?? WIDGET_NAMES[id]}</button>
     {:else}
       <span><Icon name={WIDGET_ICONS[id]} size={16} />{title ?? WIDGET_NAMES[id]}</span>
     {/if}

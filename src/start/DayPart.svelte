@@ -4,7 +4,7 @@
   import { usePixel } from '../lib/pixel-look';
   import SkyIcon from './SkyIcon.svelte';
   import { ledText } from './pixel-start';
-  import { onIsland, sd } from './data.svelte';
+  import { sd, toIsland } from './data.svelte';
   import { dayLine, type Feeds } from './model';
   import { week } from './view';
 
@@ -24,7 +24,7 @@
   {#each week(now) as d (d.day)}<b class:today={d.today}>{d.day}</b>{/each}
 </div>
 {#if line}
-  <button class="next" data-nav onclick={() => onIsland(line.go)} title="Adada aç"><i></i><span><b class="s-cut">{line.title}</b><small class="s-cut">{line.sub}</small></span></button>
+  <button class="next" data-nav {...toIsland(line.go)}><i></i><span><b class="s-cut">{line.title}</b><small class="s-cut">{line.sub}</small></span></button>
 {/if}
 
 <style>

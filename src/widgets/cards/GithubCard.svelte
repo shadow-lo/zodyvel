@@ -15,7 +15,7 @@
   {#if !wd.nobet}
     <Hero full mood={wd.nobetMissed ? 'error' : 'idle'} title={wd.nobetMissed ? 'Okunamadı' : 'Yükleniyor…'} />
   {:else if !wd.nobet.on}
-    <Hero full mood="sleep" title="GitHub nöbeti kapalı" text="Ayarlar › Zody ve AI'dan aç." />
+    <Hero full mood="sleep" title="GitHub nöbeti kapalı" text="Ayarlar › Zody'nin işleri'nden aç." />
   {:else if !n}
     <Hero full mood={wd.nobet.looked ? 'done' : 'idle'} title={wd.nobet.looked ? 'Her şey yolunda' : 'Henüz bakılmadı'} text={view.note} />
   {:else}

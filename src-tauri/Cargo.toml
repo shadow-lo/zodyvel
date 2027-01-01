@@ -1,6 +1,6 @@
 [package]
 name = "zodyvel"
-version = "0.13.5"
+version = "0.13.6"
 description = "Zodyvel: AI ajanları, müzik ve sistem yükü için hafif Windows adası"
 edition = "2024"
 publish = false
@@ -56,6 +56,10 @@ windows = { version = "0.62", features = [
   "Storage_Streams",
   # Dock (notifs.rs): bildirim dinleyici ve bildirimin uygulama adı.
   "ApplicationModel",
+  # Bildirime basınca (notif_open.rs): bildirimin açılış bilgisi, adresi ve uygulamanın etkinleştiricisi.
+  "Data_Xml_Dom",
+  "System",
+  "Win32_UI_Notifications",
   "UI_Notifications",
   "UI_Notifications_Management",
   "Web_Http",

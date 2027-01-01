@@ -120,7 +120,7 @@ export function meterItem(meter: MeterState, now: number): LiveItem | null {
     mono: false,
     time: clockText(left),
     over: 'Zodymetre',
-    tab: 'today',
+    tab: 'meters',
     mood: running ? 'working' : 'idle',
     ratio,
     running,

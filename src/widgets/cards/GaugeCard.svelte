@@ -16,7 +16,7 @@
 
 <Frame {id} bare tone="gauge">
   {#if why}
-    <Hero full plain title={why.title} text="Ayarlar › Modüller'den aç." />
+    <Hero full plain title={why.title} text="Ayarlar › Bilgisayar'dan aç." />
   {:else if g}
     <GaugeOne {g} press={pressGauge} />
   {:else}

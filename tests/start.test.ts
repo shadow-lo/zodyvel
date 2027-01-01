@@ -129,7 +129,7 @@ describe('Başlat menüsünde arama', () => {
   });
 
   it('AI kapalıysa Zody satırı ve Zody ayarları yok', () => {
-    expect(kinds('zody', { max: 8, ai: false })).toEqual(['web:zody']);
+    expect(kinds('zody', { max: 8, ai: false })).toEqual(['setting:Zodyvel', 'web:zody']);
   });
 
   it('Windows ayarı uygulamadan sonra, tarayıcıdan önce', () => {
@@ -199,20 +199,25 @@ describe('Projeler', () => {
 });
 
 describe('Güç menüsü', () => {
-  it('kilitle ve uyku hemen, yeniden başlat ve kapat ikinci tıklamada', () => {
+  it('kilitle, uyku ve hazırda beklet hemen; oturumu kapat, yeniden başlat ve kapat ikinci tıklamada', () => {
+    expect(POWER.filter(p => p.ask).map(p => p.id)).toEqual(['dock', 'signout', 'restart', 'shutdown']);
     for (const { id, ask } of POWER) expect(pressPower(null, id, 0).run).toBe(!ask);
     const first = pressPower(null, 'shutdown', 0);
     expect(pressPower(first.armed, 'shutdown', CONFIRM_AFTER)).toEqual({ run: true, armed: null });
   });
 
   it('Dock’u kapat yalnız Dock açıkken görünür ve ikinci tıklama ister', () => {
-    expect(powerItems(true).map(p => p.id)).toEqual(['dock', 'lock', 'sleep', 'restart', 'shutdown']);
-    expect(powerItems(false).map(p => p.id)).toEqual(['lock', 'sleep', 'restart', 'shutdown']);
+    expect(powerItems(true, true).map(p => p.id)).toEqual(['dock', 'lock', 'sleep', 'hibernate', 'signout', 'restart', 'shutdown']);
+    expect(powerItems(false, true).map(p => p.id)).toEqual(['lock', 'sleep', 'hibernate', 'signout', 'restart', 'shutdown']);
     const first = pressPower(null, 'dock', 0);
     expect(first.run).toBe(false);
     expect(pressPower(first.armed, 'dock', 200).run).toBe(false);
     expect(pressPower(first.armed, 'shutdown', 5000).run).toBe(false);
     expect(pressPower(first.armed, 'dock', CONFIRM_AFTER).run).toBe(true);
+  });
+
+  it('Hazırda beklet yalnız Windows menüsünde açıksa var', () => {
+    expect(powerItems(false, false).map(p => p.id)).toEqual(['lock', 'sleep', 'signout', 'restart', 'shutdown']);
   });
 
   it('çift tıklama onay sayılmaz, başka düğme onayı taşımaz', () => {

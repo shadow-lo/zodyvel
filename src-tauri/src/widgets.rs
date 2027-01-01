@@ -29,6 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use crate::parts::Part;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, HGDIOBJ, RGN_OR, SetWindowRgn};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -646,9 +647,48 @@ pub fn widgets_open(window: WebviewWindow, app: AppHandle, target: String) {
     open_on_island(&app, &target);
 }
 
+/// Çentik AI görünümünü açıyor mu (`parts::sync`).
+pub fn shows_ai_rail(s: &settings::Settings) -> bool {
+    let f = &s.features;
+    f.widgets && f.widgets_drawer && f.widgets_edge && Kind::of(s) == Kind::Ai
+}
+
+/// Widget masaüstünde, çekmecede ya da çentiğin kısayollarında duruyor mu (`parts::sync`).
+pub fn uses(s: &settings::Settings, id: &str) -> bool {
+    let f = &s.features;
+    if !f.widgets {
+        return false;
+    }
+    let has = |list: &[String]| list.iter().any(|w| w == id);
+    if f.widgets_desktop {
+        return has(&f.widget_list);
+    }
+    let cell = match id {
+        "todos" => Some(notch::Cell::Todos),
+        "timer" => Some(notch::Cell::Timer),
+        "music" => Some(notch::Cell::Music),
+        _ => None,
+    };
+    has(f.drawer_list.as_deref().unwrap_or(&f.widget_list)) || (f.widgets_edge && cell.is_some_and(|c| notch::Config::read(s).cells.contains(&c)))
+}
+
 /// Adayı verilen sekmede açar; bilinmeyen sekmede hiçbir şey yapmaz.
 pub fn open_on_island(app: &AppHandle, target: &str) -> bool {
     if target == "ask" || !TARGETS.contains(&target) {
+        return false;
+    }
+    // Yalnız widget'ta kullanılan parçanın adada sekmesi yoktur.
+    let part = match target {
+        "ai" => Some(Part::Agents),
+        "music" => Some(Part::Music),
+        "todos" => Some(Part::Todos),
+        "agenda" => Some(Part::Agenda),
+        "meters" => Some(Part::Meters),
+        "pc" => Some(Part::System),
+        "github" => Some(Part::Github),
+        _ => None,
+    };
+    if part.is_some_and(|p| !settings::current(app).part_on(p)) {
         return false;
     }
     if let Some(shared) = app.try_state::<crate::island::Shared>() {
@@ -1169,6 +1209,24 @@ pub fn edge(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widget_counts_as_used_only_where_it_is_shown() {
+        let mut s = settings::Settings::default();
+        (s.features.widgets, s.features.widgets_desktop) = (true, true);
+        s.features.widget_list = vec!["todos".into()];
+        s.features.drawer_list = Some(vec!["timer".into()]);
+        assert!(uses(&s, "todos") && !uses(&s, "timer"), "masaüstündeyken çekmecenin listesi sayılmaz");
+        s.features.widgets_desktop = false;
+        assert!(!uses(&s, "todos") && uses(&s, "timer"));
+        // Çentiğin kısayolu da widget'ı açar; modülün widget'ı kapalıysa simgesi yoktur.
+        (s.features.widgets_edge, s.features.notch_style) = (true, "shortcuts".into());
+        assert!(uses(&s, "todos"));
+        s.modules.todos_widget = Some(false);
+        assert!(!uses(&s, "todos"));
+        s.features.widgets = false;
+        assert!(!uses(&s, "timer"));
+    }
 
     #[test]
     fn boxes_scale_and_bad_input_dropped() {

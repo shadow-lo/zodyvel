@@ -29,7 +29,7 @@ const notice: Notice = { key: 'a', mood: 'attention', title: 'Onay bekleniyor', 
 describe('canlı çentik: süren etkinlikler', () => {
   it('Zodymetre: çalışırken halka ve kalan süre; duraklatılmış da görünür', () => {
     const t = meterItem(running(24 * MIN + 58_000, 25, { id: 7, name: 'Okuma', color: '#2ec4b6' }), 1_000);
-    expect(t).toMatchObject({ kind: 'timer', key: 'timer:7', title: 'Okuma', time: '24:58', running: true, tab: 'today', meterId: 7, color: '#2ec4b6' });
+    expect(t).toMatchObject({ kind: 'timer', key: 'timer:7', title: 'Okuma', time: '24:58', running: true, tab: 'meters', meterId: 7, color: '#2ec4b6' });
     expect(t?.ratio).toBeCloseTo((24 * MIN + 58_000) / (25 * MIN));
     expect(meterItem(meter({ leftMs: 10 * MIN }), 0)).toMatchObject({ running: false, detail: 'duraklatıldı' });
   });

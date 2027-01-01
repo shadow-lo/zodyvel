@@ -26,6 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use crate::parts::Part;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use windows::Win32::System::Performance::{
     PDH_FMT, PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_FMT_LARGE, PDH_HCOUNTER, PDH_HQUERY,
@@ -195,10 +196,10 @@ fn with_window(mask: u8, bit: u8, on: bool, temps: bool) -> u8 {
     mask & !own | next
 }
 
-/// Bir widget penceresi var VE sistem kartını gösteriyor VE sistem modülü açık.
+/// Bir widget penceresi var VE sistem kartını gösteriyor VE Bilgisayar'ın widget'ı açık.
 fn widget_wanted(app: &AppHandle, hub: &SystemHub) -> bool {
     let mask = hub.widgets.load(Ordering::SeqCst);
-    if mask == 0 || !crate::settings::current(app).modules.system {
+    if mask == 0 || !crate::settings::current(app).widget_on(Part::System) {
         return false;
     }
     desktop_wanted(app, mask) || other_wanted(app, mask)
@@ -270,6 +271,13 @@ pub fn stop(app: &AppHandle) {
         set_watch(&hub, 0);
         hub.widgets.store(0, Ordering::SeqCst);
         hub.worker.unpark();
+    }
+}
+
+/// Bilgisayar yalnız adada kapandı: adanın ölçümü durur, widget'larınki sürer.
+pub fn stop_island(app: &AppHandle) {
+    if let Some(hub) = app.try_state::<Arc<SystemHub>>() {
+        set_watch(&hub, 0);
     }
 }
 

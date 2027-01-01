@@ -39,7 +39,7 @@
   // Zody hâlinde yalnız bu çubukta başlayan konuşma görünür.
   let since = $state(Number.MAX_SAFE_INTEGER);
 
-  const settings = [...PAGES.map(p => ({ id: p.id as string, name: p.name })), { id: 'genel', name: 'Zodyvel ayarları' }];
+  const settings = [...PAGES.map(p => ({ id: p.id as string, name: p.name })), { id: 'ekran', name: 'Zodyvel ayarları' }];
   const result = $derived(
     quickResults(query, { apps, shortcuts: (data.settings.apps ?? []).map(a => ({ id: a.id, name: a.name })), settings, windows }),
   );

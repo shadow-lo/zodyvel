@@ -68,7 +68,7 @@ describe('çentik bildirimi', () => {
   it('dolan zamanlayıcı Bugün bölümünü açar; istekten sonra, kısa olaydan önce gelir', () => {
     const timerDone = { key: 9, minutes: 25 };
     const flash: AgentEvent = { key: 'k', session: 's1', kind: 'done', tool: 'claude', project: 'Demo', turnMs: null, files: 0 };
-    expect(noticeFor({ approvals: [], flash, timerDone })).toMatchObject({ key: 'timer:9', mood: 'done', title: 'Zodymetre bitti · 25 dk', detail: 'Süre doldu', tab: 'today', finish: { kind: 'meter', minutes: 25 } });
+    expect(noticeFor({ approvals: [], flash, timerDone })).toMatchObject({ key: 'timer:9', mood: 'done', title: 'Zodymetre bitti · 25 dk', detail: 'Süre doldu', tab: 'meters', finish: { kind: 'meter', minutes: 25 } });
     const meter = { id: 3, name: 'Okuma', color: '#2ec4b6', minutes: 25, rounds: 3, totalMs: 75 * 60_000 };
     expect(noticeFor({ approvals: [], timerDone: { key: 9, minutes: 25, meter } })).toMatchObject({
       title: 'Okuma bitti · 25 dk',

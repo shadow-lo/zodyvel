@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use crate::parts::Part;
 use tauri::webview::Color;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -22,6 +23,24 @@ pub struct Modules {
     pub music: bool,
     pub system: bool,
     pub today: bool,
+    /// Yapılacaklar; Bugün'den ayrı açılıp kapanır. Eski dosyada yok: `sanitized` Bugün'ün hâlini yazar (`todos_on`).
+    pub todos: Option<bool>,
+    /// Zodymetre; aynı kural (`meters_on`).
+    pub meters: Option<bool>,
+    /// Modüllerin widget'ları (çekmece, masaüstü, Dock, Başlat) kullanılabilir mi; adadaki anahtardan bağımsız
+    /// (parts.rs). Eski dosyada yok: `sanitized` modülün hâlini yazar.
+    pub todos_widget: Option<bool>,
+    pub meters_widget: Option<bool>,
+    pub music_widget: Option<bool>,
+    pub system_widget: Option<bool>,
+    pub agenda_widget: Option<bool>,
+    pub agents_widget: Option<bool>,
+    pub water_widget: Option<bool>,
+    pub weather_widget: Option<bool>,
+    pub github_widget: Option<bool>,
+    pub usage_widget: Option<bool>,
+    /// Sabitlenen uygulamalar adada; Dock'u ve ortak listeyi (`apps`) etkilemez.
+    pub pins: bool,
     /// Modlar sekmesi (Faz 5a): Çalışma, Ders, Uyku, Oyun ve kullanıcının modları.
     pub modes: bool,
     /// Ajanda sekmesi (Faz 5b): saat saat planlar, tekrar, Gün/Ay görünümü ve plan hatırlatmaları.
@@ -45,6 +64,19 @@ impl Default for Modules {
             music: true,
             system: true,
             today: true,
+            todos: None,
+            meters: None,
+            todos_widget: None,
+            meters_widget: None,
+            music_widget: None,
+            system_widget: None,
+            agenda_widget: None,
+            agents_widget: None,
+            water_widget: None,
+            weather_widget: None,
+            github_widget: None,
+            usage_widget: None,
+            pins: true,
             modes: true,
             agenda: true,
             phone: false,
@@ -53,6 +85,16 @@ impl Default for Modules {
             ai_restore: Vec::new(),
             order: Vec::new(),
         }
+    }
+}
+
+impl Modules {
+    pub fn todos_on(&self) -> bool {
+        self.todos.unwrap_or(self.today)
+    }
+
+    pub fn meters_on(&self) -> bool {
+        self.meters.unwrap_or(self.today)
     }
 }
 
@@ -907,6 +949,9 @@ impl Settings {
             self.language = "tr".into();
         }
         self.modules.phone &= crate::phone::AVAILABLE;
+        self.modules.todos = Some(self.modules.todos_on());
+        self.modules.meters = Some(self.modules.meters_on());
+        self.fill_widget_flags();
         self.island.hover_delay_ms = self.island.hover_delay_ms.clamp(60, 800);
         if !matches!(self.island.hover.as_str(), "auto" | "ai" | "last") {
             self.island.hover = "auto".into();
@@ -1326,7 +1371,8 @@ fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
 
 /// Kaydeder ve yalnız **değişen bölümün** modüllerini yeniden ayarlar. Çağıran `Store::write`'ı tutar.
 fn apply(app: &AppHandle, store: &Store, prev: &Settings, next: Settings) -> Result<Settings, String> {
-    let next = next.sanitized();
+    let mut next = next.sanitized();
+    next.raise_widget_flags(prev);
     if next == *prev {
         return Ok(next);
     }
@@ -1355,15 +1401,9 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
         tray::sync_sound(app, next.island.sound);
     }
     // Modül kapalıyken köprü olayları hiç işlenmez; araçlar kendi akışında devam eder.
-    if m.agents != pm.agents
-        && let Some(hub) = app.try_state::<std::sync::Arc<crate::agents::AgentHub>>()
-    {
-        hub.set_enabled(m.agents);
-    }
-    if m.music != pm.music
-        && let Some(hub) = app.try_state::<std::sync::Arc<crate::media::MediaHub>>()
-    {
-        crate::media::set_enabled(&hub, m.music);
+    // Müzik, Yapılacaklar, Zodymetre ve Ajanda da öyle: adada ya da bir widget'ta kullanılıyorsa çalışır.
+    if m != pm || f != pf || next.start != prev.start {
+        crate::parts::sync(app);
     }
     if next.active_shortcuts() != prev.active_shortcuts() {
         shortcuts::configure(app, &next.active_shortcuts());
@@ -1393,9 +1433,6 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
     if (next.awake_wanted(), f.keep_awake_battery) != (prev.awake_wanted(), pf.keep_awake_battery) {
         crate::awake::configure(app);
     }
-    if m.today != pm.today {
-        crate::today::set_enabled(app, m.today);
-    }
     if m.phone != pm.phone {
         crate::phone::set_enabled(app, m.phone);
     }
@@ -1405,13 +1442,12 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
     if m.modes != pm.modes {
         crate::today::set_modes_enabled(app, m.modes);
     }
-    if m.system != pm.system && !m.system {
+    if prev.part_wanted(Part::System) && !next.part_wanted(Part::System) {
         crate::system::stop(app);
+    } else if pm.system && !m.system {
+        crate::system::stop_island(app);
     }
-    if m.agenda != pm.agenda {
-        crate::today::wake(app);
-    }
-    if f.usage != pf.usage && !f.usage {
+    if prev.part_wanted(Part::Usage) && !next.part_wanted(Part::Usage) {
         crate::usage::forget(app);
     }
     // Raf kapalıyken shelf.json okunmaz, bellekteki raf boşalır.
@@ -1440,7 +1476,7 @@ fn reconfigure(app: &AppHandle, prev: &Settings, next: &Settings) {
         crate::jobs::set_enabled(app, f.zody_chat);
     }
     // Denetim D10: kapanan özelliğin bellekteki verisi atılır.
-    if (pf.sources && pf.source_github && pf.local_git) && !(f.sources && f.source_github && f.local_git) {
+    if (prev.part_wanted(Part::Github) && pf.local_git) && !(next.part_wanted(Part::Github) && f.local_git) {
         crate::localgit::forget();
     }
     if prev.brain.github_jobs && !next.brain.github_jobs {
@@ -1505,8 +1541,10 @@ pub fn open_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App("settings.html".into()))
         .title(tr("Zodyvel · Ayarlar"))
-        .inner_size(900.0, 640.0)
+        .inner_size(1000.0, 680.0)
         .min_inner_size(760.0, 520.0)
+        // Küçük ekranda çalışma alanına sığar.
+        .prevent_overflow()
         .background_color(Color(16, 17, 25, 255))
         .additional_browser_args(BROWSER_ARGS)
         .center()
@@ -1764,6 +1802,36 @@ mod tests {
         assert_eq!(s.modules.order, vec!["music".to_string(), "agenda".to_string()]);
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert!(back.modules.no_ai, "noAi diske yazılıp geri okunur");
+    }
+
+    #[test]
+    fn todos_and_meters_follow_today_until_set_on_their_own() {
+        let read = |s: &str| serde_json::from_str::<Settings>(s).unwrap().sanitized().modules;
+        for on in [true, false] {
+            let old = read(&format!(r#"{{"version":1,"modules":{{"today":{on}}}}}"#));
+            assert_eq!((old.today, old.todos, old.meters), (on, Some(on), Some(on)), "eski dosyada üçü aynı");
+            assert!(old.pins, "Sabitlenenler eski dosyada açık");
+        }
+        let split = read(r#"{"version":1,"modules":{"today":true,"todos":false}}"#);
+        assert!(split.today && !split.todos_on() && split.meters_on());
+        // Yalnız Bugün kapanınca Yapılacaklar ve Zodymetre yerinde kalır; diske yazılıp geri okununca da.
+        let prev = Settings::default().sanitized();
+        let next = patched(&prev, &serde_json::json!({ "modules": { "today": false } })).unwrap().sanitized();
+        assert!(!next.modules.today && next.modules.todos_on() && next.modules.meters_on());
+        assert_eq!(read(&serde_json::to_string(&next).unwrap()), next.modules);
+    }
+
+    #[test]
+    fn closing_on_the_island_keeps_the_widget() {
+        let read = |s: &str| serde_json::from_str::<Settings>(s).unwrap().sanitized();
+        // Eski dosyada widget modülle aynı hâlde başlar.
+        for on in [true, false] {
+            let m = read(&format!(r#"{{"version":1,"modules":{{"today":{on}}}}}"#)).modules;
+            assert_eq!((m.todos_widget, m.meters_widget), (Some(on), Some(on)));
+        }
+        let next = patched(&Settings::default().sanitized(), &serde_json::json!({ "modules": { "todos": false, "meters": false } })).unwrap().sanitized();
+        assert!(!next.part_on(Part::Todos) && next.widget_on(Part::Todos));
+        assert!(!next.part_on(Part::Meters) && next.widget_on(Part::Meters));
     }
 
     #[test]

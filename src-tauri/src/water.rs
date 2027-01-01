@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use crate::parts::Part;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::lang::tr;
@@ -38,7 +39,7 @@ fn path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn ready(app: &AppHandle, day: &str) -> Result<PathBuf, String> {
-    if !crate::settings::current(app).features.water {
+    if !crate::settings::current(app).part_wanted(Part::Water) {
         return Err(tr("Su ve mola kapalı.").into());
     }
     if !valid_day(day) {

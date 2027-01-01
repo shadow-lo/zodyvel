@@ -30,6 +30,7 @@
   import { greeting } from '../../lib/cockpit';
   import MusicStrip from '../parts/MusicStrip.svelte';
   import Px from '../parts/Px.svelte';
+  import { todosOn } from '../../lib/types';
 
   interface Props {
     ctx: IslandContext;
@@ -81,7 +82,7 @@
     dock.filter(d => !(d.id === 'ai' && lines.some(l => 'session' in l.go)) && !(d.id === 'music' && strip && ctx.music) && !(quickOn && (d.id === 'mail' || d.id === 'github'))),
   );
   const hello = $derived(greeting(new Date(now).getHours(), data.settings.appearance.name));
-  const say = $derived(idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: data.settings.modules.today ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(strip && ctx.music?.playing) }));
+  const say = $derived(idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: todosOn(data.settings.modules) ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(strip && ctx.music?.playing) }));
   const rowsHead = $derived(rows ? rowsSay(lines) : null);
   /** Satır simgesi: araç (AI aracı CC, Codex CX); Zodyvel'in başlattığı görev Z. */
   function rowIcon(id: string): { text: string; zody: boolean } {
@@ -203,7 +204,7 @@
         {:else}
           <span class="native">
             {#if approval.closedEarly}
-              {toolName(approval.tool)} adayı beklemedi (bağlantı kaydı eski). Ayarlar → Bağlantılar → Güncelle.
+              {toolName(approval.tool)} adayı beklemedi (bağlantı kaydı eski). Ayarlar › Yapay zekâ › Claude Code › Güncelle.
             {:else if approval.nativeOnly}
               {toolName(approval.tool)} bu soruyu kendi penceresinde soruyor.
             {:else}
@@ -380,7 +381,7 @@
           <Px name="mail"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="2" /><path d="M2.6 4.6 8 8.8l5.4-4.2" /></svg></Px>
           {#if mailBadge > 0}<b>{mailBadge > 99 ? '99+' : mailBadge}</b>{/if}
         </button>
-        <button class="qk" class:dim={!githubOn} onclick={() => quickGo('github', githubOn)} title={githubOn ? 'GitHub' : 'GitHub kapalı · Ayarlar → Özellikler → Kaynaklar'} aria-label="GitHub">
+        <button class="qk" class:dim={!githubOn} onclick={() => quickGo('github', githubOn)} title={githubOn ? 'GitHub' : 'GitHub kapalı · Ayarlar › Mesaj ve mail › GitHub'} aria-label="GitHub">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path class="fill" d="M8 1.3a6.7 6.7 0 0 0-2.1 13c.3 0 .5-.2.5-.4v-1.3c-1.9.4-2.3-.8-2.3-.8-.3-.8-.7-1-.7-1-.6-.4 0-.4 0-.4.7 0 1 .7 1 .7.6 1 1.6.7 2 .6 0-.4.2-.7.4-.9-1.5-.2-3-.7-3-3.3 0-.7.2-1.3.7-1.8-.1-.2-.3-.9.1-1.8 0 0 .6-.2 1.8.7a6.2 6.2 0 0 1 3.3 0c1.3-.9 1.8-.7 1.8-.7.4.9.2 1.6.1 1.8.4.5.7 1.1.7 1.8 0 2.6-1.6 3.1-3 3.3.2.2.4.6.4 1.2v1.8c0 .2.2.5.5.4A6.7 6.7 0 0 0 8 1.3Z" /></svg>
           {#if githubBadge > 0}<b>{githubBadge > 99 ? '99+' : githubBadge}</b>{/if}
         </button>

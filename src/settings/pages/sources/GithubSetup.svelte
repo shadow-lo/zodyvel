@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Ayarlar › Kaynaklar › GitHub: klasik kişisel token ile bağlanma. Token yalnız gönderilirken bu bileşende
+  // Mesaj ve mail › GitHub › hesap: klasik kişisel token ile bağlanma. Token yalnız gönderilirken bu bileşende
   // durur, `source_connect` ile Windows Kimlik Bilgisi Yöneticisi'ne gider ve alan hemen temizlenir. Sonuç
   // "connecting" → "ok"/"error" olarak gelir; bağlanınca kullanıcı adı görünür. Bildirimler yalnız klasik
   // tokenla çalışır (ince taneli token reddedilir).
@@ -53,7 +53,7 @@
   {:else if source.status === 'error'}
     <p class="st"><span class="pill bad">Hata</span> <span class="err">{source.error ?? 'GitHub’a ulaşılamıyor.'}</span></p>
   {:else if source.status === 'off' && sent}
-    <p class="st muted">Token kaydedildi. “Adada göster” açılınca bağlanır.</p>
+    <p class="st muted">Token kaydedildi. “GitHub'ı adada göster” açılınca bağlanır.</p>
   {/if}
 
   {#if showForm}
@@ -94,7 +94,6 @@
   .gs {
     display: grid;
     gap: 10px;
-    padding: 0 16px 16px;
   }
   p {
     margin: 0;
@@ -123,11 +122,12 @@
   }
   .form {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
   }
   input {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
     height: 32px;
     padding: 0 10px;

@@ -51,7 +51,7 @@
     {#if error}<p class="msg error">{error}</p>{/if}
     {#if !request.actionable}
       <p class="msg">
-        {#if request.closedEarly}{toolName(request.tool)} adayı beklemedi (bağlantı kaydı eski). Ayarlar → Bağlantılar → Güncelle; şimdilik kararı {toolName(request.tool)} penceresinde ver.
+        {#if request.closedEarly}{toolName(request.tool)} adayı beklemedi (bağlantı kaydı eski). Ayarlar › Yapay zekâ › Claude Code › Güncelle; şimdilik kararı {toolName(request.tool)} penceresinde ver.
         {:else}Kararı {toolName(request.tool)} penceresinde ver.{/if}
       </p>
       <div class="row">

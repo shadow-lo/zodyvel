@@ -174,13 +174,10 @@ pub async fn notifs_clear() -> Result<(), String> {
     blocking(notifs::clear).await?
 }
 
-/// Bildirimin kaynağı olan uygulamayı açar (AUMID Rust tarafında bulunur; arayüzden yol alınmaz).
+/// Bildirimin içeriğini ya da uygulamasını açar (`notif_open.rs`; arayüz yalnız bildirimin numarasını verir).
 #[tauri::command]
 pub async fn notifs_open(app: AppHandle, id: u32) -> Result<(), String> {
-    let aumid = blocking(move || notifs::list().map(|l| l.into_iter().find(|n| n.id == id).map(|n| n.aumid))).await??;
-    let aumid = aumid.filter(|a| valid_aumid(a)).ok_or(tr("Uygulama bulunamadı."))?;
-    crate::dock::dock_flyout_hide(app);
-    if crate::win::shell_open(&format!("shell:AppsFolder\\{aumid}")) { Ok(()) } else { Err(tr("Uygulama açılamadı.").into()) }
+    blocking(move || crate::notif_open::open(&app, id)).await?
 }
 
 #[tauri::command]

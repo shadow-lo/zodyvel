@@ -122,7 +122,7 @@ export const THEME_DEFS: readonly ThemeDef[] = [
   {
     id: 'tabs',
     name: 'Sekmeler',
-    note: 'Üstte tek sıra sekme: her özellik tek tıkla, sıra Modüller sayfasından.',
+    note: 'Üstte tek sıra sekme: her özellik tek tıkla, sıra Ayarlar › Ada › Sekmeler ve sırası sayfasında.',
     fresh: true,
     extends: 'zody',
     groups: 'flat',

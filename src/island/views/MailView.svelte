@@ -92,7 +92,7 @@
         </button>
       {/each}
       {#if accounts.length < MAIL_SLOTS}
-        <button class="accb plus" onclick={openSettings} title="Gmail hesabı ekle (Ayarlar › Kaynaklar)" aria-label="Gmail hesabı ekle">
+        <button class="accb plus" onclick={openSettings} title="Gmail hesabı ekle (Ayarlar › Mesaj ve mail)" aria-label="Gmail hesabı ekle">
           <Px name="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></Px>
         </button>
       {/if}
@@ -178,7 +178,7 @@
   {:else if src.status === 'connecting'}
     <p class="note">Gmail'e bağlanıyor…</p>
   {:else}
-    <p class="note">Gmail bağlı değil. <button class="link" onclick={openSettings}>Ayarlar › Kaynaklar</button>'dan bağlayabilirsin.</p>
+    <p class="note">Gmail bağlı değil. <button class="link" onclick={openSettings}>Ayarlar › Mesaj ve mail</button>'den bağlayabilirsin.</p>
   {/if}
   {#if error}<p class="toast" role="status">{error}</p>{/if}
 </div>

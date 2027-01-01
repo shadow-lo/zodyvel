@@ -57,7 +57,7 @@ Download the installer from the [latest release](https://github.com/shadow-lo/zo
 - 🐙 **GitHub, read-only:** summaries of issues and pull requests, plus fork review: a rule-based security pre-filter and per-fork AI notes. Diffs are read as text, forks are never cloned or built. It is a helper, not an antivirus.
 - ⏱️ **Scheduled jobs with a limit guard:** recurring jobs that pause before your 5-hour or weekly AI limit and can pick the less busy account.
 - 📈 **Two-account limit cards:** separate 5-hour and weekly usage for two different accounts, and an option to continue when the limit resets.
-- 🧩 **Desktop widgets (off by default):** clock, to-dos, music, timer, notes, system, weather and more, pinned to the desktop or in a drawer at the screen edge.
+- 🧩 **Desktop widgets (off by default):** clock, to-dos, music, timer, notes, system, weather and more, pinned to the desktop or in a drawer at the screen edge. A widget keeps working when you turn its island tab off.
 - 🎯 **Edge notch:** a small notch at the screen edge opens your widgets, your AI tools (who is working, who is waiting, how much limit is left) or your computer's load and temperatures.
 - 🧸 **Cute Zodys (off by default):** eight characters for your AI tools, GitHub, Mail, Music and Calendar.
 - 🚢 **Dock (experimental, off by default):** a Zodyvel bar in place of the Windows taskbar, with window previews, calendar, sound and power panels. Turn it off and the Windows taskbar comes back.
@@ -66,6 +66,7 @@ Download the installer from the [latest release](https://github.com/shadow-lo/zo
 - ✅ **To-dos:** one list with #project tags and filters, add them by telling Zody; stored encrypted with Windows DPAPI.
 - 🎵 **Music:** anything that supports Windows media controls (Spotify, YouTube in a browser, Media Player…).
 - 📊 **System load:** the same CPU/RAM/GPU counters as Task Manager, plus temperatures where Windows can read them.
+- ⚙️ **Settings by place:** they open with a picture of your screen; click the part you want to change.
 - 🎮 Hides itself during full-screen games, videos and presentations.
 
 Optional features are off by default, and a disabled module does not run or hold memory.
@@ -97,7 +98,7 @@ Release signing keys are never part of the repo. `scripts/updater-key.mjs` creat
 
 Move the mouse to the top center of the screen and the island opens. Click for the overview, click again for the full panel. Esc or clicking outside collapses it. **Ctrl+Alt+Z** toggles the island; while an approval card is showing, **Ctrl+Alt+Enter** approves and **Ctrl+Alt+Backspace** denies.
 
-To connect your AI coding tools: tray icon → **Settings** → **Connections** → **Connect**, review the changes, then **Apply**. The existing file is backed up and only Zodyvel entries are added. For troubleshooting, start with `ZODYVEL_DEBUG=1`; event names are written to `%LOCALAPPDATA%\Zodyvel\debug.log`.
+To connect your AI coding tools: tray icon → **Settings** → **AI** → **Connect**, review the changes, then **Apply**. The existing file is backed up and only Zodyvel entries are added. For troubleshooting, start with `ZODYVEL_DEBUG=1`; event names are written to `%LOCALAPPDATA%\Zodyvel\debug.log`.
 
 ## 🗂️ Layout
 

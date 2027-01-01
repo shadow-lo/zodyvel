@@ -25,8 +25,10 @@ mod lyrics;
 mod media;
 mod media_focus;
 mod mixer;
+mod notif_open;
 mod notifs;
 mod osd;
+mod parts;
 mod phone;
 mod pointer;
 mod power;
@@ -450,6 +452,8 @@ fn main() {
             privacy::configure(handle, current.privacy_wants());
             dock::init(handle);
             start::configure(handle, current.start.enabled);
+            // Dock ve Başlat okundu: yalnız widget'ta kullanılan modüller şimdi açılır.
+            parts::sync(handle);
             cember::init(handle, current.features.ring_menu);
             tray::init(handle, current.island.sound)?;
             updater::init(handle);

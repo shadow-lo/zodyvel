@@ -109,7 +109,7 @@ export function fill(target: typeof wd, themed = true): void {
     target.waterWeek = [0, 0, 0, 0, 0, 0];
     target.nobet = { ...target.nobet, ciRedCount: 0, reviews: 0, newForks: 0, local: 0 };
   } else if (durum === 'kapali') {
-    target.agentsOn = target.todayOn = target.todosOn = target.musicOn = target.systemOn = target.waterOn = false;
+    target.agentsOn = target.todayOn = target.todosOn = target.timerOn = target.musicOn = target.systemOn = target.waterOn = false;
     target.weatherCity = '';
     target.nobet = { ...target.nobet, on: false };
   } else if (durum === 'yukleniyor' || durum === 'hata') {

@@ -1,6 +1,6 @@
 //! Hava durumu modülü (W6; masaüstü widget'ı, ana ekran kartı ve dock takvim paneli ortak). Open-Meteo (anahtarsız). "Dışarıya istek yok" kuralının tek bilinçli istisnası:
 //!
-//! - **İzinli iki koşul birden:** `features.widget_weather` (varsayılan KAPALI) ve seçilmiş şehir. Kapalıyken
+//! - **İzinli iki koşul birden:** `features.widget_weather` ya da `modules.weather_widget` (varsayılan KAPALI) ve seçilmiş şehir. Kapalıyken
 //!   hiçbir istek, zamanlayıcı ya da önbellek yok; komut doğrudan `None` döner.
 //! - **Konum API'si yok.** Şehri kullanıcı elle yazar (`weather_set_city`); ad bir kez Open-Meteo geocoding'e
 //!   gider, dönen koordinat 2 basamağa (~1 km) yuvarlanıp ayarlara yazılır. Sonraki istekler yalnız bu koordinatı
@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
+use crate::parts::Part;
 use tauri::AppHandle;
 use windows::Foundation::Uri;
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior};
@@ -90,8 +91,10 @@ fn now_ms() -> u64 {
 
 /// Modül açık mı ve yer seçilmiş mi (ikisi de değilse hiçbir şey yapılmaz).
 fn place(app: &AppHandle) -> Option<(String, f64, f64)> {
-    let f = crate::settings::current(app).features;
-    (f.widget_weather && !f.weather_city.is_empty()).then_some((f.weather_city, f.weather_lat, f.weather_lon))
+    let settings = crate::settings::current(app);
+    let on = settings.part_wanted(Part::Weather);
+    let f = settings.features;
+    (on && !f.weather_city.is_empty()).then_some((f.weather_city, f.weather_lat, f.weather_lon))
 }
 
 /// Yüzde kodlama (yalnız şehir adı için).
@@ -336,7 +339,7 @@ pub async fn weather_set_city(app: AppHandle, city: String) -> Result<String, St
     if city.is_empty() || city.chars().count() > CITY_MAX {
         return Err(tr("Şehir adı 1–60 karakter olmalı.").into());
     }
-    if !crate::settings::current(&app).features.widget_weather {
+    if !crate::settings::current(&app).part_wanted(Part::Weather) {
         return Err(tr("Önce Hava durumu modülünü aç.").into());
     }
     let url = format!("{GEOCODE}name={}&count=1&language={}&format=json", encode(&city), crate::lang::now());

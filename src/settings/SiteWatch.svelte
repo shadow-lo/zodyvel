@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Site izleme adresleri (Faz 5 F3; Özellikler › Site izle açıkken görünür). En çok 5 adres. Son bakış
+  // Site izleme adresleri (Faz 5 F3; Bilgisayar › Site izle açıkken görünür). En çok 5 adres. Son bakış
   // sonucu ("son: 200 · 142 ms") sayfa açılınca bir kez sorulur; burada yoklama yok.
   import { onMount } from 'svelte';
   import { call, inTauri } from '../lib/ipc';
@@ -54,12 +54,12 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 0 16px 12px 52px;
   }
   .site {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 6px 10px;
   }
   .dot {
     flex: none;
@@ -75,7 +75,7 @@
     background: var(--st-error, #ff6b6b);
   }
   .tx {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -91,7 +91,7 @@
     font-size: var(--fs-11);
   }
   .add input {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
     padding: 7px 10px;
     border-radius: 8px;

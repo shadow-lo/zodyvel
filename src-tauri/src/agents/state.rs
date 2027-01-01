@@ -1506,7 +1506,7 @@ impl State {
             .waiters
             .iter()
             .position(|w| w.session_id == session_id && !w.limit)
-            .ok_or(tr("Bu oturum adadan görev almıyor (Ayarlar → Bağlantılar → Claude → Güncelle)."))?;
+            .ok_or(tr("Bu oturum adadan görev almıyor (Ayarlar › Yapay zekâ › Claude Code › Güncelle)."))?;
         let waiter = self.waiters.remove(index);
         if waiter.sender.try_send(Some(Decision::Note(text.clone()))).is_err() {
             return Err(tr("Görev iletilemedi; oturum kapanmış olabilir.").into());
@@ -1667,6 +1667,12 @@ impl State {
     /// devam eder, adada cevapsız kart kalmaz), oturumlar bellekten silinir. Zodyvel'in başlattığı süreçlerin
     /// kaydı (`launched`) kalır; süreçler modülden bağımsız sürer.
     pub fn release_all(&mut self) {
+        self.release_requests();
+        self.sessions.clear();
+    }
+
+    /// Bekleyen istekler cevapsız bırakılır (araç kendi penceresinde sorar); oturumlar kalır.
+    pub fn release_requests(&mut self) {
         for approval in self.approvals.drain(..) {
             if let Some(sender) = approval.sender {
                 let _ = sender.try_send(None);
@@ -1675,7 +1681,9 @@ impl State {
         for waiter in self.waiters.drain(..) {
             let _ = waiter.sender.try_send(None);
         }
-        self.sessions.clear();
+        for session in &mut self.sessions {
+            session.limit = None;
+        }
     }
 
     /// Kapanan isteğin adımını ve oturum durumunu günceller. `label` çevrilmemiş anahtardır (`lang::key`): karşılaştırma onunla.
@@ -2879,6 +2887,26 @@ mod tests {
         let snap = s.snapshot();
         assert!(snap.agents.is_empty() && snap.approvals.is_empty());
         assert!(s.decide(&approval.id, Decision::Allow).is_err());
+    }
+
+    #[test]
+    fn closing_the_island_tab_hands_requests_back_and_keeps_sessions() {
+        let mut s = State::default();
+        s.ingest(Provider::Claude, Mode::Interactive, &event("UserPromptSubmit", json!({})), 1);
+        let req = event("PermissionRequest", json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } }));
+        let approval = s.ingest(Provider::Claude, Mode::Interactive, &req, 2).unwrap();
+        s.release_requests();
+        assert!(matches!(approval.receiver.try_recv(), Ok(None)));
+        assert_eq!((s.snapshot().agents.len(), s.snapshot().approvals.len()), (1, 0));
+        // Yalnız widget izlerken hiçbir istek köprüyü bekletmez: izin, soru, plan ve tur sonu.
+        let mut end = event("Stop", json!({}));
+        end.as_object_mut().unwrap().insert("zodyvel_await".into(), json!(true));
+        let ask = event("PreToolUse", json!({ "tool_name": ASK_TOOL, "tool_input": { "questions": [{ "question": "Hangisi?", "options": [{ "label": "A" }] }] } }));
+        let plan = event("PermissionRequest", json!({ "tool_name": PLAN_TOOL, "tool_input": { "plan": "# Plan" } }));
+        for (i, payload) in [&req, &ask, &plan, &end].into_iter().enumerate() {
+            assert!(s.ingest(Provider::Claude, Mode::Observe, payload, 3 + i as u64).is_none(), "{i}");
+        }
+        assert_eq!(s.snapshot().agents.len(), 1);
     }
 
     #[test]

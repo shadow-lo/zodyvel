@@ -13,10 +13,10 @@ export interface CardDef {
 
 export const CARDS: CardDef[] = [
   { id: 'music', title: 'Müzik', off: 'Müzik modülü kapalı' },
-  { id: 'meter', title: 'Zodymetre', off: 'Bugün modülü kapalı' },
+  { id: 'meter', title: 'Zodymetre', off: 'Zodymetre modülü kapalı' },
   { id: 'ai', title: 'AI', off: 'AI modülü kapalı' },
   { id: 'agenda', title: 'Ajanda', off: 'Bugün modülü kapalı' },
-  { id: 'mail', title: 'Mail', off: 'Ayarlar › Kaynaklar › Mail' },
+  { id: 'mail', title: 'Mail', off: 'Ayarlar › Mesaj ve mail › Mail' },
   { id: 'shelf', title: 'Raf', off: 'Raf özelliği kapalı' },
   { id: 'note', title: 'Not', off: '' },
   { id: 'pc', title: 'Bilgisayar', off: 'Bilgisayar modülü kapalı' },

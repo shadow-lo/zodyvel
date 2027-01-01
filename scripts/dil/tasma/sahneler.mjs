@@ -114,8 +114,24 @@ const island = {
 };
 
 const panels = ['calendar', 'volume', 'power', 'tiles', 'menu', 'tray'];
-const pages = ['genel', 'gorunum', 'moduller', 'widget', 'zody', 'bildirim', 'baglanti'];
+const pages = ['ekran', 'ada', 'sekmeler', 'centik', 'widget', 'dock', 'baslat', 'cember', 'gorunum', 'ai', 'limit', 'zody', 'isler', 'mesaj', 'mail', 'github', 'gunluk', 'pc', 'bildirim', 'kisayol', 'sistem'];
 const color = theme => (tone(theme) ? `&piksel=${tone(theme)}` : '');
+
+/** Ayarlar'da sayfaya gider; `all`: "Diğer ayarlar" ve "?" açıklamaları da açık. */
+const git = all => `${HELP} globalThis.git = async p => { const s = await import('/src/settings/state.svelte.ts'); s.ui.more[p] = ${all}; s.go(p); await bekle(400); if (${all}) document.querySelectorAll('.row .q[aria-expanded=false]').forEach(b => b.click()); await bekle(200); };`;
+const ayarSayfa = {
+  ...Object.fromEntries(pages.map(p => [p, `await git('${p}');`])),
+  ...Object.fromEntries(['ai', 'system', 'widgets'].map(k => [`centik-${k}`, `const d = (await import('/src/lib/store.svelte.ts')).data; Object.assign(d.settings.features, { widgetsDesktop: false, widgetsDrawer: true, widgetsEdge: true, drawerKind: '${k}' }); await git('centik');`])),
+  // Bugün'ün parçaları hem adada hem widget'ta kapalı: satırda "Yalnız widget'ta kullan" çıkar.
+  ...Object.fromEntries(['gunluk', 'sekmeler'].map(k => [`${k}-kapali`, `const m = (await import('/src/lib/store.svelte.ts')).data.settings.modules; Object.assign(m, { todos: false, todosWidget: false, meters: false, metersWidget: true, pins: false }); await git('${k}');`])),
+  // AI aracı ile cevaplama kapalı: izinler yine görünür, yalnız azaltılır.
+  'zody-kapali': `const d = (await import('/src/lib/store.svelte.ts')).data.settings; d.modules.brain = false; d.brain = { ...d.brain, appOpenNoConfirm: true, allowedFolders: ['D:/Belgeler'] }; await git('zody');`,
+  'widget-centikte': `await git('widget');`,
+  'ekran-centikte': `await git('ekran');`,
+  arama: `const i = document.querySelector('input[type=text]'); i.focus(); i.value = 'zody'; i.dispatchEvent(new Event('input', { bubbles: true })); await bekle(400);`,
+};
+const dockPrefs = { enabled: true, keepWindowsBar: false, autoHide: 'off', screens: 'primary', style: 'pill', size: 'large', widgets: ['weather', 'music'], looks: {}, zodyHere: false, searchButton: true, theme: 'same', panel: 'filled', endTask: false };
+const ayar = t => ({ get_settings: settings(t), autostart_get: { enabled: true, error: null }, dock_get: { prefs: dockPrefs, taskbarHidden: true, error: null }, power_present: true, access_get: { level: 'mid', effective: 'mid', stopped: false }, audit_recent: [{ t: 1, zaman: '14:03:22', istek: '', seviye: 'low', eylem: 'music.control', ozet: '', onay: 'gerekmedi', onayMs: 0, sonuc: 'ok' }] });
 
 export const SAHNELER = [
   { id: 'ada', page: 'index.html', w: 900, h: 520, themes: ISLAND, ready: 'window.ada', reply: t => ({ get_settings: settings(t) }), setup: () => `${HELP} await bekle(900);`, settle: 350, scenes: island },
@@ -139,10 +155,11 @@ export const SAHNELER = [
   { id: 'widget-duzenle', page: 'widgets.html', ready: "document.querySelector('.widget')", w: 1920, h: 1400, themes: ['gece'], query: () => '&duzenle', settle: 1200 },
   { id: 'cekmece', page: 'widgets-drawer.html', ready: "document.querySelector('.widget')", w: 480, h: 900, themes: ['gece'], settle: 1000 },
   { id: 'cekmece-duzenle', page: 'widgets-drawer.html', ready: "document.querySelector('.widget')", w: 480, h: 900, themes: ['gece'], query: () => '&duzenle', settle: 1000 },
-  {
-    id: 'ayarlar', page: 'settings.html', w: 940, h: 7000, themes: ['tabs', 'pixel-silver'], reply: t => ({ get_settings: settings(t), autostart_get: { enabled: true, error: null } }), setup: () => `${HELP} const s = await import('/src/settings/state.svelte.ts'); globalThis.git = async p => { s.go(p); await bekle(500); document.querySelectorAll('details').forEach(d => (d.open = true)); };`, settle: 500,
-    scenes: Object.fromEntries(pages.map(p => [p, `await git('${p}');`])),
-  },
+  // Ayarlar: uzun pencerede kapalı gelen her şey açık; "pencere" kullanıcının gördüğü boy.
+  ...[['', 1000, 680], ['-dar', 760, 520]].flatMap(([id, w, h]) => [
+    { id: `ayarlar${id}`, page: 'settings.html', w, h: 5000, themes: ['tabs', 'pixel-silver'], reply: ayar, setup: () => git(true), settle: 500, scenes: ayarSayfa },
+    { id: `ayarlar${id}-pencere`, page: 'settings.html', w, h, themes: ['tabs', 'pixel-silver'], reply: ayar, setup: () => git(false), settle: 500, scenes: ayarSayfa },
+  ]),
   { id: 'guncelleme', page: 'update.html', w: 460, h: 560, themes: ['tek'], reply: () => ({ update_state: { version: '0.13.4', current: '0.13.3', notes: 'Yenilikler\n- Dil desteği', phase: 'offer' } }) },
   { id: 'soru', page: 'ask.html', w: 760, h: 560, themes: ['tabs', 'pixel-silver'], reply: t => ({ get_settings: settings(t) }), ready: "document.querySelector('#app')" },
 ];

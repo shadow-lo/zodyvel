@@ -6,7 +6,7 @@
   import Frame from '../Frame.svelte';
   import Hero from '../Hero.svelte';
   import { FILL_ROWS, todosWidget } from '../model';
-  import { openTab, todayOp, typing, wd } from '../data.svelte';
+  import { toTab, todayOp, typing, wd } from '../data.svelte';
 
   let draft = $state('');
 
@@ -30,18 +30,18 @@
 
 <Frame id="todos" bare>
   {#if !wd.todosOn}
-    <Hero full plain title="Bugün modülü kapalı" text="Ayarlar › Modüller'den aç." />
+    <Hero full plain title="Yapılacaklar modülü kapalı" text="Ayarlar › Günlük'ten aç." />
   {:else if !wd.today}
     <Hero full plain title={wd.todayMissed ? 'İşler okunamadı' : 'Yükleniyor…'} />
   {:else}
     {#if first}
       <div class="first">
         {@render check(first)}
-        <button type="button" class="say hit" onclick={() => openTab('todos')} title={first.text}>{first.text}</button>
+        <button type="button" class="say hit" {...toTab('todos')} title={first.text}>{first.text}</button>
       </div>
       <small class="count">{more ? `${more} iş daha var` : 'Son iş'}</small>
     {:else}
-      <button type="button" class="none hit" onclick={() => openTab('todos')} title="Adada aç"><span class="say">{view.done ? 'Hepsi bitti' : 'Yapılacak bir şey yok'}</span><small class="count">Yeni iş için dokun</small></button>
+      <button type="button" class="none hit" {...toTab('todos')}><span class="say">{view.done ? 'Hepsi bitti' : 'Yapılacak bir şey yok'}</span>{#if !wd.closedTabs.has('todos')}<small class="count">Yeni iş için dokun</small>{/if}</button>
     {/if}
     <div class="rows wide long">
       <ul>

@@ -17,7 +17,7 @@ import { bar, barReach, barSource } from '../bar';
 import { compactTab } from '../../lib/sade';
 import { isTab } from '../../lib/tabs';
 import { barItems, currentItem, nextItem } from '../../lib/tabbar';
-import type { ApprovalRequest, ShelfItem } from '../../lib/types';
+import { pinsOn, type ApprovalRequest, type ShelfItem } from '../../lib/types';
 import type { MiniAction } from '../parts/NotchMini.svelte';
 import type { IslandShell } from './shell.svelte';
 
@@ -28,7 +28,7 @@ const NO_OPEN = 'button, a, input, textarea, select, label, summary, [role="butt
 export class Router {
   #s: IslandShell;
   // Sağ kenar uygulama şeridi: kısayol varsa her açık ekranda (yazma sahnesi ve Uygulamalar sayfası hariç).
-  barApps = $derived(data.settings.apps ?? []);
+  barApps = $derived(pinsOn(data.settings.modules) ? (data.settings.apps ?? []) : []);
   // Raftan "AI aracına sor" (Yeni görünüm + Özellikler → Raftan AI aracına sor): sahne o dosya ekli açılır.
   askOn = $derived.by(() => this.#s.writeOn && this.#s.features.shelf && this.#s.features.shelfAsk);
   // Onaya git / Terminale git kısayolları (Yeni görünüm + Özellikler → Onaya ve terminale git).
@@ -312,7 +312,7 @@ export class Router {
     if (!find()) {
       if ((data.today?.meters.length ?? 0) >= MAX_METERS) {
         const title = 'Mola için yer yok';
-        this.#s.notices.show({ key: `break:${Date.now()}`, mood: 'attention', title, detail: `En çok ${MAX_METERS} Zodymetre olur`, tab: 'today' }, 4000);
+        this.#s.notices.show({ key: `break:${Date.now()}`, mood: 'attention', title, detail: `En çok ${MAX_METERS} Zodymetre olur`, tab: 'meters' }, 4000);
         return;
       }
       const error = await todayApply({ op: 'meterAdd', name: 'Mola', minutes: 5, color: '#4fcf86', sound: true });

@@ -397,7 +397,7 @@ pub fn start_island(app: AppHandle, target: String) -> Result<(), String> {
 #[tauri::command]
 pub fn start_ask(app: AppHandle, text: String, fresh: bool) -> Result<(), String> {
     if enabled(&app)?.modules.no_ai {
-        return Err(tr("AI kapalı (Ayarlar › Modüller).").into());
+        return Err(tr("AI kapalı (Ayarlar › Yapay zekâ).").into());
     }
     crate::ask::say(&app, &text, fresh, LABEL)
 }
@@ -405,7 +405,7 @@ pub fn start_ask(app: AppHandle, text: String, fresh: bool) -> Result<(), String
 /// AI şeridi: yalnız menünün penceresi ve modül açıkken (`widgets_agents`).
 pub fn sees_agents(window: &WebviewWindow, app: &AppHandle) -> bool {
     let current = settings::current(app);
-    window.label() == LABEL && current.modules.agents && !current.modules.no_ai
+    window.label() == LABEL && current.widget_on(crate::parts::Part::Agents)
 }
 
 #[cfg(test)]

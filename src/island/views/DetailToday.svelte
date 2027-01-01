@@ -12,9 +12,11 @@
   import { data, type IslandContext } from '../../lib/store.svelte';
   import ClockCard from '../parts/ClockCard.svelte';
   import TodoList from '../parts/TodoList.svelte';
+  import { todosOn } from '../../lib/types';
 
   let { ctx }: { ctx: IslandContext } = $props();
 
+  const listOn = $derived(todosOn(data.settings.modules));
   const agendaOn = $derived(data.settings.modules.agenda);
   const plans = $derived(ctx.today && agendaOn ? plansOn(ctx.today.events, isoDay(new Date())) : []);
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
@@ -31,7 +33,7 @@
     return morningNote({
       now: new Date(),
       events: agendaOn ? ctx.today.events : null,
-      todos: ctx.today.todos,
+      todos: listOn ? ctx.today.todos : null,
       unread: mail && mail.status === 'ok' ? mail.badge : null,
       battery: data.battery,
       doneYesterday: doneYesterday(),
@@ -93,9 +95,9 @@
     </section>
   {/if}
   {#if ctx.today}
-    <div class="grid" class:solo={!agendaOn}>
-      <div class="clock"><ClockCard /></div>
-      <div class="todos"><TodoList todos={ctx.today.todos} /></div>
+    <div class="grid" class:solo={!agendaOn} class:nolist={!listOn}>
+      <div class="clock"><ClockCard big={!listOn} /></div>
+      {#if listOn}<div class="todos"><TodoList todos={ctx.today.todos} /></div>{/if}
       {#if agendaOn}
         <section class="plans">
           <h4>Bugünün planı<small>{plans.length ? `${plans.length} plan` : 'boş'}</small></h4>
@@ -260,6 +262,16 @@
   }
   .grid.solo .todos {
     grid-column: 2 / span 2;
+  }
+  /* Yapılacaklar kapalı: planlar boşalan yeri de alır; Ajanda da kapalıysa saat bütün genişliği. */
+  .grid.nolist {
+    grid-template-columns: 230px minmax(0, 1fr);
+  }
+  .grid.nolist .plans {
+    grid-column: 2;
+  }
+  .grid.nolist.solo {
+    grid-template-columns: minmax(0, 1fr);
   }
   .plans {
     grid-column: 3;

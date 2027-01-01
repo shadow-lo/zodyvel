@@ -442,7 +442,7 @@
           />
           <button class="send" disabled={!draft.trim() || (!queueable && !idle)}>{queueable || taskable ? 'Gönder' : 'Kopyala'}</button>
         </form>
-        {#if noteError}<p class="err">{noteError}</p>{:else if copied}<p class="hint">Panoya kopyalandı; terminalde yapıştırıp gönder.</p>{:else if idle && !taskable && lead.canNote}<p class="hint">Bu oturum adadan görev beklemiyor (gerekirse Ayarlar → Bağlantılar → Claude → Güncelle).</p>{:else if !queueable && !idle && !lead.canNote}<p class="hint">Not yalnız Claude Code'da, adadan onay modunda gönderilir (Ayarlar → Bağlantılar).</p>{/if}
+        {#if noteError}<p class="err">{noteError}</p>{:else if copied}<p class="hint">Panoya kopyalandı; terminalde yapıştırıp gönder.</p>{:else if idle && !taskable && lead.canNote}<p class="hint">Bu oturum adadan görev beklemiyor (gerekirse Ayarlar › Yapay zekâ › Claude Code › Güncelle).</p>{:else if !queueable && !idle && !lead.canNote}<p class="hint">Not yalnız Claude Code'da, adadan onay modunda gönderilir (Ayarlar › Yapay zekâ).</p>{/if}
         {/if}
       {/if}
     </section>

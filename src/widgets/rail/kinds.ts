@@ -1,4 +1,5 @@
 // Çentikteki rayın türleri ve ayarları (Rust `widgets/kind.rs`, `widgets/rings.rs`). Saf, testli.
+import { widgetModules } from '../../lib/parts';
 import type { DrawerKind, Features, RailRing, Settings } from '../../lib/types';
 
 export type RailKind = Exclude<DrawerKind, 'widgets'>;
@@ -17,25 +18,25 @@ export const SYSTEM_FACES: readonly (readonly [id: Features['railSystemFace'], n
 type Modules = Pick<Settings['modules'], 'agents' | 'system' | 'noAi'>;
 /** Görünümün verisini aldığı modül açık mı (Rust `Kind::available`). */
 export const usable = (kind: DrawerKind, modules: Pick<Modules, 'agents' | 'system'>): boolean => (kind === 'ai' ? modules.agents : kind === 'system' ? modules.system : true);
-/** Seçilemeyen görünümler: nedeni ve Ayarlar › Modüller'de onu açan satırın adı. */
+/** Seçilemeyen görünümler: nedeni ve Ayarlar'da onu açan satırın adı. */
 export const closed = (modules: Modules): { id: DrawerKind; name: string; why: string; row: string }[] =>
   OPENS.filter(o => !usable(o.id, modules)).map(o => ({
     ...o,
-    ...(o.id === 'system' ? { why: 'modülü kapalı.', row: 'Bilgisayar' } : modules.noAi ? { why: '“AI kullanmıyorum” açık.', row: 'AI kullanmıyorum' } : { why: 'AI Yöneticisi modülü kapalı.', row: 'AI Yöneticisi' }),
+    ...(o.id === 'system' ? { why: 'modülü kapalı.', row: 'İşlemci, ekran kartı ve bellek' } : modules.noAi ? { why: 'Yapay zekâ kapalı.', row: 'Yapay zekâ kullan' } : { why: 'AI Yöneticisi modülü kapalı.', row: 'Oturumları adada göster' }),
   }));
 /** Çentiğin şimdi açacağı görünüm (Rust `Kind::of`): seçilenin modülü kapalıysa widget paneli. */
-export const opens = (s: Settings): DrawerKind => (usable(s.features.drawerKind, s.modules) ? s.features.drawerKind : 'widgets');
+export const opens = (s: Settings): DrawerKind => (usable(s.features.drawerKind, widgetModules(s)) ? s.features.drawerKind : 'widgets');
 
 /** Dişli panelinin altındaki açıklama: ne kapalı, Ayarlar'ın hangi sayfasından açılır. */
 export interface RailNote {
   name?: string;
   text: string;
   link: string;
-  page: 'moduller' | 'ozellikler';
+  page: 'ai' | 'pc' | 'limit';
 }
 export function railNotes(kind: RailKind, modules: Modules, limits: boolean): RailNote[] {
-  const off = closed(modules).map(({ name, why }): RailNote => ({ name, text: why, link: 'Modüller', page: 'moduller' }));
-  return kind === 'ai' && !limits ? [{ text: 'Claude limit kartları kapalı.', link: 'Özellikler', page: 'ozellikler' }, ...off] : off;
+  const off = closed(modules).map(({ id, name, why }): RailNote => (id === 'system' ? { name, text: why, link: 'Bilgisayar', page: 'pc' } : { name, text: why, link: 'Yapay zekâ', page: 'ai' }));
+  return kind === 'ai' && !limits ? [{ text: 'Claude limit kartları kapalı.', link: 'Limit ve kullanım', page: 'limit' }, ...off] : off;
 }
 
 /** Bir halka ve kartı. */

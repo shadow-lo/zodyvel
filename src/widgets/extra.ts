@@ -60,7 +60,7 @@ export function lookedLabel(daysAgo: number): string {
 export function githubWidget(d: NobetData | null): GithubWidget {
   if (!d) return { rows: [], badge: '', tone: 'idle', note: 'Okunuyor…' };
   if (!d.on) {
-    return { rows: [], badge: 'Kapalı', tone: 'idle', note: "Zody'nin GitHub nöbeti kapalı. Ayarlar › Zody ve AI'dan aç." };
+    return { rows: [], badge: 'Kapalı', tone: 'idle', note: "Zody'nin GitHub nöbeti kapalı. Ayarlar › Zody'nin işleri'nden aç." };
   }
   const rows: GithubRow[] = [];
   if (d.ciRedCount > 0) {

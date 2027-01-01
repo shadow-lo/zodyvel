@@ -203,7 +203,10 @@ body,
   outline-offset: 2px;
   border-radius: 8px;
 }
-.widget :is(h3 button, .hit):hover {
+.widget :is(h3 button, .hit):disabled {
+  cursor: default;
+}
+.widget :is(h3 button, .hit):hover:not(:disabled) {
   opacity: 0.8;
 }
 .widget input {

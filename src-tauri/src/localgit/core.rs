@@ -298,7 +298,7 @@ pub fn explain(stderr: &str) -> String {
     if has(&["please tell me who you are", "unable to auto-detect email", "empty ident"]) {
         tr("Git'te adın ve e-postan ayarlı değil. GitHub Desktop › File › Options › Git'ten bir kez ayarla.").into()
     } else if auth_failed(stderr) {
-        tr("GitHub girişi bulunamadı. Ayarlar > Kaynaklar > GitHub'da GitHub'ı bağla (token \"repo\" izniyle) ya da Git for Windows'u kurup bir kez giriş yap.").into()
+        tr("GitHub girişi bulunamadı. Ayarlar > Mesaj ve mail > GitHub'da GitHub'ı bağla (token \"repo\" izniyle) ya da Git for Windows'u kurup bir kez giriş yap.").into()
     } else if has(&["not possible to fast-forward", "diverging branches"]) {
         tr("Hem sende hem GitHub'da yeni commit var (dallar ayrışmış); birleştirmeyi GitHub Desktop'ta yap.").into()
     } else if has(&["would be overwritten by merge", "would be overwritten by checkout"]) {

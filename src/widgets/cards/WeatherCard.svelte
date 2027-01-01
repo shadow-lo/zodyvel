@@ -18,7 +18,7 @@
 
 <Frame id="weather" bare tone="{weatherTone(wd.weather)} {view ? 'scene' : ''}">
   {#if !wd.weatherCity}
-    <Hero full mood="sleep" title="Şehir seçilmedi" text="Ayarlar › Modüller › Hava durumu'ndan yaz." />
+    <Hero full mood="sleep" title="Şehir seçilmedi" text="Ayarlar › Günlük › Hava'dan yaz." />
   {:else if !view || !sky}
     <Hero full mood={wd.weatherMissed ? 'error' : 'idle'} title={wd.weatherMissed ? 'Hava alınamadı' : 'Yükleniyor…'} text={wd.weatherMissed ? 'Birazdan yeniden denenecek.' : ''} />
   {:else}

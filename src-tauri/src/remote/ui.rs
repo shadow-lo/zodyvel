@@ -181,7 +181,7 @@ pub(super) fn istem(metin: &str, d: &Durum) -> String {
 pub async fn remote_start(window: WebviewWindow, app: AppHandle, text: String, allowed: Vec<String>, minutes: Option<u64>, steps: Option<u32>) -> Result<Durum, String> {
     pencere(&window, ADA)?;
     if !settings::current(&app).modules.brain {
-        return Err(tr("Zody asistanı kapalı (Ayarlar → Zody asistanı).").into());
+        return Err(tr("Zody asistanı kapalı (Ayarlar › Zody asistanı).").into());
     }
     let metin = temiz_metin(&text)?;
     izinli_adaylarda(&allowed, &adaylar(super::os::gorunen_pencereler()))?;

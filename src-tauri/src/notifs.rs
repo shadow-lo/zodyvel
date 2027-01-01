@@ -117,9 +117,37 @@ pub fn remove(id: u32) -> Result<(), String> {
     allowed_listener()?.RemoveNotification(id).map_err(|e| describe_error(&e))
 }
 
-/// Bütün bildirimleri kaldırır.
+/// Bütün bildirimleri kaldırır. Windows'un toplu çağrısı (`ClearNotifications`) paketsiz uygulamada listeyi olduğu
+/// gibi bırakıyordu; "x" ile aynı yoldan tek tek kaldırılır. Kaldırılamayan kalırsa hata döner.
 pub fn clear() -> Result<(), String> {
-    allowed_listener()?.ClearNotifications().map_err(|e| describe_error(&e))
+    let l = allowed_listener()?;
+    let ids = toast_ids(&l)?;
+    let left = remove_each(&l, &ids)?;
+    if left == 0 { Ok(()) } else { Err(format!("{left} bildirim kaldırılamadı")) }
+}
+
+fn toast_ids(l: &UserNotificationListener) -> Result<Vec<u32>, String> {
+    let items = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|op| op.join()).map_err(|e| describe_error(&e))?;
+    Ok(items.into_iter().filter_map(|n| n.Id().ok()).collect())
+}
+
+/// Verilen bildirimleri kaldırır; hâlâ duranların sayısı. Biri kaldırılamasa da öbürleri denenir, bu arada yeni gelen
+/// bildirime dokunulmaz.
+fn remove_each(l: &UserNotificationListener, ids: &[u32]) -> Result<usize, String> {
+    for id in ids {
+        let _ = l.RemoveNotification(*id);
+    }
+    // Windows listeyi biraz sonra günceller.
+    let mut left = 0;
+    for _ in 0..10 {
+        let now = toast_ids(l)?;
+        left = ids.iter().filter(|id| now.contains(id)).count();
+        if left == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Ok(left)
 }
 
 /// İşlem merkezindeki tost bildirimleri, yeniden eskiye. İzin yoksa hata.
@@ -216,6 +244,35 @@ mod tests {
         assert_eq!(split_texts(v(&["Ali", "Merhaba", " nasılsın "])), ("Ali".into(), "Merhaba\nnasılsın".into()));
         assert_eq!(split_texts(v(&["", "Başlık"])), ("Başlık".into(), String::new()));
         assert_eq!(split_texts(Vec::new()), (String::new(), String::new()));
+    }
+
+    /// "Tümünü temizle"nin yolu, yalnız testin kendi gönderdiği sessiz bildirimlerle: başka bildirime dokunulmaz.
+    #[test]
+    #[ignore]
+    fn clears_every_given_note() {
+        use windows::Data::Xml::Dom::XmlDocument;
+        use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+        use windows::core::{HSTRING, h};
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let sender = HSTRING::from(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe");
+        let l = allowed_listener().unwrap();
+        let before = toast_ids(&l).unwrap();
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&sender).unwrap();
+        for _ in 0..6 {
+            let xml = XmlDocument::new().unwrap();
+            xml.LoadXml(h!("<toast><visual><binding template='ToastGeneric'><text>Deneme</text></binding></visual></toast>")).unwrap();
+            let toast = ToastNotification::CreateToastNotification(&xml).unwrap();
+            toast.SetSuppressPopup(true).unwrap();
+            notifier.Show(&toast).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let mine: Vec<u32> = list().unwrap().into_iter().filter(|n| sender == n.aumid.as_str() && !before.contains(&n.id)).map(|n| n.id).collect();
+        assert_eq!(mine.len(), 6);
+        assert_eq!(remove_each(&l, &mine).unwrap(), 0);
+        let after = toast_ids(&l).unwrap();
+        assert!(before.iter().all(|id| after.contains(id)), "başka bildirime dokunuldu");
     }
 
     /// Kurulu olmayan (unpackaged) exe'de dinleyici çalışıyor mu: `cargo test --lib notifs -- --ignored --nocapture`.

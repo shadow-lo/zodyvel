@@ -4,42 +4,44 @@
   scrollbar-color: var(--surface-3) transparent;
 }
 
-.page-head h1 {
-  margin: 0 0 6px;
-  font-size: 22px;
-  font-weight: 650;
-}
-.page-head p {
-  margin: 0 0 22px;
-  color: var(--text-2);
-  max-width: 620px;
-}
-
-.group {
-  background: linear-gradient(180deg, var(--wa-2), transparent), var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  margin-bottom: 20px;
-  overflow: hidden;
-}
-.group > h3 {
-  margin: 0;
-  padding: 16px 18px 4px;
-  font-size: var(--fs-11);
+/* Küme: başlık kartın dışında, satırlar kartta. */
+.group-h {
+  margin: 22px 4px 8px;
+  font-size: var(--fs-14);
   font-weight: 600;
-  color: var(--text-2);
-  text-transform: uppercase;
-  letter-spacing: 0.9px;
+}
+.group {
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+}
+.group:empty {
+  display: none;
 }
 
+/* Satır: yer kalmayınca denetim alt satıra iner (uzun diller, dar pencere). */
 .row {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
+  gap: 8px 18px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 18px;
+  text-align: left;
 }
-.row + .row {
-  border-top: 1px solid var(--line);
+.row + .row::before,
+.sub + .row::before,
+.group > .sub::before,
+.more-in > .row:first-child::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: var(--line);
 }
 label.row {
   cursor: pointer;
@@ -47,79 +49,96 @@ label.row {
 .row.disabled {
   cursor: default;
 }
-.row .ic {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--text-2);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
 .row .tx {
-  flex: 1;
+  flex: 1 1 210px;
   min-width: 0;
-  display: grid;
-  gap: 2px;
 }
 .row .tx b {
+  display: block;
+  font-size: var(--fs-14);
   font-weight: 600;
-  font-size: var(--fs-13-5);
 }
 .row .tx small {
+  display: block;
   color: var(--text-3);
-  font-size: var(--fs-12);
-  /* Denetim Merkezi: uzun açıklama iki satırda kesilir; tamamı ipucunda (Settings.svelte). */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+  font-size: var(--fs-12-5);
 }
-
-/* "Gelişmiş" katlaması: nadir ayarlar kapalı gelir. Ok yalnız transform ile döner. */
-details.adv {
-  border-top: 1px solid var(--line);
+.row .tx small.help {
+  margin-top: 4px;
+  color: var(--text-2);
 }
-details.adv > summary {
-  list-style: none;
+.row .tx > .warn,
+.row .tx > .err,
+.row .tx > .ok,
+.row .tx > .link {
+  display: block;
+  margin-top: 4px;
+}
+.row .ctl {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 18px;
-  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+}
+.row.wide .ctl {
+  flex-basis: 100%;
+}
+/* Satırın altına açılan geniş içerik (liste, önizleme). */
+.group > .sub,
+.more-in > .sub {
+  position: relative;
+  padding: 12px 18px 14px;
+}
+.q {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-left: 7px;
+  border-radius: 50%;
+  background: var(--surface-3);
   color: var(--text-2);
-  font-size: var(--fs-12-5);
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 1px;
 }
-details.adv > summary::-webkit-details-marker {
-  display: none;
-}
-details.adv > summary span {
-  color: var(--text-3);
-  font-weight: 400;
-}
-details.adv > summary::after {
-  content: '';
-  margin-left: auto;
-  width: 7px;
-  height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-  transition: transform var(--t-fast) var(--ease);
-}
-details.adv[open] > summary::after {
-  transform: rotate(-135deg);
-}
-details.adv > summary:hover {
+.q:hover {
   color: var(--text);
 }
-details.adv > summary + .row,
-details.adv + .row {
-  border-top: 1px solid var(--line);
+button.golink {
+  flex-wrap: nowrap;
+  border-radius: 14px;
 }
+button.golink:hover {
+  background: var(--surface-2);
+}
+button.golink > svg {
+  color: var(--text-3);
+}
+
+/* "Diğer ayarlar (n)": ok yalnız transform ile döner. */
+.more-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 13px 18px;
+  border-radius: 14px;
+  color: var(--text-2);
+  text-align: left;
+}
+.more-btn:hover {
+  color: var(--text);
+}
+.more-btn svg {
+  transition: transform var(--t-base) var(--ease);
+}
+.more-btn.open svg {
+  transform: rotate(90deg);
+}
+
 .row .tx .warn,
 .warn {
   color: var(--amber);
@@ -135,8 +154,8 @@ details.adv + .row {
 input.switch {
   appearance: none;
   flex: none;
-  width: 38px;
-  height: 22px;
+  width: 42px;
+  height: 24px;
   margin: 0;
   border-radius: 999px;
   background: var(--surface-3);
@@ -149,8 +168,8 @@ input.switch::after {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--knob);
   transition: transform var(--t-base) var(--spring);
@@ -159,7 +178,7 @@ input.switch:checked {
   background: var(--accent);
 }
 input.switch:checked::after {
-  transform: translateX(16px);
+  transform: translateX(18px);
 }
 input.switch:disabled {
   opacity: 0.45;
@@ -172,23 +191,21 @@ button:focus-visible {
 }
 
 .btn {
-  height: 30px;
-  padding: 0 14px;
+  min-height: 32px;
+  padding: 4px 14px;
   border-radius: 9px;
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
+  background: var(--surface-3);
   color: var(--text);
   font-weight: 600;
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   flex: none;
 }
 .btn:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: color-mix(in srgb, var(--text) 9%, var(--surface-3));
 }
 .btn.primary {
   background: var(--accent);
   color: var(--on-accent);
-  border-color: transparent;
 }
 .btn.primary:hover:not(:disabled) {
   background: var(--accent-soft);
@@ -227,40 +244,64 @@ button:focus-visible {
   background: color-mix(in srgb, var(--red) 14%, transparent);
 }
 
-/* Uzun dillerde sığmayan seçenekler satırın altına iner. */
-html:not([lang='tr']) .row:has(> .seg) {
-  flex-wrap: wrap;
-}
-html:not([lang='tr']) .row:has(> .seg) > .tx {
-  flex: 1 1 200px;
-}
-html:not([lang='tr']) .seg {
-  flex-wrap: wrap;
-}
 .seg {
-  max-width: 100%;
   display: inline-flex;
-  flex: none;
-  background: var(--surface-2);
-  border-radius: 10px;
-  padding: 3px;
+  flex-wrap: wrap;
   gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg);
 }
 .seg button {
-  white-space: nowrap;
-  height: 26px;
-  padding: 0 12px;
+  min-height: 28px;
+  padding: 3px 13px;
   border-radius: 8px;
-  font-size: var(--fs-12);
   color: var(--text-2);
+  font-size: var(--fs-13);
 }
-.seg button:hover {
+.seg button:hover:not(:disabled) {
   color: var(--text);
 }
 .seg button.on {
   background: var(--surface-3);
   color: var(--text);
-  box-shadow: inset 0 1px 0 var(--wa-6);
+}
+.seg button:disabled {
+  opacity: 0.5;
+}
+
+/* Yazı kutusu, seçim listesi ve kaydırıcı. */
+input.tf,
+select.pick {
+  height: 34px;
+  max-width: 230px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-13);
+}
+select.pick option {
+  background: var(--island);
+  color: var(--text);
+}
+select.pick:disabled,
+input.tf:disabled {
+  opacity: 0.5;
+}
+input.range {
+  width: 150px;
+  accent-color: var(--accent);
+}
+.row output {
+  min-width: 52px;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .mono {
@@ -268,11 +309,6 @@ html:not([lang='tr']) .seg {
 }
 
 /* Aramadan gelinen ayarın vurgusu: yalnız opacity (animasyon bitince sınıf kalkar). */
-.row,
-.theme,
-.group {
-  position: relative;
-}
 .hit::after {
   content: '';
   position: absolute;
@@ -293,24 +329,4 @@ html:not([lang='tr']) .seg {
   100% {
     opacity: 0;
   }
-}
-
-/* Açılır seçimler: temaya uyan zemin (Windows'un gri kutusu yerine). */
-select.pick {
-  flex: none;
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
-}
-select.pick option {
-  background: var(--island);
-  color: var(--text);
-}
-select.pick:disabled {
-  opacity: 0.5;
 }

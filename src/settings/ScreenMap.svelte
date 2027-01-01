@@ -27,7 +27,7 @@
 <script lang="ts">
   // Ayarlar'daki küçük ekran modeli: takılı ekranlar, üstlerinde masaüstü widget'ları ve kenar çentiği. Yerleşim
   // kuralları masaüstüyle aynı işlevlerden gelir (widgets/layout.ts land ve nudge); burada yalnız ölçek farklıdır.
-  // Kayıt ve veri Widgets.svelte'te. Zamanlayıcı ve boşta animasyon yok; hareket yalnız transform/opacity.
+  // Kayıt ve veri Widget.svelte ve Centik.svelte'te. Zamanlayıcı ve boşta animasyon yok; hareket yalnız transform/opacity.
   import { land, nudge, toCss, type Box, type Dir, type Guide, type Landing, type Place } from '../widgets/layout';
   import { WIDGET_NAMES, type WidgetId } from '../widgets/model';
   import { WIDGET_ICONS } from '../widgets/icons';

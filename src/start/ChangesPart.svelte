@@ -1,7 +1,7 @@
 <script lang="ts">
   // Değişiklikler: commitlenmemiş ya da gönderilmemiş iş kalan depolar (hiç yoksa WidgetBody durumu yazar). Yalnız ad ve sayı; ayrıntı ve commit adada.
   import type { ChangesCard } from './cards';
-  import { onIsland } from './data.svelte';
+  import { onIsland, sd, toIsland } from './data.svelte';
 
   let { card, large }: { card: ChangesCard; large: boolean } = $props();
   const rows = $derived(card.rows.slice(0, large ? 3 : 2));
@@ -11,10 +11,10 @@
 {#if large}<h3 class="s-cut">{card.title} {card.sub}</h3>{/if}
 <div class="list" class:large>
   {#each rows as r, i (i)}
-    <button data-nav onclick={() => onIsland('github')} title="Adada aç"><span class="s-cut">{r.name}</span><em>{r.value}</em></button>
+    <button data-nav {...toIsland('github')}><span class="s-cut">{r.name}</span><em>{r.value}</em></button>
   {/each}
 </div>
-{#if large}<button class="s-btn low" data-nav onclick={() => onIsland('github')}>{more > 0 ? `${more} depo daha, adada gör` : 'Adada gör'}</button>{/if}
+{#if large && !sd.closedTabs.has('github')}<button class="s-btn low" data-nav onclick={() => onIsland('github')}>{more > 0 ? `${more} depo daha, adada gör` : 'Adada gör'}</button>{/if}
 
 <style>
   h3 {

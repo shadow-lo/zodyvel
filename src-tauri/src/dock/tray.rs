@@ -384,6 +384,12 @@ fn failed(app: &AppHandle, icon: &TrayIcon, note: &str, at: Option<(WebviewWindo
     super::menu::open(app, super::menu::View { note: note.into(), ..own_menu(icon) }, at)
 }
 
+/// Tepsi simgesinin bildirimine basıldı: simgenin sol tıkıyla aynı iş (`notif_open.rs`).
+pub fn open_by_id(app: &AppHandle, id: &str) -> Result<(), String> {
+    let icon = find(id).ok_or(tr("Uygulama bulunamadı."))?;
+    open_app(&icon, &Hold::new(app), false)
+}
+
 /// Simgenin uygulama yolu.
 pub fn path_of(id: &str) -> Option<String> {
     find(id).map(|i| i.path)

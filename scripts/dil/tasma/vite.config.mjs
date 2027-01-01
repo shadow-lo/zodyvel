@@ -52,6 +52,7 @@ export default {
   configFile: false,
   cacheDir: `${ROOT}node_modules/.vite-tasma${process.env.KAPI ?? ''}`,
   plugins: [plugin, svelte()],
+  define: { __LOGO__: 'true' },
   clearScreen: false,
   server: { host: '127.0.0.1', port: Number(process.env.KAPI ?? 1437), strictPort: true, hmr: false },
 };

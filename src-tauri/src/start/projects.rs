@@ -55,7 +55,7 @@ fn put(list: &[ProjectApps], project: &str, apps: Vec<Pin>) -> Vec<ProjectApps> 
 
 fn enabled(app: &AppHandle) -> Result<settings::Settings, String> {
     let current = apps::enabled(app)?;
-    if current.modules.agents && !current.modules.no_ai { Ok(current) } else { Err(tr("AI oturumları kapalı (Ayarlar › Modüller).").into()) }
+    if current.widget_on(crate::parts::Part::Agents) { Ok(current) } else { Err(tr("AI oturumları kapalı (Ayarlar › Yapay zekâ).").into()) }
 }
 
 fn chosen(list: &[ProjectApps], project: &str) -> Vec<Pin> {

@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { ACCESS_LEVELS, auditLine, type AuditEntry } from '../src/lib/actions';
+import { ACCESS_LEVELS, auditLine, levelLocked, type AccessState, type AuditEntry } from '../src/lib/actions';
 
 describe('erişim seviyeleri', () => {
   it('Kapalı, Düşük, Orta sırayla gelir', () => {
     expect(ACCESS_LEVELS.map(l => l.id)).toEqual(['closed', 'low', 'mid']);
     expect(ACCESS_LEVELS.every(l => l.note.length > 10)).toBe(true);
+  });
+
+  it('asistan kapalıyken erişim yalnız azaltılır; acil durdurmadan sonra yalnız Kapalı seçilir', () => {
+    const at = (level: AccessState['level'], stopped = false): AccessState => ({ level, effective: stopped ? 'closed' : level, stopped });
+    const open = (on: boolean, now: AccessState | null) => ACCESS_LEVELS.filter(l => !levelLocked(on, now, l.id)).map(l => l.id);
+    expect(open(true, at('closed'))).toEqual(['closed', 'low', 'mid']);
+    expect(open(false, at('mid'))).toEqual(['closed', 'low', 'mid']);
+    expect(open(false, at('low'))).toEqual(['closed', 'low']);
+    expect(open(false, at('mid', true))).toEqual(['closed']);
+    expect(open(false, null)).toEqual(['closed']);
   });
 
   it('denetim satırı onay yoksa onayı yazmaz', () => {

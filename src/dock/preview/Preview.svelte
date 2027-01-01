@@ -8,7 +8,7 @@
   import type { Settings } from '../../lib/types';
   import Pix from '../flyout/Pix.svelte';
   import { panelLook } from '../panel-look.svelte';
-  import { toSlot } from './slots';
+  import { onMiddle, toSlot } from './slots';
 
   type Card = { hwnd: number; title: string };
   type Show = { turn: number; key: string; name: string; cards: Card[]; cardW: number };
@@ -42,6 +42,8 @@
     const slots = [...list.querySelectorAll<HTMLElement>('[data-hwnd]')].map(el => toSlot(Number(el.dataset.hwnd), el.getBoundingClientRect(), dpr));
     void call('dock_preview_slots', { turn, slots });
   }
+  // X ve orta tuş aynı yoldan: yalnız o pencereye normal kapatma isteği (uygulama kaydetmeyi sorabilir).
+  const close = (hwnd: number) => void call('dock_preview_close', { hwnd });
   // Başka ölçekli ekrana geçince yuvalar yeniden bildirilir.
   const resized = () => show && report(show.turn);
 
@@ -68,7 +70,7 @@
   {#if show}
     <div class="cards" bind:this={list}>
       {#each show.cards as card (card.hwnd)}
-        <div class="pcard" style:width="{show.cardW}px" role="button" tabindex="-1" title={card.title || show.name} onclick={() => void call('dock_preview_focus', { hwnd: card.hwnd })} onkeydown={() => {}}>
+        <div class="pcard" style:width="{show.cardW}px" role="button" tabindex="-1" title={card.title || show.name} onclick={() => void call('dock_preview_focus', { hwnd: card.hwnd })} onkeydown={() => {}} {...onMiddle(() => close(card.hwnd))}>
           <div class="phead">
             {#if icon}<img class="ic" src={icon} alt="" draggable="false" />{:else}<b class="ic">{pinLetter(show.name)}</b>{/if}
             <span class="n">{card.title || show.name}</span>
@@ -78,7 +80,7 @@
               aria-label="Pencereyi kapat"
               onclick={e => {
                 e.stopPropagation();
-                void call('dock_preview_close', { hwnd: card.hwnd });
+                close(card.hwnd);
               }}
             >
               <Pix name="x" box={13}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></Pix>

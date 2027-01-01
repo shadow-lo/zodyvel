@@ -691,12 +691,27 @@ export interface HomePrefs {
   work: HomePiece[];
 }
 
+/** Yapılacaklar modülü açık mı. Bugün'den ayrılmadan önceki ayarda alan yok: o zaman Bugün'ün hâli geçerli. */
+export const todosOn = (m: Pick<Settings['modules'], 'today' | 'todos'>): boolean => m.todos ?? m.today;
+/** Zodymetre modülü açık mı; alan yoksa aynı kural. */
+export const metersOn = (m: Pick<Settings['modules'], 'today' | 'meters'>): boolean => m.meters ?? m.today;
+export const pinsOn = (m: Pick<Settings['modules'], 'pins'>): boolean => m.pins ?? true;
+
 export interface Settings {
   version: 1;
   /** Arayüz dili: 'auto' (Windows ile aynı) ya da lib/i18n LANGS kimliği. Eski dosyada yoksa Türkçe. */
   language?: string;
   modules: {
     agents: boolean; music: boolean; system: boolean; today: boolean; modes: boolean; agenda: boolean; brain?: boolean; phone?: boolean;
+    /** Yapılacaklar; Bugün'den ayrı açılıp kapanır. Eski ayarda yok: Bugün ne ise o (`todosOn` ile oku). */
+    todos?: boolean;
+    /** Zodymetre; Bugün'den ayrı. Eski ayarda yok: Bugün ne ise o (`metersOn` ile oku). */
+    meters?: boolean;
+    /** Modüllerin widget'ları; adada kapanınca açık kalır. Eski ayarda yok: modülün hâli (parts.ts `widgetOn` ile oku). */
+    todosWidget?: boolean; metersWidget?: boolean; musicWidget?: boolean; systemWidget?: boolean; agendaWidget?: boolean;
+    agentsWidget?: boolean; waterWidget?: boolean; weatherWidget?: boolean; githubWidget?: boolean; usageWidget?: boolean;
+    /** Sabitlenen uygulamalar adada (sekmesi ve üst çubuktaki simgeler); yoksa açık. Liste (`apps`) ve Dock etkilenmez. */
+    pins?: boolean;
     /** T1: "AI kullanmıyorum" (lib/modules.ts setNoAi). Açıkken AI modülleri kapalı ve kilitli. */
     noAi?: boolean;
     /** T1: "AI kullanmıyorum" açılmadan önce açık olan AI modülleri; anahtar geri alınınca bunlar açılır. */

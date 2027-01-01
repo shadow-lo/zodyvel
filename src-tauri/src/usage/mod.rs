@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
+use crate::parts::Part;
 use tauri::{AppHandle, Manager, State};
 
 use self::core::{Ledger, Span, Summary};
@@ -73,7 +74,7 @@ fn work(ledger: &Ledger, today: Span, days: &[Span]) -> Work {
 /// aralıkların aynısı olmalı: daha kısa aralık, panelin okunmuş eski satırlarını attırırdı.
 pub async fn work_today(app: &AppHandle, today: Span, days: Vec<Span>, still: fn() -> bool) -> Result<Option<Work>, String> {
     let settings = crate::settings::current(app);
-    if !settings.features.usage || !settings.modules.agents || settings.modules.no_ai {
+    if !settings.widget_on(Part::Usage) || !settings.widget_on(Part::Agents) {
         return Ok(None);
     }
     let since = days.iter().chain([&today]).map(|s| s.from).min().unwrap_or(today.from);

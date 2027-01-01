@@ -69,6 +69,9 @@ import {
   type TodayData,
   type TodayOp,
   type ZodyMood,
+  metersOn,
+  pinsOn,
+  todosOn,
 } from './types';
 
 export const data = $state({
@@ -495,7 +498,7 @@ function scheduleDemoTimer() {
 export async function todayApply(op: TodayOp): Promise<string | null> {
   if (!inTauri) {
     if (!data.today) return null;
-    if (op.op === 'focusStart' && !data.settings.features.focus) return 'Odak modu kapalı (Ayarlar → Özellikler).';
+    if (op.op === 'focusStart' && !data.settings.features.focus) return 'Odak modu kapalı (Ayarlar › Günlük).';
     const run = data.today.mode;
     const before = $state.snapshot(data.today.meters);
     demoTodayApply(data.today, op, Date.now());
@@ -591,16 +594,16 @@ class Context implements IslandContext {
   folded = $derived(this.#foldOn ? this.#ordered.filter(r => data.folded.includes(r.id)) : []);
   music = $derived(this.#m.music ? data.music : null);
   system = $derived(this.#m.system ? data.system : null);
-  // Bugün, Ajanda ve Modlar aynı Rust deposunda; Zodymetreler Bugün'ün, planlar Ajanda'nın, açık mod Modlar'ın.
-  today = $derived(this.#m.today || this.#m.modes || this.#m.agenda ? data.today : null);
-  meters = $derived(this.#m.today ? (data.today?.meters ?? []) : []);
+  // Bugün, Ajanda ve Modlar aynı Rust deposunda; Yapılacaklar ve Zodymetreler kendi modülünün, planlar Ajanda'nın, açık mod Modlar'ın.
+  today = $derived(this.#m.today || todosOn(this.#m) || metersOn(this.#m) || this.#m.modes || this.#m.agenda ? data.today : null);
+  meters = $derived(metersOn(this.#m) ? (data.today?.meters ?? []) : []);
   modeRun = $derived(this.#m.modes ? (data.today?.mode ?? null) : null);
   modeDef = $derived.by(() => {
     const run = this.modeRun;
     return run ? (data.today?.modes.find(d => d.id === run.id) ?? null) : null;
   });
-  // Odak aşaması modun içinde döner (Modlar modülü); Zodymetre Bugün'ün.
-  timerDone = $derived((data.timerDone?.focus ? this.#m.modes : this.#m.today) ? data.timerDone : null);
+  // Odak aşaması modun içinde döner (Modlar modülü); Zodymetre kendi modülünün.
+  timerDone = $derived((data.timerDone?.focus ? this.#m.modes : metersOn(this.#m)) ? data.timerDone : null);
   modeDone = $derived(this.#m.modes ? data.modeDone : null);
   eventDue = $derived(this.#m.agenda ? data.eventDue : null);
   battery = $derived(this.#m.system && this.#f.battery ? data.battery : null);
@@ -622,12 +625,14 @@ class Context implements IslandContext {
     const flat = themeOf(data.settings.appearance.layout).groups === 'flat';
     // Sade: sabit sıra; ajanda ve yapılacaklar Bugün ekranının içinde.
     if (themeOf(data.settings.appearance.layout).compact)
-      return compactTabs({ music: m.music, mail, today: m.today || m.agenda, zody: f.zodyChat, meters: m.today, modes: m.modes, shelf: f.shelf, github: data.settings.appearance.look === 'new' && f.sources && f.sourceGithub, pc: m.system });
+      return compactTabs({ music: m.music, mail, today: m.today || todosOn(m) || m.agenda, zody: f.zodyChat, meters: metersOn(m), modes: m.modes, shelf: f.shelf, github: data.settings.appearance.look === 'new' && f.sources && f.sourceGithub, pc: m.system, apps: pinsOn(m) });
     // Zody sohbeti modüle bağlı değil: özellik açıksa her zaman en sağda.
     // Sekmeler › Açılış ekranı "Karşılama Ekranı": karşılama AI sekmesinde durur; AI modülü kapalı olsa da sekme
     // kalır (karşılama kartları kendi modüllerine bakar, AI kartı o zaman hiç çizilmez).
     const welcome = flat && data.settings.appearance.tabsHome === 'welcome';
-    const tabs = visibleTabs({ clock, cockpit, inbox: cockpit, context: cockpit, ai: m.agents || welcome, music: m.music, today: m.today, todos: m.today, agenda: m.agenda, modes: m.modes, mail, pc: m.system, shelf: shelfOn || (flat && f.shelf), zody: f.zodyChat, meters: m.today, apps: true });
+    const tabs = visibleTabs({ clock, cockpit, inbox: cockpit, context: cockpit, ai: m.agents || welcome, music: m.music, today: m.today, todos: todosOn(m), agenda: m.agenda, modes: m.modes, mail, pc: m.system, shelf: shelfOn || (flat && f.shelf), zody: f.zodyChat, meters: metersOn(m), apps: pinsOn(m) });
+    // Bütün modüller kapalıysa ada boş kalmasın.
+    if (!tabs.length) tabs.push('apps');
     return flat ? flatTabs(m.order, tabs) : tabs;
   });
   hoverTab = $derived.by((): Tab => {

@@ -12,3 +12,18 @@ export function toSlot(hwnd: number, r: CssRect, dpr: number, inset = 1): Slot {
   const top = px(r.top + inset);
   return { hwnd, left, top, right: Math.max(left, px(r.right - inset)), bottom: Math.max(top, px(r.bottom - inset)) };
 }
+
+/** Kartta orta tuş (Windows görev çubuğu gibi). `mousedown` da durdurulur: WebView2 otomatik kaydırmayı açmasın. */
+export function onMiddle(run: () => void) {
+  const middle = (e: MouseEvent) => {
+    if (e.button !== 1) return false;
+    e.preventDefault();
+    return true;
+  };
+  return {
+    onmousedown: (e: MouseEvent) => void middle(e),
+    onauxclick: (e: MouseEvent) => {
+      if (middle(e)) run();
+    },
+  };
+}

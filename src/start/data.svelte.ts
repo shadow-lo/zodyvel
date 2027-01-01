@@ -1,6 +1,7 @@
 // Başlat menüsünün verisi. Yalnız menü açıkken ve yalnız açık modüller için okunur (model.ts `feedsOf`); kapanınca
 // dinleyiciler ve zamanlayıcı kalkar, uygulama listesi ve simgeleri bırakılır (sabitlerin simgesi kalır, sonraki açılış
 // anında çizilsin). Ada mağazası (lib/store) bilerek kullanılmaz: bu pencereye adanın bütün izinlerini açardı.
+import { NO_CLOSED } from '../lib/parts';
 import type { AskSnap } from '../lib/ask';
 import type { WinSetting } from '../lib/quick';
 import { call, callOrThrow, inTauri, on } from '../lib/ipc';
@@ -31,6 +32,8 @@ export const sd = $state({
   changes: null as Changes | null | false,
   /** Son ölçüm; yalnız Bilgisayar karosu alandayken ve menü açıkken. */
   load: null as WidgetLoad | null,
+  /** Adada kapalı sekmeler (ayarlardan): karoları adayı açmaz (`toIsland`). */
+  closedTabs: NO_CLOSED,
   /** Not karosunun metni (ayarlardan). */
   memo: '',
   /** Bütün uygulamalar; null: daha okunmadı. */
@@ -244,6 +247,12 @@ export function saveNote(text: string): Promise<boolean> {
 }
 /** "Adada gör": menü kapanır, ada ilgili sekmede açılır. */
 export const onIsland = (target: 'ai' | 'agenda' | 'todos' | 'music' | 'zody' | 'meters' | 'pc' | 'github') => run('start_island', { target }, 'Ada açılamadı.');
+
+/** Adayı açan düğmenin özellikleri; sekmesi adada kapalıysa düğme basılmaz. */
+export function toIsland(target: Parameters<typeof onIsland>[0]) {
+  const closed = sd.closedTabs.has(target);
+  return { disabled: closed, title: closed ? undefined : 'Adada aç', onclick: () => void onIsland(target) };
+}
 
 export function openSettings(page?: string): void {
   if (page) {

@@ -34,6 +34,8 @@ pub fn now_ms() -> u64 {
 pub struct AgentHub {
     state: Mutex<state::State>,
     enabled: AtomicBool,
+    /// Adada sekmesi var mı: yoksa hiçbir istek cevap için bekletilmez (`parts::sync`).
+    answers: AtomicBool,
     app: AppHandle,
     publisher: Publisher,
     /// Ayrıntısı açık oturum (`agents_watch`); yalnız onun tam hâli `agents://session` ile gider.
@@ -98,6 +100,8 @@ struct Sent {
     /// Son `agents://approval` içeriği (JSON); aynıysa yeniden gönderilmez.
     approvals: Option<String>,
     zody: Option<&'static str>,
+    /// Widget çentiğinin "bekliyor" işareti.
+    waiting: Option<bool>,
     /// Son `agents://summary` (JSON); aynı görüntü yeniden gönderilmez.
     summary: Option<String>,
     /// Son `agents://session` (oturum kimliği, JSON).
@@ -170,6 +174,15 @@ impl AgentHub {
         self.lock().snapshot().agents.into_iter().filter(|s| fits(&s.category, &s.project)).find_map(|s| s.folder)
     }
 
+    /// Adanın gördüğü: sekmesi kapalıyken oturum ve istek yoktur (hub yalnız widget için çalışıyordur).
+    fn island_view(&self, mut snapshot: Snapshot) -> Snapshot {
+        if !self.answers() {
+            snapshot.agents.clear();
+            snapshot.approvals.clear();
+        }
+        snapshot
+    }
+
     /// Çember menünün oturum satırları; modül kapalıysa boş.
     pub(crate) fn briefs(&self) -> Vec<Brief> {
         if self.enabled() { brief::briefs(&self.lock().snapshot(), now_ms()) } else { Vec::new() }
@@ -192,21 +205,26 @@ impl AgentHub {
     fn emit_snapshot(&self, sent: &mut Sent) {
         let snapshot = self.lock().snapshot();
         crate::awake::working(last_working(&snapshot));
+        let island = self.island_view(snapshot.clone());
         // Onaylar önce ve ayrı (küçük): ada kartı büyük görüntünün çözülmesini beklemez.
-        let approvals = serde_json::to_string(&snapshot.approvals).unwrap_or_default();
+        let approvals = serde_json::to_string(&island.approvals).unwrap_or_default();
         if sent.approvals.as_deref() != Some(approvals.as_str()) {
-            let _ = self.app.emit_to(crate::island::LABEL, "agents://approval", &snapshot.approvals);
+            let _ = self.app.emit_to(crate::island::LABEL, "agents://approval", &island.approvals);
             sent.approvals = Some(approvals);
         }
-        let zody = zody_state(&snapshot);
+        let waiting = zody_state(&snapshot) == "waiting";
+        if sent.waiting != Some(waiting) {
+            crate::widgets::waiting(waiting);
+            sent.waiting = Some(waiting);
+        }
+        let zody = zody_state(&island);
         if sent.zody != Some(zody) {
             let _ = self.app.emit_to(crate::island::LABEL, "zody://state", ZodyState { state: zody });
-            crate::widgets::waiting(zody == "waiting");
             sent.zody = Some(zody);
         }
         // Açık oturumun tam hâli (W4b, derin analiz 4.3): yalnız ayrıntı ekranı açıkken ve değişince.
         let watched = self.watched.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        if let Some(full) = watched.and_then(|id| snapshot.agents.iter().find(|s| s.id == id)) {
+        if let Some(full) = watched.and_then(|id| island.agents.iter().find(|s| s.id == id)) {
             let json = serde_json::to_string(full).unwrap_or_default();
             if sent.session.as_ref().is_none_or(|(id, last)| *id != full.id || *last != json) {
                 if let Ok(raw) = serde_json::value::RawValue::from_string(json.clone()) {
@@ -231,7 +249,7 @@ impl AgentHub {
         // Çember menü açıkken durum noktaları; kapalıyken satırlar hiç kurulmaz.
         crate::cember::agents_changed(&self.app, || brief::briefs(&snapshot, now_ms()));
         // Ada her olayda yalnız özeti alır (son adımlar, cevabın başı); değişmediyse hiç gönderilmez.
-        let json = serde_json::to_string(&snapshot.into_summary()).unwrap_or_default();
+        let json = serde_json::to_string(&island.into_summary()).unwrap_or_default();
         emit_json(&self.app, crate::island::LABEL, "agents://summary", json, &mut sent.summary);
         // Telefon köprüsü açıksa bağlı telefonlara değişen durum gider (kapalıyken hiçbir şey yapmaz).
         crate::phone::notify(&self.app);
@@ -245,6 +263,22 @@ impl AgentHub {
     pub(crate) fn drop_route(&self, session: &str) -> Option<(bool, Option<Place>)> {
         let state = self.lock();
         state.drop_route(session).map(|live| (live, state.window(session)))
+    }
+
+    /// Adada görünüyor ve oradan cevap verilebiliyor.
+    pub fn answers(&self) -> bool {
+        self.enabled() && self.answers.load(Ordering::Relaxed)
+    }
+
+    /// Ada sekmesi kapanınca bekleyen istekler araca bırakılır; oturumlar widget için izlenmeye devam eder.
+    pub fn set_answers(&self, answers: bool) {
+        if self.answers.swap(answers, Ordering::Relaxed) == answers {
+            return;
+        }
+        if !answers {
+            self.lock().release_requests();
+        }
+        self.publish();
     }
 
     /// Kapanınca bekleyen istekler araca bırakılır ve oturumlar silinir (modül kapalıyken hiçbir şey tutulmaz).
@@ -288,6 +322,9 @@ impl AgentHub {
         let pending = {
             let mut state = self.lock();
             state.plan_off = plan_off;
+            // Adada görünmeyen istek beklemez: araç kendi penceresinde sorar, oturumun durumu yine işlenir. Kilit
+            // içinde bakılır: sekme tam o an kapandıysa `set_answers` bu isteği de bırakır.
+            let mode = if self.answers() { mode } else { Mode::Observe };
             state.ingest(provider, mode, annotated.as_ref().unwrap_or(payload), now)
         };
         // Onay bekleyen istek hemen, diğer olaylar birleştirilerek yayılır; ikisi de bu iş parçacığını bekletmez.
@@ -390,7 +427,7 @@ impl AgentHub {
     /// Komut çıktısı, dosya içeriği, fark ve plan metni dahil değildir.
     pub(crate) fn phone_view(&self) -> zodyvel_phone_proto::proto::StateView {
         use zodyvel_phone_proto::proto::{ApprovalView, MAX_STEPS_VIEW, QuestionView, SessionView, StateView, clip};
-        if !self.enabled() {
+        if !self.answers() {
             return StateView::default();
         }
         let snap = self.lock().snapshot();
@@ -503,6 +540,7 @@ pub fn init(app: &AppHandle, enabled: bool) {
     let hub = Arc::new(AgentHub {
         state: Mutex::new(state::State::default()),
         enabled: AtomicBool::new(enabled),
+        answers: AtomicBool::new(enabled),
         app: app.clone(),
         publisher: Publisher::default(),
         watched: Mutex::new(None),
@@ -584,7 +622,8 @@ pub fn widgets_agents(window: tauri::WebviewWindow, hub: State<'_, Arc<AgentHub>
 
 #[tauri::command]
 pub fn agents_snapshot(hub: State<'_, Arc<AgentHub>>) -> Snapshot {
-    hub.lock().snapshot()
+    let snapshot = hub.lock().snapshot();
+    hub.island_view(snapshot)
 }
 
 /// Ayrıntısı açılan oturumu bildirir (`None`: ayrıntı kapandı) ve tam hâlini döndürür. Sonraki
@@ -599,7 +638,8 @@ pub fn agents_watch(hub: State<'_, Arc<AgentHub>>, id: Option<String>) -> Option
 /// Yalnız Zody durumu (ilk açılışta; sonrası `zody://state`).
 #[tauri::command]
 pub fn zody_state_now(hub: State<'_, Arc<AgentHub>>) -> &'static str {
-    zody_state(&hub.lock().snapshot())
+    let snapshot = hub.lock().snapshot();
+    zody_state(&hub.island_view(snapshot))
 }
 
 /// `note`: yalnız "revise"da (plan: "şunu değiştir"); araca kullanıcının notu olarak gider.
@@ -716,7 +756,7 @@ fn urgent<'a>(sessions: impl Iterator<Item = (&'a str, state::Status, u64)>) -> 
 #[tauri::command]
 pub fn agents_note(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, text: String, now: bool) -> Result<(), String> {
     if !crate::settings::current(&app).features.agent_notes {
-        return Err(tr("Ajana not kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Ajana not kapalı (Ayarlar › Yapay zekâ).").into());
     }
     let result = hub.lock().add_note(&session, &text, now, now_ms());
     hub.publish();
@@ -727,7 +767,7 @@ pub fn agents_note(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: Strin
 #[tauri::command]
 pub fn agents_task(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, text: String) -> Result<(), String> {
     if !crate::settings::current(&app).features.agent_notes {
-        return Err(tr("Ajana not kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Ajana not kapalı (Ayarlar › Yapay zekâ).").into());
     }
     let result = give_task(&app, &hub, &session, &text);
     hub.publish();
@@ -754,7 +794,7 @@ fn give_task(app: &AppHandle, hub: &AgentHub, session: &str, text: &str) -> Resu
 #[tauri::command]
 pub fn agents_denied_retry(app: AppHandle, hub: State<'_, Arc<AgentHub>>, session: String, id: u64) -> Result<(), String> {
     if !crate::settings::current(&app).features.agent_notes {
-        return Err(tr("Ajana not kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Ajana not kapalı (Ayarlar › Yapay zekâ).").into());
     }
     let (text, as_note) = hub.lock().retry_text(&session, id)?;
     let result = if as_note { hub.lock().add_note(&session, &text, true, now_ms()) } else { give_task(&app, &hub, &session, &text) };

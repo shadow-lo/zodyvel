@@ -45,6 +45,13 @@ describe('kural beyni', () => {
     expect(r('sesi kıs', world({ volume: { level: 40, muted: false, device: null } }))?.steps).toEqual([{ action: 'controls.volume', args: { level: 30 } }]);
   });
   it('kapalı modül söylenir, eylem yok', () => {
+    // Yapılacaklar ayrı modül: kapalıyken iş eklenmez, zamanlayıcı çalışır.
+    const split = world({ modules: { agents: true, music: true, today: true, todos: false, system: true } });
+    expect(r('yapılacak: süt al', split)?.text).toContain('Yapılacaklar modülü kapalı');
+    expect(r('25 dakika zamanlayıcı', split)?.steps?.length).toBe(2);
+    const noMeter = world({ modules: { agents: true, music: true, today: true, meters: false, system: true } });
+    expect(r('25 dakika zamanlayıcı', noMeter)?.text).toContain('Zodymetre modülü kapalı');
+    expect(r('yapılacak: süt al', noMeter)?.steps?.length).toBe(1);
     const reply = r('25 dakika zamanlayıcı', world({ modules: { agents: true, music: true, today: false, system: true } }));
     expect(reply?.steps).toBeUndefined();
     expect(reply?.tone).toBe('warn');

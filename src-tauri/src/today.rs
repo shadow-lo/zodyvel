@@ -7,9 +7,10 @@
 //! açıksa Windows'un hatırlatma sesi çalar. Modlar (`modes`, Faz 5a) aynı depoda ve aynı iş parçacığında:
 //! mod süresi ve içindeki odak döngüsü (`focus`) de yalnız bitiş anlarında uyandırır.
 //!
-//! Bugün modülü kapalıyken (Ayarlar → Modüller) çalışan Zodymetreler duraklatılır (kalan süre korunur),
-//! etkinlik hatırlatması ve ses yoktur. Modlar modülü kapalıyken açık mod biter ve mod komutları reddedilir.
-//! İkisi de kapalıyken iş parçacığı hiç uyanmaz.
+//! Zodymetre ne adada ne de bir widget'ta kullanılıyorken (`parts::sync`) çalışan Zodymetreler duraklatılır (kalan süre korunur),
+//! ses yoktur. Ajanda için de aynı kural: kullanılmıyorken etkinlik hatırlatması gelmez. Modlar modülü kapalıyken açık mod biter ve mod komutları reddedilir.
+//! Üçü de kapalıyken iş parçacığı hiç uyanmaz. Yapılacaklar için de aynı kural: kullanılmıyorken liste bellekte tutulmaz,
+//! şifreli dosyası olduğu gibi durur.
 
 mod agenda;
 mod focus;
@@ -24,6 +25,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use crate::parts::Part;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::lang::{tr, trf};
@@ -169,12 +171,17 @@ pub struct LegacyTimer {
 /// Özelliği kapalı bir değişiklik reddedilir (kapalı özellik hiçbir şey başlatmaz).
 pub fn guard(op: &Op, focus_on: bool) -> Result<(), String> {
     if matches!(op, Op::FocusStart) && !focus_on {
-        return Err(tr("Odak modu kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Odak modu kapalı (Ayarlar › Günlük).").into());
     }
     Ok(())
 }
 
-/// Değişiklik hangi modüle ait: Modlar ya da Bugün (Ayarlar → Modüller).
+/// Yapılacaklar modülünün komutu mu.
+pub fn is_todo_op(op: &Op) -> bool {
+    matches!(op, Op::AddTodo { .. } | Op::ToggleTodo { .. } | Op::RemoveTodo { .. } | Op::TagTodo { .. } | Op::ClearDone { .. })
+}
+
+/// Değişiklik hangi modüle ait: Modlar ya da öbürleri (Ayarlar → Modüller).
 pub fn is_mode_op(op: &Op) -> bool {
     matches!(
         op,
@@ -396,7 +403,7 @@ fn sort_events(events: &mut [CalEvent]) {
     events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
 }
 
-/// Ajanda komutu mu (Ajanda modülüne bağlı; diğerleri Bugün ya da Modlar).
+/// Ajanda komutu mu (Ajanda modülüne bağlı; diğerleri Yapılacaklar, Zodymetre ya da Modlar).
 pub fn is_agenda_op(op: &Op) -> bool {
     matches!(op, Op::AddEvent(_) | Op::EditEvent { .. } | Op::RemoveEvent { .. } | Op::LoopDay { .. })
 }
@@ -588,9 +595,13 @@ pub struct TodayHub {
     path: PathBuf,
     /// Yapılacaklar ayrı ve DPAPI ile şifreli dosyada (`vault`, Z6); `today.dat`'a yazılmaz.
     todos_path: PathBuf,
-    /// Yapılacaklar bellekte mi. Bugün modülü kapalıyken liste bellekte tutulmaz (`false`) ve şifreli dosyaya
+    /// Yapılacaklar bellekte mi. Yapılacaklar modülü kapalıyken liste bellekte tutulmaz (`false`) ve şifreli dosyaya
     /// dokunulmaz: Ajanda kaydı boş listeyle dosyanın üstüne yazamaz.
     todos_on: AtomicBool,
+    /// Zodymetre çalışıyor mu (adada ya da bir widget'ta kullanılıyor; `parts::sync` kurar).
+    meters_on: AtomicBool,
+    /// Plan hatırlatmaları gelir mi; aynı kural.
+    agenda_on: AtomicBool,
     data: Mutex<Today>,
     worker: Mutex<Option<thread::Thread>>,
 }
@@ -687,8 +698,10 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         today.mode = None;
     }
     let settings = crate::settings::current(app);
-    // Modül kapalıyken başlıyorsa Zodymetreler arka planda dolmasın, mod açık kalmasın.
-    if !settings.modules.today {
+    // Modül kapalıyken başlıyorsa Zodymetreler arka planda dolmasın, mod açık kalmasın. Yalnız widget'ta kullanılıyor
+    // olabilirse karar Dock okununca `parts::sync`'te verilir.
+    let meters_on = settings.part_wanted(Part::Meters);
+    if !meters_on {
         freeze(&mut today, now);
     }
     if !settings.modules.modes {
@@ -703,6 +716,8 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         path,
         todos_path,
         todos_on: AtomicBool::new(false),
+        meters_on: AtomicBool::new(meters_on),
+        agenda_on: AtomicBool::new(settings.part_wanted(Part::Agenda)),
         data: Mutex::new(today),
         worker: Mutex::new(None),
     });
@@ -719,7 +734,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 dirty = false;
             }
         }
-        if settings.modules.today {
+        if settings.modules.todos_on() {
             hub.load_todos(&mut today);
         }
         if dirty {
@@ -750,9 +765,32 @@ fn changed(app: &AppHandle, hub: &TodayHub, edit: impl FnOnce(&mut Today) -> boo
     }
 }
 
-/// Ayarlardan (Modüller → Bugün). Kapanınca Zodymetreler duraklar; iş parçacığı her durumda uyandırılır,
-/// iki modül de kapalıysa süresiz uyur, açılınca hatırlatmaları yeniden hesaplar.
-pub fn set_enabled(app: &AppHandle, on: bool) {
+/// Adada ya da bir widget'ta kullanılanlar (`parts::sync`): kullanılmayan bellekte tutulmaz, çalışmaz.
+pub fn set_needed(app: &AppHandle, todos: bool, meters: bool, agenda: bool) {
+    let Some(hub) = app.try_state::<Arc<TodayHub>>() else { return };
+    if agenda != hub.agenda_on.swap(agenda, Ordering::Relaxed) {
+        hub.wake();
+    }
+    if meters != hub.meters_on.swap(meters, Ordering::Relaxed) {
+        set_meters_enabled(app, meters);
+    }
+    if todos != hub.todos_on.load(Ordering::Relaxed) {
+        set_todos_enabled(app, todos);
+    }
+}
+
+/// `set_needed`: Zodymetre. Kapanınca Zodymetreler duraklar; iş parçacığı her durumda uyandırılır,
+/// Modlar ve Ajanda da kapalıysa süresiz uyur, açılınca hatırlatmaları yeniden hesaplar.
+fn set_meters_enabled(app: &AppHandle, on: bool) {
+    let Some(hub) = app.try_state::<Arc<TodayHub>>() else { return };
+    if !on {
+        changed(app, &hub, |today| freeze(today, now_ms()));
+    }
+    hub.wake();
+}
+
+/// `set_needed`: Yapılacaklar. Kapanınca liste bellekten atılır; şifreli dosyası silinmez, açılınca okunur.
+fn set_todos_enabled(app: &AppHandle, on: bool) {
     let Some(hub) = app.try_state::<Arc<TodayHub>>() else { return };
     if on {
         changed(app, &hub, |today| {
@@ -760,7 +798,6 @@ pub fn set_enabled(app: &AppHandle, on: bool) {
             true
         });
     } else {
-        changed(app, &hub, |today| freeze(today, now_ms()));
         // Kayıttan sonra: liste bellekten atılır, arayüz boş liste görür.
         let snapshot = {
             let mut today = hub.lock();
@@ -771,7 +808,6 @@ pub fn set_enabled(app: &AppHandle, on: bool) {
             crate::widgets::data_changed();
         }
     }
-    hub.wake();
 }
 
 /// Ayarlardan (Modüller → Modlar). Kapanınca açık mod sessizce biter (Bitiş yok, uygulamalara dokunulmaz).
@@ -781,13 +817,6 @@ pub fn set_modes_enabled(app: &AppHandle, on: bool) {
         changed(app, &hub, |today| today.mode.take().is_some());
     }
     hub.wake();
-}
-
-/// Ajanda açılıp kapanınca Bugün iş parçacığı uyanır (üçü de kapalıyken süresiz uyur; denetim D4).
-pub fn wake(app: &AppHandle) {
-    if let Some(hub) = app.try_state::<Arc<TodayHub>>() {
-        hub.wake();
-    }
 }
 
 /// Widget çentiğinin Kısayollar'ı için: bitmemiş iş sayısı ve öndeki Zodymetre'nin (bitiş anı, duruyorsa kalan ms).
@@ -986,9 +1015,9 @@ fn run(hub: Arc<TodayHub>) {
         let local = local_now();
         // Ayar yalnız uyanınca okunur (bitiş anı, etkinlik saati ya da bir değişiklik).
         let settings = crate::settings::current(&hub.app);
-        let (today_on, modes_on, agenda_on) = (settings.modules.today, settings.modules.modes, settings.modules.agenda);
-        if !today_on && !modes_on && !agenda_on {
-            // İkisi de kapalıyken hiçbir şey yapılmaz; açılınca o andan sonraki hatırlatmalar gelir.
+        let (meters_on, modes_on, agenda_on) = (hub.meters_on.load(Ordering::Relaxed), settings.modules.modes, hub.agenda_on.load(Ordering::Relaxed));
+        if !meters_on && !modes_on && !agenda_on {
+            // Üçü de kapalıyken hiçbir şey yapılmaz; açılınca o andan sonraki hatırlatmalar gelir.
             reminded = local;
             thread::park();
             continue;
@@ -1013,7 +1042,7 @@ fn run(hub: Arc<TodayHub>) {
                 && let Some(wait) = next_event_in(&today.events, local) {
                     waits.push(wait);
                 }
-            if today_on {
+            if meters_on {
                 let day = local_day();
                 for meter in today.meters.iter_mut() {
                     if meter.due(now) {
@@ -1104,14 +1133,18 @@ pub fn today_apply(hub: State<'_, Arc<TodayHub>>, op: Op) -> Result<Today, Strin
     let settings = crate::settings::current(&hub.app);
     if is_mode_op(&op) {
         if !settings.modules.modes {
-            return Err(tr("Modlar modülü kapalı (Ayarlar → Modüller).").into());
+            return Err(tr("Modlar modülü kapalı (Ayarlar › Günlük).").into());
         }
     } else if is_agenda_op(&op) {
-        if !settings.modules.agenda {
-            return Err(tr("Ajanda modülü kapalı (Ayarlar → Modüller).").into());
+        if !settings.part_wanted(Part::Agenda) {
+            return Err(tr("Ajanda modülü kapalı (Ayarlar › Günlük).").into());
         }
-    } else if !settings.modules.today {
-        return Err(tr("Bugün modülü kapalı (Ayarlar → Modüller).").into());
+    } else if is_todo_op(&op) {
+        if !hub.todos_on.load(Ordering::Relaxed) {
+            return Err(tr("Yapılacaklar modülü kapalı (Ayarlar › Günlük).").into());
+        }
+    } else if !hub.meters_on.load(Ordering::Relaxed) {
+        return Err(tr("Zodymetre modülü kapalı (Ayarlar › Günlük).").into());
     }
     let focus_on = settings.features.focus;
     guard(&op, focus_on)?;

@@ -119,12 +119,13 @@
 <style>
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 13px 14px 8px 18px;
   }
   h3 {
-    flex: 1;
+    flex: 1 1 210px;
     margin: 0;
     font-size: var(--fs-13-5);
     font-weight: 600;

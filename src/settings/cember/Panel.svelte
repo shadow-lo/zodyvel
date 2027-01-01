@@ -178,7 +178,7 @@
     flex-direction: column;
     gap: 10px;
     min-width: 0;
-    height: 460px;
+    height: 476px;
     padding: 12px;
     border-left: 1px solid var(--line);
   }

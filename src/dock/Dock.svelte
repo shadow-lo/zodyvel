@@ -158,7 +158,7 @@
     water: wd.waterOn,
     system: wd.systemOn,
     todos: wd.todosOn,
-    timer: wd.todosOn,
+    timer: wd.timerOn,
     github: true,
     calendar: wd.todayOn,
   });
@@ -522,6 +522,8 @@
     for (const it of next) {
       const old = items.find(i => i.key === it.key);
       if (old && old.name !== it.name) asked.delete(it.key);
+      // Simgesi okunamamış uygulamanın penceresi açılınca bir daha denenir (güncellenirken simgesi bir an yoktur).
+      if (old && icons[it.key] === null && old.windows.length !== it.windows.length) asked.delete(it.key);
     }
     // Kapanan uygulamanın simgesi tutulmaz; ilk seferde okunamadıysa yeniden açılınca bir daha denenir.
     for (const key of [...asked]) {

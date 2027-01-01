@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Ayarlar › Kaynaklar › Mail: bağlı Gmail hesapları (en çok MAIL_SLOTS) ve hesap ekleme formu (adres +
+  // Mesaj ve mail › Mail: bağlı Gmail hesapları (en çok MAIL_SLOTS) ve hesap ekleme formu (adres +
   // uygulama şifresi). Hepsi adada tek Mail kutucuğunda birleşir. Ekle: sourceConnect('mail', …), değiştir:
   // aynı çağrı hesabın yuvasıyla, kaldır: sourceDisconnect('mail', yuva). Şifre alanı type="password"; değer
   // gönderilir gönderilmez bileşenden silinir, Rust'ta yalnız Windows Kimlik Bilgisi Yöneticisi'ne yazılır.
@@ -7,6 +7,7 @@
   import { call } from '../../../lib/ipc';
   import { MAIL_SLOTS, type AccountLine, type SourceState } from '../../../lib/sources';
   import { sourceConnect, sourceDisconnect } from '../../../lib/sources.svelte';
+  import Row from '../../ui/Row.svelte';
 
   interface Props {
     state: SourceState;
@@ -75,8 +76,9 @@
   }
 </script>
 
-<div class="mail-setup">
-  {#if accounts.length}
+{#if accounts.length}
+  <Row id="mail.bagli-hesaplar" />
+  <div class="sub">
     <ul class="accounts">
       {#each accounts as a (a.slot)}
         <li class="who">
@@ -84,20 +86,23 @@
             <b>{a.address}</b>
             <small class:err={a.status === 'error'}>{line(a)}</small>
           </span>
-          <button class="btn" onclick={() => openForm(a.slot)} disabled={busy}>Değiştir</button>
-          <button class="btn" onclick={() => disconnect(a.slot)} disabled={busy}>Kaldır</button>
+          <button type="button" class="btn" onclick={() => openForm(a.slot)} disabled={busy}>Değiştir</button>
+          <button type="button" class="btn" onclick={() => disconnect(a.slot)} disabled={busy}>Kaldır</button>
         </li>
       {/each}
     </ul>
-    {#if editing === null}
-      {#if full}
-        <small class="hint">En çok {MAIL_SLOTS} Gmail hesabı bağlanabilir.</small>
-      {:else}
-        <button class="btn add" onclick={() => openForm('new')} disabled={busy}>+ Başka Gmail hesabı ekle</button>
-      {/if}
+  </div>
+{/if}
+<Row id="mail.hesap-ekle">
+  {#if accounts.length && editing === null}
+    {#if full}
+      <small class="hint">En çok {MAIL_SLOTS} Gmail hesabı bağlanabilir.</small>
+    {:else}
+      <button type="button" class="btn" onclick={() => openForm('new')} disabled={busy}>+ Başka Gmail hesabı ekle</button>
     {/if}
   {/if}
-
+</Row>
+<div class="sub mail-setup">
   {#if showForm}
     {#if accounts.length}
       <h4>{typeof editing === 'number' ? `${address || 'Hesap'} için yeni şifre` : 'Yeni Gmail hesabı'}</h4>
@@ -151,11 +156,12 @@
   }
   .who {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
   .who .tx {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
     display: grid;
   }
@@ -163,9 +169,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .add {
-    justify-self: start;
   }
   h4 {
     margin: 4px 0 0;
@@ -206,6 +209,7 @@
   }
   .acts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }

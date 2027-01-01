@@ -34,7 +34,7 @@
 
 <Frame id="water" back={water}>
   {#if !wd.waterOn}
-    <Hero full mood="sleep" title="Su ve mola kapalı" text="Ayarlar › Modüller'den aç." />
+    <Hero full mood="sleep" title="Su ve mola kapalı" text="Ayarlar › Günlük'ten aç." />
   {:else}
     <div class="body">
       <div class="tank"><div class="glass">{@render fill()}</div>{@render hours()}</div>

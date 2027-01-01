@@ -5,11 +5,12 @@
 // Saf veri ve fonksiyonlar (tests/modules.test.ts); Svelte içe aktarmaz.
 
 import type { Tab } from './tabs';
-import type { Settings } from './types';
+import { isPart, partOn, setWidget, widgetFlag } from './parts';
+import { metersOn, pinsOn, todosOn, type Settings } from './types';
 
 export type ModuleGroup = 'gunluk' | 'masaustu' | 'hesaplar' | 'ai';
 
-export type ModuleId = 'music' | 'today' | 'agenda' | 'modes' | 'water' | 'weather' | 'shelf' | 'system' | 'widgets' | 'dock' | 'mail' | 'github' | 'agents' | 'zodyChat' | 'brain' | 'usage';
+export type ModuleId = 'music' | 'today' | 'todos' | 'meters' | 'agenda' | 'modes' | 'water' | 'weather' | 'shelf' | 'pins' | 'system' | 'widgets' | 'dock' | 'mail' | 'github' | 'agents' | 'zodyChat' | 'brain' | 'usage';
 
 export interface ModuleRow {
   id: ModuleId;
@@ -36,12 +37,16 @@ export const MODULE_GROUPS: readonly { id: ModuleGroup; title: string }[] = [
 
 export const MODULES: readonly ModuleRow[] = [
   { id: 'music', group: 'gunluk', title: 'Müzik ve kontroller', text: 'Çalan şarkı; Wi-Fi, Bluetooth ve ses düzeyi.', icon: 'music', tabs: ['music'] },
-  { id: 'today', group: 'gunluk', title: 'Bugün ve yapılacaklar', text: 'Yapılacaklar ve Zodymetreler; veri bu bilgisayarda kalır.', icon: 'plan', tabs: ['today', 'todos', 'meters'] },
+  { id: 'today', group: 'gunluk', title: 'Bugün', text: 'Saat, sabah notu ve günün planı.', icon: 'clock', tabs: ['today'] },
+  { id: 'todos', group: 'gunluk', title: 'Yapılacaklar', text: 'İş listen. Adada kapatınca silinmez, widget\'ı çalışmaya devam eder.', icon: 'plan', tabs: ['todos'] },
+  { id: 'meters', group: 'gunluk', title: 'Zodymetre', text: 'Adlı ve renkli zamanlayıcılar. Adada kapatınca widget\'ı çalışmaya devam eder.', icon: 'timer', tabs: ['meters'] },
   { id: 'agenda', group: 'gunluk', title: 'Ajanda', text: 'Saat saat planlar ve hatırlatmalar.', icon: 'today', tabs: ['agenda'] },
   { id: 'modes', group: 'gunluk', title: 'Modlar', text: 'Çalışma, ders, uyku, oyun: bildirim süzgeci ve odak.', icon: 'moon', tabs: ['modes'] },
   { id: 'water', group: 'gunluk', title: 'Su ve mola', text: 'Arada "bir bardak su?" der; dokununca bardak sayılır.', icon: 'drop', tabs: [] },
   { id: 'weather', group: 'gunluk', title: 'Hava durumu', text: 'Seçtiğin şehrin havası (Open-Meteo); konum izni istenmez.', icon: 'sun', tabs: [] },
   { id: 'shelf', group: 'masaustu', title: 'Dosya rafı', text: 'Dosyayı adaya bırak, sonra istediğin yere sürükle.', icon: 'tray', tabs: ['shelf'] },
+  // Sekmesi (`apps`) sıradan bağımsız, hep sonda: `tabs` bu yüzden boş.
+  { id: 'pins', group: 'masaustu', title: 'Sabitlenenler', text: 'Sabitlediğin uygulamalar adada; kapatınca liste ve Dock değişmez.', icon: 'pin', tabs: [] },
   { id: 'system', group: 'masaustu', title: 'Bilgisayar', text: 'CPU, GPU ve RAM; yalnız ekrandayken ölçülür.', icon: 'pc', tabs: ['pc'] },
   { id: 'widgets', group: 'masaustu', title: 'Masaüstü widget\'ları', text: 'Saat, yapılacaklar, sistem gibi küçük kartlar masaüstünde durur.', icon: 'pc', tabs: [] },
   { id: 'dock', group: 'masaustu', title: 'Dock (deneme)', text: 'Windows görev çubuğunun yerine Zodyvel çubuğu; kapalı gelir, kapatınca eskisi geri gelir.', icon: 'pc', tabs: [] },
@@ -57,47 +62,55 @@ export const AI_MODULES: readonly ModuleId[] = MODULES.filter(m => m.ai).map(m =
 
 /** Modül açık mı? Mail ve GitHub, Kaynaklar ana anahtarına da bağlı. */
 export function isOn(s: Settings, id: ModuleId): boolean {
+  if (isPart(id)) return partOn(s, id);
   const m = s.modules;
   const f = s.features;
   switch (id) {
-    case 'music':
     case 'today':
-    case 'agenda':
     case 'modes':
-    case 'system':
-    case 'agents':
       return m[id];
+    case 'pins':
+      return pinsOn(m);
     case 'brain':
       return m.brain ?? false;
     case 'shelf':
       return f.shelf;
     case 'mail':
       return f.sources && f.sourceMail;
-    case 'github':
-      return f.sources && f.sourceGithub;
     case 'zodyChat':
       return f.zodyChat;
-    case 'water':
-      return f.water;
     case 'widgets':
       return f.widgets;
-    case 'weather':
-      return f.widgetWeather;
     case 'dock':
       // Dock'un ayarı kendi dosyasında (dock.json): Modüller sayfası `dock_get` ile okur.
       return false;
-    case 'usage':
-      return f.usage;
   }
+}
+
+/** Adada kapalı modülün widget'ı: açık, kapalı ya da (adada açıksa, widget'ı yoksa) null. AI kilitliyken sorulmaz. */
+export function widgetOnly(s: Settings, id: ModuleId): 'on' | 'off' | null {
+  if (!isPart(id) || partOn(s, id) || (noAi(s) && AI_MODULES.includes(id))) return null;
+  return widgetFlag(s, id) ? 'on' : 'off';
 }
 
 /** Modülü aç/kapat (ayar kopyası üzerinde; kaydetmeyi çağıran yapar). */
 export function setOn(s: Settings, id: ModuleId, on: boolean): void {
   const m = s.modules;
   const f = s.features;
+  // Adada kapatmak widget'ı kapatmaz; açmak ikisini de açar.
+  if (isPart(id)) setWidget(s, id, on || widgetFlag(s, id));
   switch (id) {
-    case 'music':
     case 'today':
+      // Eski ayarda Yapılacaklar ve Zodymetre alanı yok: Bugün değişince onlar da değişmesin.
+      for (const part of ['todos', 'meters'] as const) setWidget(s, part, widgetFlag(s, part));
+      m.todos = todosOn(m);
+      m.meters = metersOn(m);
+      m.today = on;
+      return;
+    case 'music':
+    case 'todos':
+    case 'meters':
+    case 'pins':
     case 'agenda':
     case 'modes':
     case 'system':
@@ -159,9 +172,12 @@ export function setNoAi(s: Settings, value: boolean): void {
   }
 }
 
-/** Kullanıcının sırasıyla modüller; sırada olmayan (yeni eklenen) modül varsayılan yerinde, sonda kalır. */
+/** Kullanıcının sırasıyla modüller; sırada olmayan (yeni eklenen) modül varsayılan yerinde, sonda kalır. Bugün'den
+ *  ayrılan Yapılacaklar ve Zodymetre, eski sırada Bugün'ün hemen arkasındadır. */
 export function ordered(order: readonly string[] | undefined, rows: readonly ModuleRow[] = MODULES): ModuleRow[] {
   const at = new Map((order ?? []).map((id, i) => [id, i]));
+  const today = at.get('today');
+  if (today !== undefined) for (const [id, by] of [['todos', 0.3], ['meters', 0.6]] as const) if (!at.has(id)) at.set(id, today + by);
   const rank = (r: ModuleRow, i: number) => at.get(r.id) ?? order!.length + i;
   return rows
     .map((r, i) => ({ r, k: order ? rank(r, i) : i }))
@@ -193,5 +209,19 @@ export function orderedTabs(order: readonly string[] | undefined, all: readonly 
   return [...tabs.filter(t => all.includes(t)), ...rest];
 }
 
-/** Ayarlar menüsünde "AI kullanmıyorum" açıkken gizlenen sayfalar. */
-export const AI_PAGES = ['zody', 'isler'] as const;
+/** Yapay zekâ kapalıyken açılmayan ayar sayfaları (Settings.svelte onların yerine Yapay zekâ sayfasını açar). */
+export const AI_PAGES = ['limit', 'zody', 'isler'] as const;
+
+/** Sekmesi olan modülü adadaki sırada `to` yerine taşır (küme sınırı yok); sekmesi olmayanlar yerinde kalır. Yeni tam
+ *  sırayı döndürür. */
+export function moveTab(order: readonly string[] | undefined, id: ModuleId, to: number): ModuleId[] {
+  const all = ordered(order);
+  const tabs = all.filter(r => r.tabs.length).map(r => r.id);
+  const from = tabs.indexOf(id);
+  if (from >= 0) {
+    tabs.splice(from, 1);
+    tabs.splice(Math.max(0, Math.min(tabs.length, to)), 0, id);
+  }
+  let k = 0;
+  return all.map(r => (r.tabs.length ? tabs[k++]! : r.id));
+}

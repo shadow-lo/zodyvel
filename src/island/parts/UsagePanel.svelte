@@ -31,7 +31,7 @@
     {#if onclose}<button class="x" onclick={onclose} aria-label="Kapat">×</button>{/if}
   </header>
   {#if !data.settings.features.usage}
-    <p class="none">Kullanım özeti kapalı (Ayarlar → Özellikler).</p>
+    <p class="none">Kullanım özeti kapalı (Ayarlar › Limit ve kullanım).</p>
   {:else if !s}
     <p class="none">Claude kayıtları okunuyor…</p>
   {:else if !s.week.messages && !s.lastWeek.messages}

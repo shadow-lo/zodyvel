@@ -45,15 +45,16 @@ impl Drop for Com {
 /// Kabuk öğesinin (`shell:AppsFolder\<AUMID>`, .lnk ya da dosya yolu) simgesi, data:image/png. Kabuğun görüntü
 /// fabrikası kısayol okunu eklemez (ok, Gezgin'in görünümünde ayrıca çizilir). Bulunamazsa None.
 pub fn item_icon_url(parsing_name: &str) -> Option<String> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     let key = parsing_name.to_lowercase();
     let cache = CACHE.get_or_init(Default::default);
     if let Some(hit) = cache.lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
-        return hit.clone();
+        return Some(hit.clone());
     }
-    let url = item_icon_fresh(parsing_name);
+    // Bulunamayan simge saklanmaz: Mağaza uygulaması güncellenirken bir an yoktur, sonra yeniden sorulunca gelir.
+    let url = item_icon_fresh(parsing_name)?;
     cache.lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
-    url
+    Some(url)
 }
 
 /// `item_icon_url`, ama saklamadan: uzun listelerin simgeleri burada birikmesin (Başlat menüsü).
@@ -69,16 +70,123 @@ pub fn item_png(parsing_name: &str) -> Option<Vec<u8>> {
     Some(crate::apps::png_rgba(w, h, &rgba))
 }
 
-fn item_rgba(parsing_name: &str) -> Option<(u32, u32, Vec<u8>)> {
+type Image = (u32, u32, Vec<u8>);
+
+/// Windows bazı uygulamalar için simge yerine saydam bir kare verir (Minecraft Launcher'ın Mağaza sürümü: kendi görev
+/// çubuğunda da boş görünür). Böyle bir kare "simge yok" sayılır; sırayla öbür boyutlar, paketin kendi logosu ve
+/// uygulamanın dosyası denenir.
+fn item_rgba(parsing_name: &str) -> Option<Image> {
     let _com = Com::init();
+    let drawn = |image: &Image| !blank(&image.2);
+    let factory = unsafe { SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(&HSTRING::from(parsing_name), None) }.ok();
+    factory
+        .and_then(|f| [PX, 256, 48].into_iter().find_map(|px| shell_image(&f, px).filter(drawn)))
+        .or_else(|| package_logo(crate::apps::store_aumid(parsing_name)?).filter(drawn))
+        .or_else(|| {
+            let exe = link_target(parsing_name)?;
+            crate::apps::own_icon_rgba(&exe, PX).map(|rgba| (PX as u32, PX as u32, rgba)).filter(drawn)
+        })
+}
+
+/// Bayraksız boyut "sığacak şekilde küçült" demek: en çok `px`×`px`.
+fn shell_image(factory: &IShellItemImageFactory, px: i32) -> Option<Image> {
     unsafe {
-        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(parsing_name), None).ok()?;
-        // Bayraksız boyut "sığacak şekilde küçült" demek: en çok PX×PX.
-        let bitmap = factory.GetImage(SIZE { cx: PX, cy: PX }, SIIGBF_ICONONLY).ok()?;
+        let bitmap = factory.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY).ok()?;
         let pixels = read_bitmap(bitmap);
         let _ = DeleteObject(HGDIOBJ(bitmap.0));
         pixels
     }
+}
+
+/// Görünen pikseli yok denecek kadar az (200'de 1'in altı) olan resim boştur.
+pub fn blank(rgba: &[u8]) -> bool {
+    let seen = rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 16).count();
+    seen == 0 || seen * 200 < rgba.len() / 4
+}
+
+/// Mağaza paketinin kendi logosu (paket bildirimindeki resim; ağa çıkılmaz).
+fn package_logo(aumid: &str) -> Option<Image> {
+    use windows::ApplicationModel::AppInfo;
+    use windows::Foundation::Size;
+    use windows::Storage::Streams::DataReader;
+    /// Bozuk pakette belleği doldurmasın.
+    const MAX_BYTES: u64 = 4 * 1024 * 1024;
+    let info = AppInfo::GetFromAppUserModelId(&HSTRING::from(aumid)).ok()?.DisplayInfo().ok()?;
+    [PX as f32, 44.0].into_iter().find_map(|px| {
+        let stream = info.GetLogo(Size { Width: px, Height: px }).ok()?.OpenReadAsync().ok()?.join().ok()?;
+        let size = stream.Size().ok().filter(|s| (1..=MAX_BYTES).contains(s))? as u32;
+        let reader = DataReader::CreateDataReader(&stream).ok()?;
+        let read = reader.LoadAsync(size).ok()?.join().ok()?;
+        let mut bytes = vec![0u8; read as usize];
+        reader.ReadBytes(&mut bytes).ok()?;
+        decode_png(&bytes).filter(|image| !blank(&image.2))
+    })
+}
+
+fn decode_png(bytes: &[u8]) -> Option<Image> {
+    const MAX_SIDE: u32 = 1024;
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    if reader.info().width > MAX_SIDE || reader.info().height > MAX_SIDE {
+        return None;
+    }
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(frame.buffer_size());
+    let rgba = match frame.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::GrayscaleAlpha => buf.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        _ => return None,
+    };
+    Some((frame.width, frame.height, rgba))
+}
+
+/// Başlat menüsü öğesinin açtığı, bu bilgisayardaki .exe (System.Link.TargetParsingPath).
+fn link_target(parsing_name: &str) -> Option<String> {
+    use windows::Win32::UI::Shell::IShellItem2;
+    const TARGET: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xB9B4B3FC_2B51_4A42_B5D8_324146AFCF25), pid: 2 };
+    let path = unsafe {
+        let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(parsing_name), None).ok()?;
+        let raw = item.GetString(&TARGET).ok()?;
+        let path = raw.to_string().ok();
+        CoTaskMemFree(Some(raw.0 as *const _));
+        path?
+    };
+    (path.to_ascii_lowercase().ends_with(".exe") && !path.starts_with(r"\\") && crate::apps::is_program(&path)).then_some(path)
+}
+
+/// Pencerenin kendi simgesi (başlık çubuğundaki), data:image/png. Saklanmaz. Donmuş pencere bekletmez.
+pub fn window_icon_url(hwnd: u64) -> Option<String> {
+    use base64::Engine;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GCLP_HICON, GetClassLongPtrW, HICON, ICON_BIG, ICON_SMALL2, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETICON,
+    };
+    let hwnd = HWND(hwnd as *mut _);
+    let ask = |kind: u32| {
+        let mut out = 0usize;
+        unsafe { SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut out)) };
+        out
+    };
+    // Simge pencerenin malıdır, burada yok edilmez.
+    let draw = |raw: usize| (raw != 0).then(|| unsafe { crate::apps::icon_rgba(HICON(raw as *mut _), PX) }).flatten().filter(|p| !blank(p));
+    let rgba = draw(ask(ICON_BIG)).or_else(|| draw(unsafe { GetClassLongPtrW(hwnd, GCLP_HICON) })).or_else(|| draw(ask(ICON_SMALL2)))?;
+    let png = crate::apps::png_rgba(PX as u32, PX as u32, &rgba);
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+}
+
+/// Başka programları çalıştıran süreç: dosyasının simgesi uygulamanınki değildir (Minecraft oyunu `javaw.exe`'dir).
+pub fn runs_others(exe: &str) -> bool {
+    let file = exe.rsplit(['\\', '/']).next().unwrap_or_default();
+    ["javaw.exe", "java.exe", "pythonw.exe", "python.exe"].iter().any(|h| file.eq_ignore_ascii_case(h))
+}
+
+/// Kurulu paketin içindeki program mı? Xbox oyunları `WindowsApps` yerine seçilen klasöre kurulur
+/// (`C:\XboxGames\<ad>\Content`); paketin bildirimi exe'nin yanında ya da birkaç klasör yukarıdadır.
+pub fn in_package(exe: &str, exists: impl Fn(&std::path::Path) -> bool) -> bool {
+    exe.to_lowercase().contains(r"\windowsapps\")
+        || std::path::Path::new(exe).ancestors().skip(1).take(4).any(|dir| exists(&dir.join("AppxManifest.xml")) || exists(&dir.join("MicrosoftGame.config")))
 }
 
 /// 32 bit DIB'i RGBA olarak okur (kabuk önceden çarpılmış alfa verir; `bgra_to_rgba` düzeltir). En çok 256×256.
@@ -256,34 +364,42 @@ pub fn package_aumid(hwnd: u64) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
+/// Başlat menüsündeki kısayollar (kullanıcının ve ortak klasörün).
+pub fn start_menu_links() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for var in ["APPDATA", "ProgramData"] {
+        let Some(base) = std::env::var_os(var) else { continue };
+        let mut stack = vec![std::path::PathBuf::from(base).join(r"Microsoft\Windows\Start Menu\Programs")];
+        let mut seen = 0;
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                seen += 1;
+                if seen > 4000 {
+                    break;
+                }
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+                    out.push(path);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Başlat menüsü kısayollarından exe → AUMID (Chrome gibi uygulamalar kimliğini pencereye değil kısayola yazar).
 /// İlk çağrıda bir kez taranır.
 pub fn start_menu_aumid(exe: &str) -> Option<String> {
     static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     let map = MAP.get_or_init(|| {
         let mut map = HashMap::new();
-        let roots = [("APPDATA", r"Microsoft\Windows\Start Menu\Programs"), ("ProgramData", r"Microsoft\Windows\Start Menu\Programs")];
-        for (var, sub) in roots {
-            let Some(base) = std::env::var_os(var) else { continue };
-            let mut stack = vec![std::path::PathBuf::from(base).join(sub)];
-            let mut seen = 0;
-            while let Some(dir) = stack.pop() {
-                let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-                for entry in entries.flatten() {
-                    seen += 1;
-                    if seen > 4000 {
-                        break;
-                    }
-                    let path = entry.path();
-                    if path.is_dir() {
-                        stack.push(path);
-                    } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
-                        let info = link_info(&path.to_string_lossy());
-                        if let (Some(target), Some(aumid)) = (info.target, info.aumid) {
-                            map.entry(target.to_lowercase()).or_insert(aumid);
-                        }
-                    }
-                }
+        for path in start_menu_links() {
+            let info = link_info(&path.to_string_lossy());
+            if let (Some(target), Some(aumid)) = (info.target, info.aumid) {
+                map.entry(target.to_lowercase()).or_insert(aumid);
             }
         }
         map
@@ -294,4 +410,84 @@ pub fn start_menu_aumid(exe: &str) -> Option<String> {
 /// Bu iş parçacığında COM (tek iş parçacıklı daire); düşünce bırakılır. Zaten açıksa dokunmaz.
 pub fn com() -> Com {
     Com::init()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(side: usize, seen: usize) -> Vec<u8> {
+        (0..side * side).flat_map(|i| [9, 9, 9, if i < seen { 255 } else { 0 }]).collect()
+    }
+
+    #[test]
+    fn transparent_picture_is_no_icon() {
+        assert!(blank(&square(96, 0)));
+        assert!(blank(&square(96, 5)), "birkaç nokta da boş sayılır");
+        assert!(!blank(&square(96, 96)), "ince çizgi simgedir");
+        assert!(blank(&[]));
+    }
+
+    #[test]
+    fn package_logo_formats() {
+        let encode = |color, data: &[u8]| {
+            let mut out = Vec::new();
+            let mut enc = png::Encoder::new(&mut out, 1, 1);
+            enc.set_color(color);
+            enc.write_header().unwrap().write_image_data(data).unwrap();
+            out
+        };
+        assert_eq!(decode_png(&encode(png::ColorType::Rgb, &[1, 2, 3])), Some((1, 1, vec![1, 2, 3, 255])));
+        assert_eq!(decode_png(&encode(png::ColorType::Rgba, &[1, 2, 3, 4])), Some((1, 1, vec![1, 2, 3, 4])));
+        assert_eq!(decode_png(&encode(png::ColorType::Grayscale, &[7])), Some((1, 1, vec![7, 7, 7, 255])));
+        assert_eq!(decode_png(b"bozuk"), None);
+    }
+
+    #[test]
+    fn xbox_folder_is_a_package() {
+        let config = std::path::Path::new(r"D:\Oyunlar\Minecraft Launcher\Content\MicrosoftGame.config");
+        assert!(in_package(r"D:\Oyunlar\Minecraft Launcher\Content\Minecraft.exe", |p| p == config));
+        assert!(in_package(r"C:\Program Files\WindowsApps\X_1\x.exe", |_| false));
+        assert!(!in_package(r"C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe", |_| false));
+        assert!(!in_package("", |_| false));
+    }
+
+    #[test]
+    fn game_runs_inside_java() {
+        assert!(runs_others(r"C:\L\runtime\bin\JAVAW.exe"));
+        assert!(!runs_others(r"C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe"));
+    }
+
+    #[test]
+    #[ignore = "canlı: bu bilgisayardaki uygulamaların simgelerini okur, hiçbir şey açmaz"]
+    fn live_fallbacks() {
+        let apps = crate::start::apps::read();
+        let (mut store, mut logos, mut desktop, mut own) = (0, 0, 0, 0);
+        let mut empty = Vec::new();
+        let _com = com();
+        for app in &apps {
+            let name = format!(r"shell:AppsFolder\{}", app.id);
+            if item_rgba(&name).is_none() {
+                empty.push(app.name.clone());
+            }
+            if app.id.contains('!') {
+                store += 1;
+                match package_logo(&app.id) {
+                    Some(_) => logos += 1,
+                    None => println!("logosuz: {}", app.id),
+                }
+            } else if let Some(exe) = link_target(&name) {
+                desktop += 1;
+                own += usize::from(crate::apps::own_icon_rgba(&exe, PX).is_some_and(|p| !blank(&p)));
+            }
+        }
+        println!("{} uygulama; Mağaza {logos}/{store} logo, masaüstü {own}/{desktop} dosya simgesi; boş: {empty:?}", apps.len());
+        for hwnd in crate::dock::winwatch::windows_with_exe().into_iter().filter(|(_, e)| !e.to_lowercase().contains(r"\windows\")) {
+            if let Some(url) = window_icon_url(hwnd.0) {
+                println!("pencere simgesi: {} ({} bayt)", hwnd.1.rsplit('\\').next().unwrap_or_default(), url.len());
+            }
+        }
+        assert!(empty.is_empty());
+        assert!(logos * 10 >= store * 9);
+    }
 }

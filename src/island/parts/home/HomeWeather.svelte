@@ -26,7 +26,7 @@
     };
   });
   const kind = $derived(wx ? wxKind(wx.code, wx.isDay) : 'cloud');
-  const openPage = () => void call('open_settings', { page: 'ozellikler' });
+  const openPage = () => void call('open_settings', { page: 'gunluk' });
 </script>
 
 {#if inTauri && !city}

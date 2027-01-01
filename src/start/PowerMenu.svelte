@@ -1,15 +1,15 @@
 <script lang="ts">
-  // Güç menüsü: Kilitle, Uyku, Yeniden başlat, Kapat; Dock açıksa üstte "Dock’u kapat". Bir şey kapatanlar ikinci tıklama
-  // ister (model.ts pressPower); çift tıklama ve basılı tutulan Enter onay sayılmaz. Dışarı tıklama ve Esc kapatır.
+  // Güç menüsü: Kilitle, Uyku, Hazırda beklet (Windows'ta açıksa), Oturumu kapat, Yeniden başlat, Kapat; Dock açıksa
+  // üstte "Dock’u kapat". Bir şey kapatanlar ikinci tıklama ister (model.ts pressPower); çift tıklama ve basılı tutulan Enter onay sayılmaz. Dışarı tıklama ve Esc kapatır.
   import { onMount } from 'svelte';
   import { play } from '../dock/flip';
   import type { MotionLevel } from '../lib/motion';
   import { powerItems, pressPower, type Armed, type PowerId } from './model';
   import StartIcon from './StartIcon.svelte';
 
-  let { motion, dockOn, onrun, onclose }: { motion: MotionLevel; dockOn: boolean; onrun: (id: PowerId) => void; onclose: () => void } = $props();
+  let { motion, dockOn, hibernate, onrun, onclose }: { motion: MotionLevel; dockOn: boolean; hibernate: boolean; onrun: (id: PowerId) => void; onclose: () => void } = $props();
 
-  const ICON = { dock: 'dock', lock: 'lock', sleep: 'sleep', restart: 'restart', shutdown: 'power' } as const;
+  const ICON = { dock: 'dock', lock: 'lock', sleep: 'sleep', hibernate: 'hibernate', signout: 'signout', restart: 'restart', shutdown: 'power' } as const;
   let el = $state<HTMLElement>();
   let armed = $state<Armed>(null);
 
@@ -52,12 +52,12 @@
 <svelte:window onpointerdown={outside} />
 
 <div class="menu" bind:this={el} role="menu" tabindex="-1" aria-label="Güç" {onkeydown}>
-  {#each powerItems(dockOn) as p (p.id)}
+  {#each powerItems(dockOn, hibernate) as p (p.id)}
     {@const ready = armed?.id === p.id}
     <button role="menuitem" class:dock={p.id === 'dock'} class:armed={ready} onclick={() => press(p.id)}>
       <StartIcon name={ICON[p.id]} />
       {#if p.id === 'dock'}
-        <span>{p.name}{#if ready}<small role="status">Yine tıkla. Geri açmak için: Ayarlar › Widget ve Dock</small>{/if}</span>
+        <span>{p.name}{#if ready}<small role="status">Yine tıkla. Geri açmak için: Ayarlar › Dock</small>{/if}</span>
       {:else}
         <span>{p.name}</span>{#if ready}<em role="status">Yine tıkla</em>{/if}
       {/if}

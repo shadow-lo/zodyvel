@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_MODULES, MODULE_GROUPS, MODULES, isOn, move, noAi, ordered, orderedTabs, setNoAi, setOn } from '../src/lib/modules';
+import { AI_MODULES, MODULE_GROUPS, MODULES, isOn, move, moveTab, noAi, ordered, orderedTabs, setNoAi, setOn } from '../src/lib/modules';
 import { TAB_IDS } from '../src/lib/tabs';
 import { defaultSettings, type Settings } from '../src/lib/types';
 
@@ -59,9 +59,43 @@ describe('modüller', () => {
   it('taşıma yalnız kendi grubunda; diğer gruplar yerinde', () => {
     const next = move(undefined, 'modes', 0);
     const gun = next.filter(id => MODULES.find(m => m.id === id)!.group === 'gunluk');
-    expect(gun).toEqual(['modes', 'music', 'today', 'agenda', 'water', 'weather']);
+    expect(gun).toEqual(['modes', 'music', 'today', 'todos', 'meters', 'agenda', 'water', 'weather']);
     expect(next.filter(id => MODULES.find(m => m.id === id)!.group === 'ai')).toEqual(['agents', 'zodyChat', 'brain', 'usage']);
     expect(move(next, 'modes', 99).filter(id => MODULES.find(m => m.id === id)!.group === 'gunluk').at(-1)).toBe('modes');
+  });
+
+  it('Bugün, Yapılacaklar ve Zodymetre ayrı kapanır; eski ayarda üçü aynı', () => {
+    const s = fresh();
+    delete s.modules.todos;
+    delete s.modules.meters;
+    s.modules.today = false;
+    expect([isOn(s, 'todos'), isOn(s, 'meters')]).toEqual([false, false]);
+    s.modules.today = true;
+    expect([isOn(s, 'todos'), isOn(s, 'meters')]).toEqual([true, true]);
+    setOn(s, 'today', false);
+    expect([isOn(s, 'today'), isOn(s, 'todos'), isOn(s, 'meters')]).toEqual([false, true, true]);
+    setOn(s, 'today', true);
+    setOn(s, 'todos', false);
+    expect([isOn(s, 'today'), isOn(s, 'todos'), isOn(s, 'meters')]).toEqual([true, false, true]);
+    setOn(s, 'meters', false);
+    expect([isOn(s, 'today'), isOn(s, 'todos'), isOn(s, 'meters')]).toEqual([true, false, false]);
+  });
+
+  it('Sabitlenenler adadan kalkar, liste kalır', () => {
+    const s = fresh();
+    expect(isOn(s, 'pins')).toBe(true);
+    const apps = structuredClone(s.apps);
+    setOn(s, 'pins', false);
+    expect(isOn(s, 'pins')).toBe(false);
+    expect(s.apps).toEqual(apps);
+  });
+
+  it("eski sıra bozulmaz: Yapılacaklar ve Zodymetre Bugün'ün arkasında kalır, taşınınca kendi yerine gider", () => {
+    const old = ['agenda', 'today', 'music', 'modes', 'water', 'weather'];
+    expect(ordered(old).slice(0, 5).map(r => r.id)).toEqual(['agenda', 'today', 'todos', 'meters', 'music']);
+    expect(orderedTabs(old, TAB_IDS).slice(0, 5)).toEqual(['agenda', 'today', 'todos', 'meters', 'music']);
+    expect(orderedTabs(undefined, TAB_IDS).slice(0, 5)).toEqual(['music', 'today', 'todos', 'meters', 'agenda']);
+    expect(orderedTabs(move(old, 'todos', 0), TAB_IDS).slice(0, 4)).toEqual(['todos', 'agenda', 'today', 'meters']);
   });
 
   it('sekme sırası modül sırasını izler, kalan sekmeler sonda', () => {
@@ -69,5 +103,20 @@ describe('modüller', () => {
     expect(tabs[0]).toBe('agenda');
     expect(new Set(tabs)).toEqual(new Set(TAB_IDS));
     expect(tabs.slice(-2)).toEqual(['clock', 'apps']);
+  });
+
+  it('sekme taşıma küme sınırı tanımaz; sekmesi olmayan modül yerinde kalır', () => {
+    const before = MODULES.map(m => m.id);
+    const next = moveTab(undefined, 'agents', 0);
+    expect(orderedTabs(next, TAB_IDS).slice(0, 2)).toEqual(['ai', 'cockpit']);
+    expect([...next].sort()).toEqual([...before].sort());
+    for (const m of MODULES.filter(x => !x.tabs.length)) expect(next.indexOf(m.id)).toBe(before.indexOf(m.id));
+  });
+
+  it('sekme taşıma: sınır dışı sona ya da başa oturur, sekmesiz modül taşınmaz', () => {
+    const tabs = (order: string[]) => ordered(order).filter(m => m.tabs.length).map(m => m.id);
+    expect(tabs(moveTab(undefined, 'music', 99)).at(-1)).toBe('music');
+    expect(tabs(moveTab(undefined, 'mail', -1))[0]).toBe('mail');
+    expect(moveTab(undefined, 'water', 0)).toEqual(MODULES.map(m => m.id));
   });
 });

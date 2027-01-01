@@ -46,6 +46,10 @@
     <rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />
   {:else if name === 'sleep'}
     <path d="M19.5 14.6A7.8 7.8 0 1 1 9.4 4.5a6.2 6.2 0 0 0 10.1 10.1Z" />
+  {:else if name === 'hibernate'}
+    <path d="M12 3.5v17M4.6 7.8l14.8 8.4M19.4 7.8 4.6 16.2M9.7 4.8 12 7.1l2.3-2.3M9.7 19.2 12 16.9l2.3 2.3" />
+  {:else if name === 'signout'}
+    <path d="M13.5 4.5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h6.5M10 12h10M16.5 8.5 20 12l-3.5 3.5" />
   {:else if name === 'restart'}
     <path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5" />
   {:else if name === 'check'}

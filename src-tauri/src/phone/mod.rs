@@ -273,7 +273,7 @@ impl Host for AppHost {
 
     fn act(&self, _device: &str, a: Action) -> Result<(), String> {
         let hub = self.agents();
-        if !hub.enabled() {
+        if !hub.answers() {
             return Err("AI modülü kapalı.".into());
         }
         // Yalnız şu an telefona gösterilen onay/soru kararlanabilir (Codex soruları, yalnız-izle kayıtları dışarıda).

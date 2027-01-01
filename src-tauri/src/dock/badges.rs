@@ -133,19 +133,37 @@ pub fn score(app: &str, aumid: &str, c: &Candidate) -> u8 {
     best
 }
 
+/// Bildirime en çok uyan düğme ve puanı; eşitlikte listedeki ilk düğme (saf).
+fn best<'a>(app: &str, aumid: &str, candidates: &'a [Candidate]) -> Option<(u8, &'a Candidate)> {
+    candidates.iter().map(|c| (score(app, aumid, c), c)).filter(|(s, _)| *s > 0).fold(None, |acc: Option<(u8, &Candidate)>, (s, c)| match acc {
+        Some((bs, _)) if bs >= s => acc,
+        _ => Some((s, c)),
+    })
+}
+
+fn candidates() -> Vec<Candidate> {
+    super::winwatch::items()
+        .into_iter()
+        .map(|i| {
+            let (exe, aumid) = super::winwatch::source(&i.key).unwrap_or_default();
+            Candidate { key: i.key, name: i.name, exe, aumid }
+        })
+        .collect()
+}
+
+/// Bildirimi gönderen uygulamanın açık pencereleri. Yalnız kimliği ya da adı tam uyan: benzer addaki başka bir
+/// uygulama öne getirilmesin.
+pub fn windows_of(app: &str, aumid: &str) -> Vec<u64> {
+    let all = candidates();
+    let key = best(app, aumid, &all).filter(|(s, _)| *s >= 3).map(|(_, c)| c.key.clone());
+    key.and_then(|k| super::winwatch::item(&k)).map(|i| i.windows).unwrap_or_default()
+}
+
 /// Düğme anahtarı → bildirim sayısı. `notifs`: (uygulama adı, AUMID). Eşit puanda listedeki ilk düğme.
 pub fn counts(notifs: &[(String, String)], candidates: &[Candidate]) -> HashMap<String, u32> {
     let mut out: HashMap<String, u32> = HashMap::new();
     for (app, aumid) in notifs {
-        let best = candidates
-            .iter()
-            .map(|c| (score(app, aumid, c), c))
-            .filter(|(s, _)| *s > 0)
-            .fold(None::<(u8, &Candidate)>, |acc, (s, c)| match acc {
-                Some((bs, _)) if bs >= s => acc,
-                _ => Some((s, c)),
-            });
-        if let Some((_, c)) = best {
+        if let Some((_, c)) = best(app, aumid, candidates) {
             *out.entry(c.key.clone()).or_default() += 1;
         }
     }
@@ -170,14 +188,7 @@ pub async fn dock_badges(app: AppHandle) -> Result<Badges, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let Ok(list) = notifs::list() else { return Badges { live: live(), counts: HashMap::new() } };
         let pairs: Vec<(String, String)> = list.into_iter().map(|n| (n.app, n.aumid)).collect();
-        let candidates: Vec<Candidate> = super::winwatch::items()
-            .into_iter()
-            .map(|i| {
-                let (exe, aumid) = super::winwatch::source(&i.key).unwrap_or_default();
-                Candidate { key: i.key, name: i.name, exe, aumid }
-            })
-            .collect();
-        Badges { live: live(), counts: counts(&pairs, &candidates) }
+        Badges { live: live(), counts: counts(&pairs, &candidates()) }
     })
     .await
     .map_err(|e| e.to_string())

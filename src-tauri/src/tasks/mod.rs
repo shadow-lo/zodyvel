@@ -80,11 +80,11 @@ pub fn init(app: &AppHandle) {
 
 fn enabled(app: &AppHandle) -> Result<(), String> {
     if !crate::settings::current(app).features.new_task {
-        return Err(tr("Yeni görev kapalı (Ayarlar → Özellikler).").into());
+        return Err(tr("Yeni görev kapalı (Ayarlar › Yapay zekâ).").into());
     }
     let agents = app.state::<Arc<AgentHub>>();
-    if !agents.enabled() {
-        return Err(tr("AI modülü kapalı (Ayarlar → Modüller).").into());
+    if !agents.answers() {
+        return Err(tr("AI modülü kapalı (Ayarlar › Yapay zekâ).").into());
     }
     Ok(())
 }
