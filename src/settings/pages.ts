@@ -4,7 +4,7 @@
 import type { IconName } from './Icon.svelte';
 
 export type Page =
-  | 'ekran' | 'ada' | 'sekmeler' | 'centik' | 'widget' | 'dock' | 'baslat' | 'cember'
+  | 'ekran' | 'profil' | 'ada' | 'sekmeler' | 'centik' | 'widget' | 'dock' | 'baslat' | 'cember'
   | 'gorunum' | 'ai' | 'limit' | 'zody' | 'isler' | 'mesaj' | 'mail' | 'github' | 'gunluk' | 'pc' | 'bildirim' | 'kisayol' | 'sistem';
 
 export interface PageDef {
@@ -15,19 +15,22 @@ export interface PageDef {
   lead: string;
   /** Üst sayfa: menüde görünmez, başında geri düğmesi olur. */
   parent?: Page;
+  /** Sayfadaki görünüm ayarları açık profile kaydedilir (src-tauri/src/profiles.rs `SETTINGS`, `DOCK`). */
+  look?: true;
 }
 
 /** Sıra menü ve arama sırasıdır. Kimlikler yalnız küçük ASCII harf (Rust `open_settings` süzer). */
 export const PAGES: readonly PageDef[] = [
   { id: 'ekran', name: 'Ekranım', icon: 'pc', lead: 'Değiştirmek istediğin yere tıkla.' },
-  { id: 'ada', parent: 'ekran', name: 'Ada', icon: 'island', lead: 'Ekranın üst ortasında duran parça.' },
-  { id: 'sekmeler', parent: 'ada', name: 'Sekmeler ve sırası', icon: 'grid', lead: "Adada neler görünsün, hangi sırayla. Widget'ların kendi sayfası var." },
-  { id: 'centik', parent: 'ekran', name: 'Yan çentik', icon: 'notch', lead: 'Ekranın kenarındaki ince çizgi. Üzerine gidince açılır.' },
-  { id: 'widget', parent: 'ekran', name: "Widget'lar", icon: 'grid', lead: 'Masaüstünde duran küçük kartlar.' },
-  { id: 'dock', parent: 'ekran', name: 'Dock', icon: 'dock', lead: 'Görev çubuğunun yerine Zodyvel çubuğu. Deneme sürümünde.' },
-  { id: 'baslat', parent: 'ekran', name: 'Başlat menüsü', icon: 'start', lead: 'Windows tuşuyla açılan menü.' },
-  { id: 'cember', parent: 'ekran', name: 'Çember menü', icon: 'ring', lead: 'İmlecin çevresinde açılan menü.' },
-  { id: 'gorunum', name: 'Görünüm', icon: 'palette', lead: 'Renkler, tema ve dil.' },
+  { id: 'ada', look: true, parent: 'ekran', name: 'Ada', icon: 'island', lead: 'Ekranın üst ortasında duran parça.' },
+  { id: 'sekmeler', look: true, parent: 'ada', name: 'Sekmeler ve sırası', icon: 'grid', lead: "Adada neler görünsün, hangi sırayla. Widget'ların kendi sayfası var." },
+  { id: 'centik', look: true, parent: 'ekran', name: 'Yan çentik', icon: 'notch', lead: 'Ekranın kenarındaki ince çizgi. Üzerine gidince açılır.' },
+  { id: 'widget', look: true, parent: 'ekran', name: "Widget'lar", icon: 'grid', lead: 'Masaüstünde duran küçük kartlar.' },
+  { id: 'dock', look: true, parent: 'ekran', name: 'Dock', icon: 'dock', lead: 'Görev çubuğunun yerine Zodyvel çubuğu. Deneme sürümünde.' },
+  { id: 'baslat', look: true, parent: 'ekran', name: 'Başlat menüsü', icon: 'start', lead: 'Windows tuşuyla açılan menü.' },
+  { id: 'cember', look: true, parent: 'ekran', name: 'Çember menü', icon: 'ring', lead: 'İmlecin çevresinde açılan menü.' },
+  { id: 'profil', name: 'Profiller', icon: 'profiles', lead: 'Ekranının farklı hâlleri. Tıkla, hemen geç.' },
+  { id: 'gorunum', look: true, name: 'Görünüm', icon: 'palette', lead: 'Renkler, tema ve dil.' },
   { id: 'ai', name: 'Yapay zekâ', icon: 'ai', lead: 'Claude, Codex ve Zody.' },
   { id: 'limit', parent: 'ai', name: 'Limit ve kullanım', icon: 'chart', lead: 'Claude hakkın ve harcaman.' },
   { id: 'zody', parent: 'ai', name: 'Zody asistanı', icon: 'spark', lead: "Zody'ye ne kadar izin verdiğin burada." },

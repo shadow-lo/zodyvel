@@ -27,16 +27,18 @@
   import Mail from './pages/Mail.svelte';
   import Mesaj from './pages/Mesaj.svelte';
   import Pc from './pages/Pc.svelte';
+  import Profil from './pages/Profil.svelte';
   import Sekmeler from './pages/Sekmeler.svelte';
   import Sistem from './pages/Sistem.svelte';
   import Widget from './pages/Widget.svelte';
   import ZodyPage from './pages/ZodyPage.svelte';
+  import { here, many, watch as watchOwnProfiles } from './profiles.svelte';
   import { findRow } from './rows';
   import Search from './Search.svelte';
   import { connectionIssues, go, loadAutostart, refreshConnections, reveal, ui } from './state.svelte';
 
   const VIEWS: Record<Page, Component> = {
-    ekran: Ekran, ada: Ada, sekmeler: Sekmeler, centik: Centik, widget: Widget, dock: Dock, baslat: Baslat, cember: Cember,
+    ekran: Ekran, profil: Profil, ada: Ada, sekmeler: Sekmeler, centik: Centik, widget: Widget, dock: Dock, baslat: Baslat, cember: Cember,
     gorunum: Gorunum, ai: Ai, limit: Limit, zody: ZodyPage, isler: Isler, mesaj: Mesaj, mail: Mail, github: Github,
     gunluk: Gunluk, pc: Pc, bildirim: Bildirim, kisayol: Kisayol, sistem: Sistem,
   };
@@ -99,6 +101,7 @@
     const stops = [
       watchSettings(),
       watchAgents(),
+      watchOwnProfiles(),
       on<Autostart>('autostart://changed', a => (ui.autostart = a)),
       // Arama çubuğundan ya da adadan bir sayfa istendi; pencere zaten açıktı.
       on<string>('settings://goto', p => {
@@ -135,6 +138,7 @@
           {/if}
           <h1>{page.name}</h1>
           <p class="lead">{page.lead}</p>
+          {#if page.look && many()}<p class="saves">Görünüm değişiklikleri "{here()!.name}" profiline kaydedilir</p>{/if}
           <View />
         </div>
       {/key}
@@ -264,6 +268,22 @@
   .lead {
     margin: 2px 0 18px;
     color: var(--text-2);
+  }
+  .saves {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -8px 0 16px;
+    color: var(--text-2);
+    font-size: var(--fs-13);
+  }
+  .saves::before {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
   }
   @media (prefers-reduced-motion: reduce) {
     .pg {

@@ -45,7 +45,7 @@ describe('Mail sekmesi otomatik yenileme', () => {
 
   it('kabuk yalnız açık adada ve Mail sekmesindeyken çağırır', () => {
     const shell = readFileSync('src/island/shell/shell.svelte.ts', 'utf8');
-    expect(shell).toContain("if (this.island.level > 0 && this.tab === 'mail' && !this.island.write && !this.island.search) untrack(() => mailOpened());");
+    expect(shell).toContain("if (this.island.level > 0 && this.tab === 'mail' && !this.island.write && !this.island.search && !this.island.profiles) untrack(() => mailOpened());");
   });
 });
 

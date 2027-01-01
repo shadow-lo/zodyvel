@@ -154,7 +154,9 @@ describe('bilgisayar görünümü', () => {
     // Hiç vermeyen bilgisayarda halkanın altı boş kalır; nedeni kartta.
     const never = bare('missing', 'missing');
     expect(seen(never)).toEqual([[undefined, 'Bilgisayar sıcaklık vermiyor', 'Kullanım. Bilgisayar sıcaklık vermiyor'], [undefined, 'Kart sıcaklık vermiyor', 'Kullanım. Kart sıcaklık vermiyor']]);
-    for (const l of [now, never]) {
+    const lost = bare('lost', 'missing');
+    expect(seen(lost)[0]).toEqual([undefined, "HWiNFO'dan sıcaklık gelmiyor", "Kullanım. HWiNFO'dan sıcaklık gelmiyor"]);
+    for (const l of [now, never, lost]) {
       expect(system(l, 'temp').slice(0, 2).map(r => [r.middle, r.ring.below])).toEqual([[null, '%34'], [null, '%12']]);
       expect(JSON.stringify([...system(l), ...system(l, 'temp')])).not.toMatch(/\b0°|--|NaN|undefined/);
     }

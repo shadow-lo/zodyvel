@@ -11,7 +11,7 @@
   import { hubOn, hub, sourceState } from '../../lib/sources.svelte';
   import type { IslandShell } from './shell.svelte';
 
-  let { s, level, t, scene = '' }: { s: IslandShell; level: number; t: Tab; scene?: '' | 'write' | 'search' } = $props();
+  let { s, level, t, scene = '' }: { s: IslandShell; level: number; t: Tab; scene?: '' | 'write' | 'search' | 'profiles' } = $props();
   const r = $derived(s.router);
   const ctx = $derived(s.ctx);
   const detail = (id: string) => r.miniAction({ op: 'detail', session: id });
@@ -21,7 +21,11 @@
   });
 </script>
 
-{#if s.compact && scene !== 'write' && (scene === 'search' || level === 1)}
+{#if scene === 'profiles'}
+  <!-- Profil şeridi: simge çubuğu yok, yalnız küçük ekranlar. -->
+  {@const Strip = lazy('profiles')}
+  {#if Strip && s.strip}<Strip {s} shown={s.strip} />{/if}
+{:else if s.compact && scene !== 'write' && (scene === 'search' || level === 1)}
   <!-- Sade: kısa çubuk ve tek küçük ekran (views/sade/). Her ekran kabuğu alır, yalnız kendi verisini okur. -->
   {@render compactBar(scene === 'search' ? 'search' : t)}
   {@const Small = lazy(scene === 'search' ? 'sadeSearch' : s.compactView(t))}

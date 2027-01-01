@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-calls-ringing"
+description = "Enables the calls_ringing command without any pre-configured scope."
+commands.allow = ["calls_ringing"]
+
+[[permission]]
+identifier = "deny-calls-ringing"
+description = "Denies the calls_ringing command without any pre-configured scope."
+commands.deny = ["calls_ringing"]

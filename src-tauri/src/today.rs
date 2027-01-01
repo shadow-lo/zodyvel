@@ -595,7 +595,7 @@ pub struct TodayHub {
     path: PathBuf,
     /// Yapılacaklar ayrı ve DPAPI ile şifreli dosyada (`vault`, Z6); `today.dat`'a yazılmaz.
     todos_path: PathBuf,
-    /// Yapılacaklar bellekte mi. Yapılacaklar modülü kapalıyken liste bellekte tutulmaz (`false`) ve şifreli dosyaya
+    /// Yapılacaklar bellekte mi. Liste hiçbir yerde kullanılmıyorken (`parts::sync`) bellekte tutulmaz (`false`) ve şifreli dosyaya
     /// dokunulmaz: Ajanda kaydı boş listeyle dosyanın üstüne yazamaz.
     todos_on: AtomicBool,
     /// Zodymetre çalışıyor mu (adada ya da bir widget'ta kullanılıyor; `parts::sync` kurar).
@@ -734,7 +734,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 dirty = false;
             }
         }
-        if settings.modules.todos_on() {
+        if settings.modules.todo_list_on() {
             hub.load_todos(&mut today);
         }
         if dirty {

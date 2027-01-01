@@ -1,11 +1,14 @@
 <script lang="ts">
   // Arama yan hapı: ana hapın sağında ayrı küçük hap; üstüne gelince altında (Dock'ta üstünde) kart açılır. Adanın
   // kırpılan kutusunun dışında durur: ses, şarj, bitiş ve bildirim kartları sürerken de kalır, ana hapı kaydırmaz.
+  // Gelen aramanın kartı da buradadır: ana hapın altında ortada.
   import { micTargets } from '../../lib/calls';
   import { callBusy, callsLitAt, pressCall } from '../../lib/calls.svelte';
   import CallCard from './CallCard.svelte';
   import CallIcon from './CallIcon.svelte';
   import CallMic from './CallMic.svelte';
+  import RingCard from './RingCard.svelte';
+  import { WINDOW } from '../levels';
   import { led } from '../../lib/pixel';
   import type { IslandShell } from '../shell/shell.svelte';
 
@@ -18,24 +21,31 @@
   const FROM = 740 / 2;
 </script>
 
-{#if c.at}
-  {@const { pill, card } = c.at}
+{#if c.at || c.ring}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="call-side" class:sq={s.pixel} class:dock={s.dock} class:still={s.reduce} data-tone={s.pixel ? s.pixelTone.id : null} onmouseenter={() => c.hover(true)} onmouseleave={() => c.hover(false)}>
-    <div class="pill" class:fresh style:left={s.dock ? `${pill.x}px` : `calc(50% + ${pill.x - FROM}px)`} style:width="{pill.w}px" style:height="{pill.h}px" role="group" aria-label="Süren arama">
-      <span class="icons">{#each icons as i (i.app)}<CallIcon app={i.app} size={15} />{/each}</span>
-      <CallMic
-        view={c.mic}
-        disabled={!targets.length || targets.some(callBusy)}
-        why={!targets.length && c.list.length > 1 ? 'Aramalardan birinin mikrofonu bilinmiyor. Karttan tek tek bas.' : ''}
-        onpress={() => targets.forEach(app => void pressCall(app, 'mic'))}
-      />
-      {#if c.time}<time {...led(s.pixel, c.time)}>{c.time}</time>{/if}
-    </div>
-    {#if card}
-      <!-- Hap ile kart arasındaki boşluk da fareyi tutar. -->
-      <div class="hold" style:left={s.dock ? `${card.x}px` : `calc(50% + ${card.x - FROM}px)`} style:width="{card.w}px" style:--h="{card.h}px" style:--gap="{s.dock ? pill.y - card.y - card.h : card.y - pill.h}px" style:--pill="{pill.h}px">
-        <CallCard calls={c.list} />
+    {#if c.at}
+      {@const { pill, card } = c.at}
+      <div class="pill" class:fresh style:left={s.dock ? `${pill.x}px` : `calc(50% + ${pill.x - FROM}px)`} style:width="{pill.w}px" style:height="{pill.h}px" role="group" aria-label="Süren arama">
+        <span class="icons">{#each icons as i (i.app)}<CallIcon app={i.app} size={15} />{/each}</span>
+        <CallMic
+          view={c.mic}
+          disabled={!targets.length || targets.some(callBusy)}
+          why={!targets.length && c.list.length > 1 ? 'Aramalardan birinin mikrofonu bilinmiyor. Karttan tek tek bas.' : ''}
+          onpress={() => targets.forEach(app => void pressCall(app, 'mic'))}
+        />
+        {#if c.time}<time {...led(s.pixel, c.time)}>{c.time}</time>{/if}
+      </div>
+      {#if card}
+        <!-- Hap ile kart arasındaki boşluk da fareyi tutar. -->
+        <div class="hold" style:left={s.dock ? `${card.x}px` : `calc(50% + ${card.x - FROM}px)`} style:width="{card.w}px" style:--h="{card.h}px" style:--gap="{s.dock ? pill.y - card.y - card.h : card.y - pill.h}px" style:--pill="{pill.h}px">
+          <CallCard calls={c.list} />
+        </div>
+      {/if}
+    {/if}
+    {#if c.ring}
+      <div class="rings" style:left={s.dock ? `${c.ring.x}px` : `calc(50% + ${c.ring.x - FROM}px)`} style:top={s.dock ? 'auto' : `${c.ring.y}px`} style:bottom={s.dock ? `${WINDOW.h - c.ring.y - c.ring.h}px` : 'auto'} style:width="{c.ring.w}px" style:height="{c.ring.h}px">
+        <RingCard calls={c.ringing} />
       </div>
     {/if}
   </div>
@@ -100,6 +110,17 @@
     pointer-events: auto;
     animation: card-in 160ms var(--ease) both;
   }
+  .rings {
+    position: absolute;
+    pointer-events: auto;
+    animation: ring-in 200ms var(--ease) both;
+  }
+  @keyframes ring-in {
+    from {
+      opacity: 0;
+      transform: translateY(calc(-8px * var(--way))) scale(0.97);
+    }
+  }
   .dock .hold {
     top: auto;
     bottom: var(--pill);
@@ -117,10 +138,10 @@
       transform: translateY(calc(-4px * var(--way)));
     }
   }
-  .still :is(.pill, .hold) {
+  .still :is(.pill, .hold, .rings) {
     animation: none;
   }
-  /* Karttaki ve haptaki düğmeler (CallCard, CallMic). */
+  /* Karttaki ve haptaki düğmeler (CallCard, CallMic, RingCard). */
   .call-side :global(.call-b) {
     transition: scale 120ms var(--ease);
   }
@@ -136,7 +157,8 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .pill,
-    .hold {
+    .hold,
+    .rings {
       animation: none;
     }
   }

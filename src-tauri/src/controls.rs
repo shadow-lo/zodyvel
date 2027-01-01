@@ -301,14 +301,16 @@ fn set_radio(kind: RadioKind, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn set_volume(level: Option<u8>, muted: Option<bool>) -> Result<(), String> {
+/// `from`: değişikliği yapanın olay bağlamı (dock/volume.rs); ses bildirimi onunla geri gelir.
+fn set_volume(level: Option<u8>, muted: Option<bool>, from: Option<GUID>) -> Result<(), String> {
+    let context = from.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
     let (_, endpoint) = endpoint().map_err(|_| tr("Ses aygıtı bulunamadı.").to_string())?;
     unsafe {
         if let Some(level) = level {
-            endpoint.SetMasterVolumeLevelScalar(f32::from(level.min(100)) / 100.0, std::ptr::null()).map_err(|e| e.message())?;
+            endpoint.SetMasterVolumeLevelScalar(f32::from(level.min(100)) / 100.0, context).map_err(|e| e.message())?;
         }
         if let Some(muted) = muted {
-            endpoint.SetMute(muted, std::ptr::null()).map_err(|e| e.message())?;
+            endpoint.SetMute(muted, context).map_err(|e| e.message())?;
         }
     }
     Ok(())
@@ -358,7 +360,11 @@ pub async fn controls_radio(kind: String, on: bool) -> Result<Controls, String> 
 }
 
 #[tauri::command]
-pub async fn controls_volume(level: Option<u8>, muted: Option<bool>) -> Result<(), String> {
+pub async fn controls_volume(window: tauri::WebviewWindow, level: Option<u8>, muted: Option<bool>) -> Result<(), String> {
+    change_volume(level, muted, crate::dock::volume::origin(window.label())).await
+}
+
+pub async fn change_volume(level: Option<u8>, muted: Option<bool>, from: Option<GUID>) -> Result<(), String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     // Kaydırıcı sürüklenirken çağrılar sırasız işleyebilir (her biri ayrı iş parçacığı): sıra numarası ve tek kilitle
     // yalnız en son ses düzeyi uygulanır, eski değer yenisini ezmez (1-P1-11). Sessize alma hiç atlanmaz.
@@ -370,7 +376,7 @@ pub async fn controls_volume(level: Option<u8>, muted: Option<bool>) -> Result<(
         if muted.is_none() && SEQ.load(Ordering::SeqCst) != seq {
             return Ok(());
         }
-        set_volume(level, muted)
+        set_volume(level, muted, from)
     })
     .await?
 }

@@ -133,7 +133,7 @@ pub fn sync(app: &AppHandle) {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     let s = settings::current(app);
     let needed = |part: Part| s.part_on(part) || (s.widget_on(part) && shown(app, &s, part));
-    crate::today::set_needed(app, needed(Part::Todos), needed(Part::Meters), needed(Part::Agenda));
+    crate::today::set_needed(app, s.modules.todo_list_on() || needed(Part::Todos), needed(Part::Meters), needed(Part::Agenda));
     if let Some(hub) = app.try_state::<std::sync::Arc<crate::media::MediaHub>>() {
         crate::media::set_enabled(&hub, needed(Part::Music));
     }

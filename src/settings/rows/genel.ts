@@ -9,6 +9,7 @@ export const KEYS: readonly [ShortcutAction, string, string?][] = [
   ['search', 'Arama çubuğu'],
   ['ring', 'Çember menü'],
   ['widgets', 'Widget çekmecesi'],
+  ['profiles', 'Profil seç'],
   ['tabs', 'Sekmeler arası geç'],
   ['approve', 'Onayla', AI],
   ['deny', 'Reddet', AI],
@@ -20,6 +21,11 @@ export const KEYS: readonly [ShortcutAction, string, string?][] = [
 ];
 
 export const GENEL: readonly RowDef[] = [
+  // Profiller
+  { id: 'profil.profillerim', page: 'profil', title: 'Profillerim', text: 'Ada, widget, Dock ve Başlat görünümü birlikte değişir', words: 'profil geç değiştir görünüm düzen' },
+  { id: 'profil.yeni-profil', page: 'profil', title: 'Yeni profil', text: 'Şu anki ya da hazır bir görünümden', words: 'ekle oluştur kopya' },
+  { id: 'profil.ne-saklanir', page: 'profil', title: 'Profilde ne saklanır?' },
+  { id: 'profil.hazir-profiller', page: 'profil', title: 'Hazır profiller', text: 'Tıklayınca eklenir ve açılır', words: 'sakin piksel şeker kokpit saat' },
   // Görünüm
   { id: 'gorunum.tema', page: 'gorunum', title: 'Tema', text: 'Adanın düzeni', words: 'düzen layout görünüm', help: 'Tema adanın düzenini (ana ekran, sayfalar), renk tonu rengini değiştirir. Durum renkleri (onay turuncu, bitti yeşil, hata kırmızı) her renkte aynı kalır.' },
   { id: 'gorunum.renk', page: 'gorunum', title: 'Renk', text: 'Düğmelerin ve seçili yerlerin rengi', was: ['Vurgu'], words: 'vurgu ton', needs: 'gorunum.tema' },

@@ -9,14 +9,14 @@
   import { data, startTyping, todayApply, type IslandContext } from '../../../lib/store.svelte';
   import type { IslandShell } from '../../shell/shell.svelte';
   import SadeEmpty from './SadeEmpty.svelte';
-  import { todosOn } from '../../../lib/types';
+  import { todoListOn } from '../../../lib/types';
 
   let { s, ctx }: { s: IslandShell; ctx: IslandContext } = $props();
   const now = $derived(new Date(Math.max(data.minute, Date.now())));
   const time = $derived(now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }));
   const day = $derived(now.toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'long' }));
   const plan = $derived(data.settings.modules.agenda && ctx.today ? nextPlan(ctx.today.events, now) : null);
-  const listOn = $derived(todosOn(data.settings.modules));
+  const listOn = $derived(todoListOn(data.settings.modules));
   // Önce açık işler; yer kalırsa bitenler de durur (yanlış basılan geri alınabilsin).
   const todos = $derived([...(ctx.today?.todos ?? [])].sort((a, b) => Number(a.done) - Number(b.done)).slice(0, 3));
 

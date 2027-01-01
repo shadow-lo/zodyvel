@@ -1,7 +1,7 @@
 <script lang="ts">
   // Yan hapın kartı. Arama başına: üstte uygulama (adına basınca açılır) ve süre, altında durumunu yazan geniş mikrofon
   // düğmesi ile yalnız o aramada basılabilen diğerleri.
-  import { appName, callTime, micTargets, type Call, type CallError } from '../../lib/calls';
+  import { FAULT, appName, callTime, micTargets, type Call } from '../../lib/calls';
   import { callBusy, callFault, pressCall } from '../../lib/calls.svelte';
   import { led } from '../../lib/pixel';
   import { usePixel } from '../../lib/pixel-look';
@@ -14,12 +14,6 @@
 
   let { calls }: { calls: readonly Call[] } = $props();
   const px = usePixel();
-  const FAULT: Record<CallError, string> = {
-    gone: 'Arama bulunamadı, basılmadı.',
-    unsure: 'Düğme bulunamadı, basılmadı.',
-    failed: 'Basılamadı. Uygulamadan dene.',
-    late: 'Uygulama yanıt vermedi.',
-  };
   const note = (c: Call) => {
     const fault = callFault(c.app);
     return fault ? FAULT[fault] : c.mic === null ? 'Mikrofonun durumu şu an bilinmiyor.' : 'Son bilinen durum, kesin değil.';

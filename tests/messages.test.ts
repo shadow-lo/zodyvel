@@ -21,6 +21,12 @@ describe('toplama', () => {
   });
 });
 
+it('kart son mesajın fotoğrafını taşır', () => {
+  const entry = messageEntry([], { ...note(1, 'Ali'), photo: 'data:image/png;base64,AA' }, 'discord');
+  expect(noticeOf(enqueue([], entry)[0]!).win?.photo).toBe('data:image/png;base64,AA');
+  expect(noticeOf(add([], 2, 'Ece')[0]!).win?.photo).toBeNull();
+});
+
 it('metin gizliyken yalnız ad yazar; ayar değişince uymayan kart düşer', () => {
   const shown = noticeOf(add([], 1, 'Ali')[0]!);
   const hidden = noticeOf(add([], 1, 'Ali', 'discord', '')[0]!);

@@ -38,7 +38,7 @@ export const MODULE_GROUPS: readonly { id: ModuleGroup; title: string }[] = [
 export const MODULES: readonly ModuleRow[] = [
   { id: 'music', group: 'gunluk', title: 'Müzik ve kontroller', text: 'Çalan şarkı; Wi-Fi, Bluetooth ve ses düzeyi.', icon: 'music', tabs: ['music'] },
   { id: 'today', group: 'gunluk', title: 'Bugün', text: 'Saat, sabah notu ve günün planı.', icon: 'clock', tabs: ['today'] },
-  { id: 'todos', group: 'gunluk', title: 'Yapılacaklar', text: 'İş listen. Adada kapatınca silinmez, widget\'ı çalışmaya devam eder.', icon: 'plan', tabs: ['todos'] },
+  { id: 'todos', group: 'gunluk', title: 'Yapılacaklar', text: 'İş listenin ayrı sekmesi. Kapatınca liste Bugün\'de ve widget\'ında kalır.', icon: 'plan', tabs: ['todos'] },
   { id: 'meters', group: 'gunluk', title: 'Zodymetre', text: 'Adlı ve renkli zamanlayıcılar. Adada kapatınca widget\'ı çalışmaya devam eder.', icon: 'timer', tabs: ['meters'] },
   { id: 'agenda', group: 'gunluk', title: 'Ajanda', text: 'Saat saat planlar ve hatırlatmalar.', icon: 'today', tabs: ['agenda'] },
   { id: 'modes', group: 'gunluk', title: 'Modlar', text: 'Çalışma, ders, uyku, oyun: bildirim süzgeci ve odak.', icon: 'moon', tabs: ['modes'] },

@@ -29,6 +29,8 @@ export interface IslandState {
   write?: true;
   /** Arama çubuğu açık (F6; seviye 1, AI bölümünün yerinde). Yazma sahnesiyle aynı anda olmaz. */
   search?: true;
+  /** Profil şeridi açık (seviye 1, AI bölümünün yerinde): görünüm profili seçilir. */
+  profiles?: true;
 }
 
 export type IslandInput =
@@ -55,7 +57,9 @@ export type IslandInput =
   /** Küçük tema (Sade): büyük ekran gereği değişti (sığmayan istek geldi ya da cevaplandı); yalnız seviye yeniden bulunur. */
   | { type: 'fit' }
   /** Arama çubuğu kısayolu: çubuğu açar; açıkken adayı kapatır. */
-  | { type: 'search' };
+  | { type: 'search' }
+  /** Profil şeridi; açıkken yeniden gelirse bir şey değişmez (kısayol seçimi ilerletir, router.svelte.ts). */
+  | { type: 'profiles' };
 
 export const initial: IslandState = { level: 0, tab: 'ai' };
 
@@ -68,19 +72,19 @@ const closed = (state: IslandState): IslandState => ({ ...plain(state), level: 0
 export function step(state: IslandState, input: IslandInput, flat = false, welcome = false, compact: { big: readonly Tab[] } | null = null): IslandState {
   const next = stepOnce(state, input);
   if (compact) {
-    if (next.level === 0 || next.write || next.search) return next;
+    if (next.level === 0 || next.write || next.search || next.profiles) return next;
     const level: Level = compact.big.includes(next.tab) ? 2 : 1;
     return next.level === level ? next : { ...next, level };
   }
   // `welcome` (Sekmeler › Açılış ekranı "Karşılama Ekranı"): ilk sekme (AI) mini kalır; karşılama ekranıdır, tıklayınca
   // AI ayrıntısı (seviye 2) açılır. Diğer sekmeler zaten sabit (seviye 2).
   if (flat && welcome && next.tab === 'ai') return next;
-  return flat && next.level === 1 && !next.write && !next.search ? { ...next, level: 2 } : next;
+  return flat && next.level === 1 && !next.write && !next.search && !next.profiles ? { ...next, level: 2 } : next;
 }
 
 function stepOnce(state: IslandState, input: IslandInput): IslandState {
   if (state.write) return writing(state, input);
-  if (state.search) return searching(state, input);
+  if (state.search || state.profiles) return searching(state, input);
   switch (input.type) {
     case 'hover':
       return state.level === 0 ? { ...state, level: levelFor(input.tab), tab: input.tab } : state;
@@ -108,6 +112,8 @@ function stepOnce(state: IslandState, input: IslandInput): IslandState {
       return state.level === 0 ? { ...state, level: levelFor(input.tab), tab: input.tab } : closed(state);
     case 'search':
       return { level: 1, tab: 'ai', search: true };
+    case 'profiles':
+      return { level: 1, tab: 'ai', profiles: true };
     case 'write':
       return { level: 1, tab: 'ai', write: true };
     case 'back':
@@ -133,6 +139,8 @@ function writing(state: IslandState, input: IslandInput): IslandState {
       return { level: 2, tab: 'ai' };
     case 'search':
       return { level: 1, tab: 'ai', search: true };
+    case 'profiles':
+      return { level: 1, tab: 'ai', profiles: true };
     case 'write':
     case 'toggle':
     case 'outside':
@@ -142,7 +150,7 @@ function writing(state: IslandState, input: IslandInput): IslandState {
 }
 
 // Arama çubuğu: fare uzaklaşınca kapanmaz (yazarken imleç kayabilir); Esc, dışarı tıklama ve kısayol kapatır.
-// Dönülecek mini sahne yok: geri de kapatır. Bir sekme seçilirse o açılır.
+// Dönülecek mini sahne yok: geri de kapatır. Bir sekme seçilirse o açılır. Profil şeridi de aynı kurala uyar.
 function searching(state: IslandState, input: IslandInput): IslandState {
   switch (input.type) {
     case 'leave':
@@ -156,9 +164,12 @@ function searching(state: IslandState, input: IslandInput): IslandState {
       return { level: 1, tab: 'ai', write: true };
     case 'tab':
       return { level: levelFor(input.tab), tab: input.tab };
+    case 'search':
+      return state.search ? closed(state) : { level: 1, tab: 'ai', search: true };
+    case 'profiles':
+      return state.profiles ? state : { level: 1, tab: 'ai', profiles: true };
     case 'escape':
     case 'back':
-    case 'search':
     case 'toggle':
     case 'outside':
     case 'hide':

@@ -387,8 +387,8 @@ export function noteWidget(note: string | undefined | null): string[] | null {
   return lines.length ? lines : null;
 }
 
-/** Derece neden yok (Rust `NoTemp`): işlemcinin sensörü aranıyor, ekran kartı uyuyor, bilgisayar ya da kart vermiyor. */
-export type NoTemp = 'searching' | 'asleep' | 'missing';
+/** Derece neden yok (Rust `NoTemp`): işlemcinin sensörü aranıyor, ekran kartı uyuyor, bilgisayar ya da kart vermiyor, HWiNFO veriyordu ama kesildi. */
+export type NoTemp = 'searching' | 'asleep' | 'missing' | 'lost';
 
 /** Rust `system://widget` yükü (system.rs `SystemLoad`; widget'a giden kısmı). */
 export interface WidgetLoad {

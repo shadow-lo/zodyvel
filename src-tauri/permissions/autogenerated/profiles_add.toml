@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profiles-add"
+description = "Enables the profiles_add command without any pre-configured scope."
+commands.allow = ["profiles_add"]
+
+[[permission]]
+identifier = "deny-profiles-add"
+description = "Denies the profiles_add command without any pre-configured scope."
+commands.deny = ["profiles_add"]

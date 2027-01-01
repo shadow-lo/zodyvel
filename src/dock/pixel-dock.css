@@ -114,6 +114,9 @@
 .dk.pixel .badge {
   border-radius: 4px;
 }
+.dk.pixel .desk::before {
+  border-radius: 0;
+}
 .dk.pixel .sep {
   position: relative;
   background: none;

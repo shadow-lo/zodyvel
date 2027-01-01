@@ -11,7 +11,7 @@ import { toolName } from './format';
 import { matchJob, TEMPLATES, type JobPlan } from './job-match';
 import { plansOn } from './agenda';
 import { isoDate, timerLeft, whenLabel } from './today';
-import { metersOn, todosOn, type AgentSession, type ApprovalRequest, type Battery, type NowPlaying, type TodayData, type VolumeState } from './types';
+import { metersOn, todoListOn, type AgentSession, type ApprovalRequest, type Battery, type NowPlaying, type TodayData, type VolumeState } from './types';
 import type { JobEffort, JobModel, MergeAsk } from './jobs';
 import { matchSaved, savedPlan, whenLabel as jobWhenLabel, type JobWhen, type SavedJob } from './small-jobs';
 
@@ -220,7 +220,7 @@ function askReply(topic: AskTopic, w: World): Reply {
     case 'tomorrow':
       return dayReply(w, 1);
     case 'todos': {
-      if (!todosOn(w.modules) || !w.today) return off('Yapılacaklar modülü');
+      if (!todoListOn(w.modules) || !w.today) return off('Yapılacaklar modülü');
       const open = w.today.todos.filter(t => !t.done);
       if (!open.length) return { text: 'Yapılacaklar listen boş.', mood: 'happy' };
       return { text: `${open.length} iş açık: ${open.slice(0, 4).map(t => t.text).join(', ')}${open.length > 4 ? '…' : '.'}` };
@@ -358,7 +358,7 @@ export function replyFor(intent: Intent, w: World, seed = 0): Reply | null {
         ? { text: 'Çalışma modu odak döngüsüyle başladı: 25 dakika odak, sonra mola. Kolay gelsin!', mood: 'happy', steps: [{ action: 'today.focus_start' }] }
         : { text: 'Odak döngülü modu bitirdim.', steps: [{ action: 'today.focus_stop' }] };
     case 'todo': {
-      if (!todosOn(w.modules)) return off('Yapılacaklar modülü');
+      if (!todoListOn(w.modules)) return off('Yapılacaklar modülü');
       const args = intent.tag ? { text: intent.text, tag: intent.tag } : { text: intent.text };
       return { text: `"${intent.text}" yapılacaklara eklendi${intent.tag ? ` (#${intent.tag})` : ''}.`, mood: 'happy', steps: [{ action: 'today.todo_add', args }] };
     }

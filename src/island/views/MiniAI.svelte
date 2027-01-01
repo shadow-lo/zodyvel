@@ -30,7 +30,7 @@
   import { greeting } from '../../lib/cockpit';
   import MusicStrip from '../parts/MusicStrip.svelte';
   import Px from '../parts/Px.svelte';
-  import { todosOn } from '../../lib/types';
+  import { todoListOn } from '../../lib/types';
 
   interface Props {
     ctx: IslandContext;
@@ -82,7 +82,7 @@
     dock.filter(d => !(d.id === 'ai' && lines.some(l => 'session' in l.go)) && !(d.id === 'music' && strip && ctx.music) && !(quickOn && (d.id === 'mail' || d.id === 'github'))),
   );
   const hello = $derived(greeting(new Date(now).getHours(), data.settings.appearance.name));
-  const say = $derived(idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: todosOn(data.settings.modules) ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(strip && ctx.music?.playing) }));
+  const say = $derived(idleSay({ asleep: data.asleep, tired: ctx.tired, openTodos: todoListOn(data.settings.modules) ? (ctx.today?.todos.filter(t => !t.done).length ?? 0) : 0, playing: Boolean(strip && ctx.music?.playing) }));
   const rowsHead = $derived(rows ? rowsSay(lines) : null);
   /** Satır simgesi: araç (AI aracı CC, Codex CX); Zodyvel'in başlattığı görev Z. */
   function rowIcon(id: string): { text: string; zody: boolean } {

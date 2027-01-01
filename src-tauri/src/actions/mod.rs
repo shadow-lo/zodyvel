@@ -286,7 +286,7 @@ async fn run(app: &AppHandle, call: Call) -> Result<Value, String> {
         "controls_read" => json(controls::controls_read().await?),
         "controls_volume" => {
             let level = int(&a, "level").map(|n| n.min(100) as u8);
-            json(controls::controls_volume(level, flag(&a, "muted")).await?)
+            json(controls::change_volume(level, flag(&a, "muted"), None).await?)
         }
         "controls_radio" => json(controls::controls_radio(text(&a, "kind"), flag(&a, "on").unwrap_or(false)).await?),
         "controls_dark" => json(controls::controls_dark(flag(&a, "on").unwrap_or(false)).await?),

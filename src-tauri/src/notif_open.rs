@@ -12,7 +12,7 @@
 //!    parçasıysa ilgili Windows sayfası açılır.
 //!
 //! Adres ve bilgi, Windows'un bildirim veritabanından (`wpndatabase.db`) salt okunur alınır: yalnız basılan bildirimin
-//! satırı, yalnız basılınca. Belgelenmiş bir yolu yok; okunamazsa 3. adım kalır. Okunan hiçbir şey kayda yazılmaz.
+//! satırı, yalnız basılınca (mesaj kartında fotoğraf için gelince). Belgelenmiş bir yolu yok; okunamazsa 3. adım kalır. Okunan hiçbir şey kayda yazılmaz.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::Mutex;
@@ -298,8 +298,13 @@ fn reg_text(root: HKEY, sub: &str, value: PCWSTR) -> Option<String> {
 // ---------------------------------------------------------------------------------------------
 
 fn toast(id: u32, aumid: &str) -> Option<Toast> {
+    parse(&xml(id, aumid)?)
+}
+
+/// Bildirimin kendi kaydı; mesaj kartının fotoğrafı da buradan bulunur (`msg_photo.rs`).
+pub fn xml(id: u32, aumid: &str) -> Option<String> {
     let base = std::env::var("LOCALAPPDATA").ok()?;
-    parse(&payload(&format!(r"{base}\Microsoft\Windows\Notifications\wpndatabase.db"), id, aumid)?)
+    payload(&format!(r"{base}\Microsoft\Windows\Notifications\wpndatabase.db"), id, aumid)
 }
 
 fn parse(xml: &str) -> Option<Toast> {

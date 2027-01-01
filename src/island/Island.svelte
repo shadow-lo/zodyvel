@@ -115,14 +115,14 @@
     </div>
   {:else if warm.shown.level > 0}
     {@const shown = warm.shown}
-    {@const sz = shown.search ? s.searchSize : shown.write ? s.writeSize : sizeFor(shown.level as 1 | 2, shown.tab, null, s.layout, s.miniExtra, s.homeSize)}
-    {#key `${shown.level}-${shown.tab}-${shown.write ?? ''}-${shown.search ?? ''}`}
+    {@const sz = shown.profiles ? s.stripSize : shown.search ? s.searchSize : shown.write ? s.writeSize : sizeFor(shown.level as 1 | 2, shown.tab, null, s.layout, s.miniExtra, s.homeSize)}
+    {#key `${shown.level}-${shown.tab}-${shown.write ?? ''}-${shown.search ?? ''}-${shown.profiles ?? ''}`}
       <!-- Z5: üst çubuktan sekme geçişinde ekran geçiş yönünden kayarak gelir (yalnız translate/opacity). -->
       {@const dir = takeDir()}
       <!-- Boş yere tıklama kısayolu yalnız fare için; klavye ayrıntıya kartlardan gider. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="content enter" class:drop={warm.dropIn} class:leaving={warm.leaving} class:from-r={dir > 0} class:from-l={dir < 0} style:width="{sz.w}px" style:height="{sz.h}px" style:--bar-h="{barFor(shown.level as 1 | 2, shown.tab, s.layout)}px" out:fade={{ duration: s.reduce ? 0 : 70 }} onclick={shown.level === 1 && !shown.write && !shown.search ? s.router.onminiclick : undefined}>
-        <IslandStage {s} level={shown.level} t={shown.tab} scene={shown.search ? 'search' : shown.write ? 'write' : ''} />
+      <div class="content enter" class:drop={warm.dropIn} class:leaving={warm.leaving} class:from-r={dir > 0} class:from-l={dir < 0} style:width="{sz.w}px" style:height="{sz.h}px" style:--bar-h="{barFor(shown.level as 1 | 2, shown.tab, s.layout)}px" out:fade={{ duration: s.reduce ? 0 : 70 }} onclick={shown.level === 1 && !shown.write && !shown.search && !shown.profiles ? s.router.onminiclick : undefined}>
+        <IslandStage {s} level={shown.level} t={shown.tab} scene={shown.profiles ? 'profiles' : shown.search ? 'search' : shown.write ? 'write' : ''} />
       </div>
     {/key}
   {:else if s.oobeOn}

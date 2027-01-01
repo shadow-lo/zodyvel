@@ -7,7 +7,7 @@
 //! - Uygulamalar: süreç adına göre gruplanmış özel bellek (ToolHelp + `GetProcessMemoryInfo`, PDH yok), 5 sn'de bir.
 //! - GPU kartları (yalnız bir sistem widget'ı görünürken): kart başına 3D kullanımı (luid ile eşlenir) ve kart belleği (`gpu.rs`).
 //! - Sıcaklık (yalnız dereceyi gösteren bir çekmece ya da masaüstü widget'ı varken): seçilen ekran kartının (`gpu.rs`) ve
-//!   işlemcinin (`zones.rs`) derecesi. Sürücü kurulmaz, yönetici izni istenmez; güvenilir bir değer yoksa alan hiç gönderilmez.
+//!   işlemcinin (`zones.rs`, oradan çıkmazsa `hwinfo.rs`) derecesi. Sürücü kurulmaz, yönetici izni istenmez; güvenilir bir değer yoksa alan hiç gönderilmez.
 //!   Çekmece birkaç saniye açık kalır, orada her ölçümde okunur. Masaüstü saatlerce açıktır: 10 saniyede bir, widget'lar
 //!   görünmüyorken ve tam ekranda hiç.
 //!
@@ -15,6 +15,7 @@
 //! parçacığı uyur ve hiçbir sayaç okunmaz. Sayaç adları İngilizce eklenir: Türkçe Windows'ta da çalışır.
 
 mod gpu;
+mod hwinfo;
 mod trips;
 mod zones;
 
@@ -100,6 +101,8 @@ pub enum NoTemp {
     Asleep,
     /// Bilgisayar ya da kart sıcaklık vermiyor.
     Missing,
+    /// HWiNFO veriyordu, artık vermiyor: kapandı ya da ücretsiz sürümün 12 saati doldu.
+    Lost,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -107,7 +110,7 @@ pub enum NoTemp {
 pub struct SystemLoad {
     pub cpu: f64,
     /// İşlemci derecesi, ısınması ve adı yalnız dereceyi gösteren bir yer varken gelir. Derece ancak güvenilir bir
-    /// bölge bulunduysa vardır (`zones.rs`); ad Windows'un verdiği ham addır ("AMD Ryzen 5 6600H with Radeon Graphics").
+    /// kaynak bulunduysa vardır (`zones.rs`, `hwinfo.rs`); ad Windows'un verdiği ham addır ("AMD Ryzen 5 6600H with Radeon Graphics").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cpu_temp: Option<u8>,
     #[serde(skip_serializing_if = "is_false")]
@@ -570,7 +573,7 @@ impl Sampler {
         };
         if temps.due(self.cpu_read.map(|(at, _)| at.elapsed()), matches!(self.cpu_read, Some((_, Err(NoTemp::Searching))))) {
             let zones = self.cpu_heat.get_or_insert_with(|| zones::CpuHeat::open(self.heat_file.clone()));
-            self.cpu_read = Some((Instant::now(), zones.read(cpu)));
+            self.cpu_read = Some((Instant::now(), zones.read(cpu).or_else(hwinfo::read)));
         }
         let cpu_read = self.cpu_read.filter(|_| temps != Temps::Off).map(|(_, read)| read);
         let cpu_name = self.cpu_heat.as_ref().filter(|_| temps != Temps::Off).and_then(zones::CpuHeat::name);

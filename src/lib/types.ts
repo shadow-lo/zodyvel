@@ -643,7 +643,7 @@ export interface Battery {
   minutesLeft: number | null;
 }
 
-export type ShortcutAction = 'toggle' | 'approve' | 'deny' | 'mute' | 'write' | 'approval' | 'terminal' | 'stop' | 'search' | 'tabs' | 'ask' | 'widgets' | 'ring';
+export type ShortcutAction = 'toggle' | 'approve' | 'deny' | 'mute' | 'write' | 'approval' | 'terminal' | 'stop' | 'search' | 'tabs' | 'ask' | 'widgets' | 'ring' | 'profiles';
 
 /** Ses çalınan olaylar (Rust sound.rs Cue ile aynı). */
 export type SoundCue = 'attention' | 'done' | 'error' | 'timer' | 'hello';
@@ -693,6 +693,8 @@ export interface HomePrefs {
 
 /** Yapılacaklar modülü açık mı. Bugün'den ayrılmadan önceki ayarda alan yok: o zaman Bugün'ün hâli geçerli. */
 export const todosOn = (m: Pick<Settings['modules'], 'today' | 'todos'>): boolean => m.todos ?? m.today;
+/** İş listesi adada kullanılıyor mu: kendi sekmesinde ya da Bugün'ün içinde. Yapılacaklar'ı kapatmak yalnız ayrı sekmeyi kaldırır. */
+export const todoListOn = (m: Pick<Settings['modules'], 'today' | 'todos'>): boolean => m.today || todosOn(m);
 /** Zodymetre modülü açık mı; alan yoksa aynı kural. */
 export const metersOn = (m: Pick<Settings['modules'], 'today' | 'meters'>): boolean => m.meters ?? m.today;
 export const pinsOn = (m: Pick<Settings['modules'], 'pins'>): boolean => m.pins ?? true;
@@ -1167,7 +1169,7 @@ export const defaultSettings: Settings = {
   island: { hoverDelayMs: 140, reduceMotion: false, motion: 'full', sound: true, flash: true, hover: 'auto', peek: true, reveal: 'hover', greet: true, welcomed: false, lastSeenVersion: '', greetDay: '', winterAsk: '', setup: [], setupPending: false, barOpen: true, screen: 'primary', screenId: '', size: 100, volumeOsd: false, eqAnim: true, privacyDot: true },
   sounds: { pack: 'zody', attention: true, done: true, error: true, timer: true, hello: false, respectQuiet: true, custom: {} },
   appearance: { theme: 'gece', surface: 'siyah', look: 'new', lookAsked: true, layout: 'tabs', name: '', glass: true, tabsMigrated: true, tabsHome: 'ai', cuteZody: false, pixelTone: 'silver', ringTheme: 'same', home: { preset: 'daily', daily: ['music', 'day', 'weather', 'water'], work: ['ai', 'day', 'limit', 'music'] } },
-  shortcuts: { toggle: 'Ctrl+Alt+Z', approve: 'Ctrl+Alt+Enter', deny: 'Ctrl+Alt+Backspace', mute: 'Ctrl+Alt+M', write: 'Ctrl+Alt+Y', approval: 'Ctrl+Alt+O', terminal: 'Ctrl+Alt+T', stop: 'Ctrl+Alt+X', search: 'Ctrl+Shift+Space', tabs: 'Ctrl+Tab', ask: 'Ctrl+Alt+A', widgets: 'Ctrl+Alt+W', ring: 'Alt+Q' },
+  shortcuts: { toggle: 'Ctrl+Alt+Z', approve: 'Ctrl+Alt+Enter', deny: 'Ctrl+Alt+Backspace', mute: 'Ctrl+Alt+M', write: 'Ctrl+Alt+Y', approval: 'Ctrl+Alt+O', terminal: 'Ctrl+Alt+T', stop: 'Ctrl+Alt+X', search: 'Ctrl+Shift+Space', tabs: 'Ctrl+Tab', ask: 'Ctrl+Alt+A', widgets: 'Ctrl+Alt+W', ring: 'Alt+Q', profiles: 'Ctrl+Alt+P' },
   features: defaultFeatures(),
   git: { folders: [] },
   apps: [],

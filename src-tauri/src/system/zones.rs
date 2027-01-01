@@ -12,7 +12,7 @@
 //!
 //! Birden çoğu geçerse en sıcağı gösterilir. Geçen bölgenin adı bu bilgisayar için saklanır (`heat.json`), sonraki açılışta
 //! beklenmez. Çekmece çoğu zaman birkaç saniye açık kaldığı için karar verilene kadar ölçümler de aynı dosyada birikir.
-//! Hiçbiri geçmezse derece yerine nedeni gönderilir (`NoTemp`).
+//! Hiçbiri geçmezse HWiNFO'ya sorulur (`hwinfo.rs`), o da yoksa derece yerine nedeni gönderilir (`NoTemp`).
 //!
 //! Sürekli ağır işte derece sabit kalır, güç sınırı yüzünden yük artınca biraz düşebilir bile. O sırada davranışından
 //! tanınmaz; bilgisayar bir kez de dinlenirken görülünce birkaç ölçümde tanınır.
@@ -70,6 +70,8 @@ pub struct CpuHeat {
     started: Instant,
     judge: Judge,
     file: Option<PathBuf>,
+    /// Dosyadaki ölçümlerle karar verilmişti: bölgeler yeterince izlenmiş, hiç kıpırdamamış.
+    settled: bool,
 }
 
 impl CpuHeat {
@@ -79,7 +81,7 @@ impl CpuHeat {
         if judge.known.is_empty() {
             judge.guards = trips::guards().to_vec();
         }
-        Self { name, counters: Counters::open(), started: Instant::now(), judge, file }
+        Self { name, counters: Counters::open(), started: Instant::now(), settled: judge.settled(), judge, file }
     }
 
     /// Windows'un verdiği ham ad: "AMD Ryzen 5 6600H with Radeon Graphics".
@@ -99,9 +101,10 @@ impl CpuHeat {
         heat.ok_or_else(|| self.judge.why_none(&zones))
     }
 
-    /// Görünüm kapandı. Bölge daha bulunmadıysa ölçümler sonraki açılışa saklanır.
+    /// Görünüm kapandı. Bölge daha bulunmadıysa ölçümler sonraki açılışa saklanır; sabit bölgeninki bir kez yazılır, yoksa her
+    /// açılışta yeniden "aranıyor" denirdi.
     pub fn close(self) {
-        if self.judge.known.is_empty() && self.judge.seen.values().any(|seen| seen.moves() || !seen.full()) {
+        if self.judge.known.is_empty() && !self.judge.seen.is_empty() && !(self.settled && self.judge.settled()) {
             self.save();
         }
     }
@@ -181,6 +184,11 @@ impl Judge {
     /// Kıpırdadığı daha görülmedi ama işlemciyi koruyor ve kasa olamayacak kadar sıcak: beklenmeden gösterilir.
     fn likely(&self, zone: &Zone) -> bool {
         zone.degrees >= WARM && self.guards_cpu(&zone.name) && !self.seen.get(&zone.name).is_some_and(Seen::stuck)
+    }
+
+    /// İzlenecek bir şey kalmadı: her bölge yeterince izlendi, hiçbiri kıpırdamadı.
+    fn settled(&self) -> bool {
+        !self.seen.is_empty() && self.seen.values().all(|seen| seen.full() && !seen.moves())
     }
 
     /// Derece neden yok: yeterince izlenmemiş bölge varsa aranıyor.
@@ -528,6 +536,32 @@ mod tests {
         assert_eq!(judge.why_none(&fake), NoTemp::Missing);
         judge.see(2.0, 20.0, &[zone("A", 720)]);
         assert_eq!(judge.known, ["A"], "gerçekten ölçmeye başladı");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fixed_zone_is_searched_only_once() {
+        let dir = std::env::temp_dir().join(format!("zodyvel-aranan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE);
+        // Çekmece bir kez uzun açık kaldı, sonra birer ölçümlük açılışlar.
+        let open = |times: usize| {
+            let judge = load(&file, CPU).unwrap_or_default();
+            let (settled, started) = (judge.settled(), Instant::now());
+            let mut heat = CpuHeat { name: Some(CPU.into()), counters: None, started, judge, file: Some(file.clone()), settled };
+            let zones = [zone("A", 480)];
+            for i in 0..times {
+                heat.judge.see(i as f64 * 2.0, 20.0, &zones);
+            }
+            let why = heat.judge.why_none(&zones);
+            heat.close();
+            why
+        };
+        assert_eq!(open(KEEP - 20), NoTemp::Searching);
+        assert_eq!(open(30), NoTemp::Missing);
+        let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!([open(1), open(1)], [NoTemp::Missing; 2], "bir daha aranmaz");
+        assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), written, "boşuna yazılmaz");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

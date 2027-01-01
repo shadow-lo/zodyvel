@@ -5,7 +5,7 @@ import { addDays, dayDiff, isoDay, nextPlan, plansOn } from './agenda';
 import { since } from './format';
 import { cardView, type WindowView } from './limits';
 import { money, tokens, type UsageTotals } from './usage';
-import { todosOn, type AgentSession, type AgentStatus, type CalEvent, type HomePiece, type HomePrefs, type HomePreset, type PlanAccount, type Settings, type Todo } from './types';
+import { todoListOn, type AgentSession, type AgentStatus, type CalEvent, type HomePiece, type HomePrefs, type HomePreset, type PlanAccount, type Settings, type Todo } from './types';
 
 /** Şeritte en çok bu kadar parça. */
 export const HOME_MAX = 4;
@@ -53,7 +53,7 @@ export function pieceOn(s: Pick<Settings, 'modules' | 'features'>, id: HomePiece
     case 'music':
       return m.music;
     case 'day':
-      return m.agenda || todosOn(m);
+      return m.agenda || todoListOn(m);
     case 'weather':
       return f.widgetWeather;
     case 'water':

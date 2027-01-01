@@ -6,7 +6,7 @@ import { inTauri, on, call } from '../../lib/ipc';
 import { away, trackDone } from '../../lib/cockpit.svelte';
 import { clearRecall, recallOn, rememberDone } from '../../lib/recall.svelte';
 import { sessionDots } from '../../lib/cockpit';
-import { pinsOn, todosOn, type VolumeOsd } from '../../lib/types';
+import { pinsOn, todoListOn, type VolumeOsd } from '../../lib/types';
 import * as store from '../../lib/store.svelte';
 import { context, data, loadSettings, noteActivity, setSystemWatch } from '../../lib/store.svelte';
 import { pixelToneById } from '../../lib/pixel';
@@ -28,7 +28,7 @@ import { remote, watchRemote } from '../../lib/remote.svelte';
 import { hub, hubOn, mailOpened, sourceState, watchSources } from '../../lib/sources.svelte';
 import { askMerge, chat, offerTodo, watchChat, watchFound, watchSaved } from '../../lib/chat.svelte';
 import { watchWinNotes } from '../../lib/win-notes.svelte';
-import { showCalls, watchCalls } from '../../lib/calls.svelte';
+import { showCalls, showRinging, watchCalls } from '../../lib/calls.svelte';
 import { privacyTone, showPrivacy, watchPrivacy } from '../../lib/privacy.svelte';
 import { openDefter, type JobsChanged, type MergeAsk, type WatchFound } from '../../lib/jobs';
 import { NotchState } from './notch.svelte';
@@ -41,6 +41,7 @@ import { Warmup } from './warm.svelte';
 import { IslandGlass } from './glass.svelte';
 import { WinterShow } from './winter.svelte';
 import { linkDock } from './dock-link.svelte';
+import { stripBox, type Shown } from '../../profiles/model';
 
 export class IslandShell {
   island = $state<IslandState>({ ...initial, tab: savedTab() ?? initial.tab });
@@ -71,6 +72,11 @@ export class IslandShell {
   searchH = $state(96);
   // Arama çubuğu mini genişliğin ~%88'i (Kullanıcı: biraz küçük).
   searchSize = $derived<Size>(themeOf(data.settings.appearance.layout).compact ? COMPACT : { w: Math.round(MINI.w * 0.88), h: this.searchH });
+  /** Profil şeridi (views/ProfileStrip.svelte): açılmadan hemen önce istenen liste. Şerit kapanınca bırakılır. */
+  strip = $state.raw<Shown | null>(null);
+  stripSize = $derived<Size>(stripBox(this.strip?.list.length ?? 1));
+  /** Şerit açıkken kısayola yeniden basınca seçimi ilerletir; şerit kendini buraya yazar. */
+  stripNext: (() => void) | null = null;
   // Tema = düzen (K1): Kokpit'te AI tek sayfalı Kokpit grubunda, ayrıntıda alt sayfa satırı yok.
   layout = $derived(data.settings.appearance.layout);
   /** T2 Sekmeler teması: grup yok, her sekme tek simge; ada mini olmadan doğrudan panel açılır. */
@@ -154,14 +160,14 @@ export class IslandShell {
   privacyAt = $derived.by((): 'pill' | 'bar' | 'corner' | null => {
     if (!this.privacy) return null;
     const { island, notch: n } = this;
-    if (island.level > 0) return this.tour || island.search || island.write ? 'corner' : 'bar';
+    if (island.level > 0) return this.tour || island.search || island.write || island.profiles ? 'corner' : 'bar';
     if (this.greetSize || this.stage.on || !n.on || n.osdOn || n.chargeOn || n.remoteOn || n.view.notice?.finish) return 'corner';
     return n.peekKey && n.peekKey !== 'notice' ? 'corner' : 'pill';
   });
   // Boy aynıysa aynı nesne döner: çalan şarkının saniyesi boyu yeniden hesaplatır, şekil geçişi ve kar baştan başlamasın.
   #lastSize: Size = HIDDEN;
   size = $derived.by(() => {
-    const next = this.stage.on ? this.stage.box : this.greetSize ?? (this.island.search ? this.searchSize : this.island.write ? this.writeSize : sizeFor(this.island.level, this.tab, this.notch.size ?? (this.dock ? HIDDEN : null), this.layout, this.miniExtra, this.homeSize));
+    const next = this.stage.on ? this.stage.box : this.greetSize ?? (this.island.profiles ? this.stripSize : this.island.search ? this.searchSize : this.island.write ? this.writeSize : sizeFor(this.island.level, this.tab, this.notch.size ?? (this.dock ? HIDDEN : null), this.layout, this.miniExtra, this.homeSize));
     if (next.w !== this.#lastSize.w || next.h !== this.#lastSize.h) this.#lastSize = next;
     return this.#lastSize;
   });
@@ -197,7 +203,7 @@ export class IslandShell {
       scene: this.miniScene,
       agents: this.ctx.agents,
       all: this.rows,
-      todos: todosOn(m) ? (today?.todos ?? null) : null,
+      todos: todoListOn(m) ? (today?.todos ?? null) : null,
       events: m.agenda ? (today?.events ?? null) : null,
       now: this.sceneIn.now,
     });
@@ -221,7 +227,7 @@ export class IslandShell {
   /** Sade'nin küçük ekranlarındaki renk ışığı (views/sade/SadeGlow.svelte). Başka temada null. */
   glow = $derived.by((): Glow | null => {
     const { island, ctx } = this;
-    if (!this.compact || island.level !== 1 || this.tour || island.write) return null;
+    if (!this.compact || island.level !== 1 || this.tour || island.write || island.profiles) return null;
     const view = island.search ? 'search' : this.tab === 'ai' && this.atHome ? 'home' : this.tab;
     return glowOf(view, { agents: ctx.agents, approvals: ctx.approvals.length, meters: ctx.meters, mode: ctx.modeRun && (ctx.modeDef?.color ?? null) });
   });
@@ -231,7 +237,7 @@ export class IslandShell {
   // değilken) çalışıyor turuncu, bitti yeşil, hata kırmızı. Boşta alan yok; alan varken kartlar koyulaşır (.lit).
   field = $derived.by((): { state: FieldState; strength: number } | null => {
     const { island, tab, ctx } = this;
-    if (island.level === 0 || this.tour || island.search) return null;
+    if (island.level === 0 || this.tour || island.search || island.profiles) return null;
     // Sade küçük ekranında renk alanı yok; büyüyen onay ekranında Sekmeler'deki gibi.
     if (this.compact && island.level === 1) return null;
     // Medya › Çalan: renk alanı kapak renginden (--st-music, --cover kancası); yalnız çalarken.
@@ -264,7 +270,7 @@ export class IslandShell {
   #keyTarget = $derived.by(() => {
     const first = this.ctx.approvals[0];
     const { island, tab } = this;
-    return this.visible && island.level >= 1 && (tab === 'ai' || (tab === 'cockpit' && island.level === 1)) && !island.write && !island.search && first?.actionable && first.kind === 'permission' ? first.id : null;
+    return this.visible && island.level >= 1 && (tab === 'ai' || (tab === 'cockpit' && island.level === 1)) && !island.write && !island.search && !island.profiles && first?.actionable && first.kind === 'permission' ? first.id : null;
   });
 
   constructor() {
@@ -301,7 +307,7 @@ export class IslandShell {
     });
     // Mail sekmesi açılınca (tüm temalar) bağlıysa kendiliğinden yenilenir; en çok 30 sn'de bir (lib/sources).
     $effect(() => {
-      if (this.island.level > 0 && this.tab === 'mail' && !this.island.write && !this.island.search) untrack(() => mailOpened());
+      if (this.island.level > 0 && this.tab === 'mail' && !this.island.write && !this.island.search && !this.island.profiles) untrack(() => mailOpened());
     });
     // Sade: sığmayan istek gelince ada büyür, cevaplanınca küçülür. Tema değişince de seviye yeniden bulunur.
     $effect(() => {
@@ -311,6 +317,9 @@ export class IslandShell {
     // Özellik kapanırsa açık arama çubuğu da kapanır.
     $effect(() => {
       if (this.island.search && !this.searchOn) untrack(() => this.send({ type: 'back' }));
+    });
+    $effect(() => {
+      if (!this.warm.shown.profiles && !this.island.profiles) this.strip = null;
     });
     // "Dünden kalanı hatırla" kapanınca gösterilen kopya da düşer (dosyayı Rust siler).
     $effect(() => {
@@ -348,9 +357,10 @@ export class IslandShell {
     const input = this.compact && 'tab' in asked && asked.tab ? { ...asked, tab: compactTab(asked.tab) } : asked;
     const next = step(island, input, this.flat, this.welcome, this.compact ? { big: this.big } : null);
     if (next.level > 0) this.greeter.cancel();
-    if (next.level !== island.level || next.tab !== island.tab || next.write !== island.write || next.search !== island.search) this.island = next;
+    if (next.level !== island.level || next.tab !== island.tab || next.write !== island.write || next.search !== island.search || next.profiles !== island.profiles) this.island = next;
   };
-  pick = (t: Tab) => this.send({ type: 'tab', tab: t });
+  /** Yapılacaklar'ın ayrı sekmesi kapalıysa liste Bugün'dedir. */
+  pick = (t: Tab) => this.send({ type: 'tab', tab: t === 'todos' && !this.ctx.tabs.includes('todos') ? 'today' : t });
   open = () => this.send({ type: 'open' });
   /** İşlerim şeridinden bir iş: Ayarlar'daki Defter sayfası o işle açılır (kimlik ortak localStorage'dan). */
   openJob = (id: string) => openDefter(id);
@@ -442,14 +452,14 @@ export class IslandShell {
   // Tarayıcı önizlemesi (pnpm dev): dışarı tıklama ve Esc DOM'dan gelir.
   #browserPreview(): () => void {
     // Konsoldan deneme: ada.notices.winNote({ ... }), ada.notices.show({ ... }), adaPrivacy([{ app: 'Zoom', kind: 'mic', since: null }]).
-    if (import.meta.env.DEV) Object.assign(window, { ada: this, adaData: data, adaPrivacy: showPrivacy, adaCalls: showCalls });
+    if (import.meta.env.DEV) Object.assign(window, { ada: this, adaData: data, adaPrivacy: showPrivacy, adaCalls: showCalls, adaRinging: showRinging });
     const down = (e: PointerEvent) => {
       if (!(e.target as Element).closest('.island')) this.cursor.pointer('outside');
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') this.cursor.pointer('escape');
       // Varsayılan kısayolların önizlemesi (gerçek uygulamada Rust kaydeder).
-      const action = e.ctrlKey && e.altKey ? ({ z: 'toggle', y: 'write', o: 'approval', t: 'terminal', enter: 'approve', backspace: 'deny' } as Record<string, string>)[e.key.toLowerCase()] : undefined;
+      const action = e.ctrlKey && e.altKey ? ({ z: 'toggle', y: 'write', o: 'approval', t: 'terminal', p: 'profiles', enter: 'approve', backspace: 'deny' } as Record<string, string>)[e.key.toLowerCase()] : undefined;
       if (action) this.router.shortcut(action, action === 'approve' || action === 'deny' ? data.keyTarget : null);
     };
     document.addEventListener('pointerdown', down);

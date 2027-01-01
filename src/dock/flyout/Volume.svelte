@@ -2,14 +2,15 @@
   // Ses paneli (D4): şimdi çalan, ses düzeyi ve sessiz, çıkış aygıtı, uygulama sesleri, hızlı ayarlar (Wi-Fi,
   // Bluetooth, karanlık kip), pil. Dock widget'larıyla aynı siyah kartlar (--dock-card); vurgu rengi yalnız ana
   // sürgüde, oynat düğmesinde ve açık olan ayarda. Hepsi var olan Rust komutları (Kontroller, Müzik, Güç); yeni sistem kodu yok.
-  // Ses değişikliği dock'taki simgeye `dock://volume` olayıyla bildirilir.
+  // Ses değişikliği dock'taki simgeye `dock://volume` olayıyla bildirilir. Başka yoldan değişen ses (klavye, başka
+  // uygulama) panel açıkken `dock://volume-live` ile gelir (src-tauri/src/dock/volume.rs).
   // Katlanır "Uygulama sesleri" (src-tauri/src/mixer.rs): uygulama başına düzey ve
   // sessiz, en altta sistem sesleri. Liste yalnız panel açıkken okunur; bölüm açık ve pencere odaktayken 3 sn'de bir
   // tazelenir (sürüklerken değil). Kaydırıcı komutları kısıtlanır (throttle), bırakınca son değer gider.
   import { emit } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { call, callOrThrow, inTauri } from '../../lib/ipc';
+  import { call, callOrThrow, inTauri, on } from '../../lib/ipc';
   import type { MusicUpdate, NowPlaying } from '../../lib/types';
   import { led } from '../../lib/pixel';
   import { usePixel } from '../../lib/pixel-look';
@@ -117,6 +118,14 @@
   function tell() {
     if (inTauri && volume) void emit('dock://volume', { level: volume.level, muted: volume.muted });
   }
+  function readVolume() {
+    void call<Controls>('controls_read').then(c => {
+      if (!c) return;
+      controls = c;
+      volume = c.volume;
+    });
+    void call<Output[]>('controls_outputs').then(list => (outputs = list ?? outputs));
+  }
   function setLevel(level: number) {
     if (!volume) return;
     volume.level = level;
@@ -196,12 +205,7 @@
 
   onMount(() => {
     if (import.meta.env.DEV && !inTauri) void import('../demo').then(m => demo(m.demoVolume));
-    void call<Controls>('controls_read').then(c => {
-      if (!c) return;
-      controls = c;
-      volume = c.volume;
-    });
-    void call<Output[]>('controls_outputs').then(list => (outputs = list ?? outputs));
+    readVolume();
     void call<Battery | null>('power_status').then(b => (battery = b ?? battery));
     if (!inTauri) return;
     void readMusic();
@@ -212,7 +216,18 @@
     const mixTimer = window.setInterval(() => {
       if (mixOpen && document.hasFocus()) void readMixer();
     }, 3000);
+    const stops = [
+      on<{ level: number; muted: boolean; dock: boolean }>('dock://volume-live', v => {
+        if (!volume) return;
+        volume.level = v.level;
+        volume.muted = v.muted;
+        if (!v.dock) tell();
+      }),
+      // Çıkış panelden seçildiyse yanıtı zaten geliyor.
+      on('dock://volume-device', () => !busy && readVolume()),
+    ];
     return () => {
+      stops.forEach(stop => stop());
       window.clearInterval(timer);
       window.clearInterval(mixTimer);
       senders.forEach(s => s.flush());

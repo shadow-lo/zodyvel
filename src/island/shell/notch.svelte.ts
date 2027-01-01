@@ -72,7 +72,7 @@ export class NotchState {
       pausedAt: data.musicPausedAt,
       aiFirst: this.#s.flat && !this.plain,
       // Arama sürerken boştaki ada gizlenmez: yan hap tek başına kalmasın.
-      privacy: this.#s.privacy !== null || this.#s.calls.list.length > 0,
+      privacy: this.#s.privacy !== null || this.#s.calls.list.length > 0 || this.#s.calls.ringing.length > 0,
     });
     // Ada Dock'ta: süren etkinlik ve boştaki Zody çizilmez (Dock'taki Zody gösterir); bekleyen olay, "n sırada" ve
     // mikrofon/kamera noktası kalır.

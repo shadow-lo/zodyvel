@@ -31,6 +31,7 @@
     "allow-dock-reveal",
     "allow-dock-search",
     "allow-dock-shape",
+    "allow-dock-show-desktop",
     "allow-dock-start-menu",
     "allow-dock-tasks",
     "allow-dock-tiles",

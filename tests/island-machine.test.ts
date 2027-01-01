@@ -198,3 +198,19 @@ describe('Sade (küçük tema)', () => {
     expect(step({ level: 2, tab: 'ai' }, { type: 'fit' }, true)).toEqual({ level: 2, tab: 'ai' });
   });
 });
+
+describe('profil şeridi', () => {
+  const strip: IslandState = { level: 1, tab: 'ai', profiles: true };
+  it('her durumdan açılır, fare uzaklaşınca kapanmaz, kısayol yeniden gelince durum değişmez', () => {
+    for (const from of [initial, at(2, 'music'), { level: 1, tab: 'ai', write: true } as IslandState, { level: 1, tab: 'ai', search: true } as IslandState])
+      expect(step(from, { type: 'profiles' }, true)).toEqual(strip);
+    expect(step(strip, { type: 'leave' }, true)).toBe(strip);
+    expect(step(strip, { type: 'profiles' }, true)).toBe(strip);
+    expect(step(strip, { type: 'fit' }, true, false, { big: ['ai'] })).toBe(strip);
+  });
+  it('Esc ve dışarı tıklama adayı kapatır; arama ve sekme onun yerini alır', () => {
+    for (const type of ['escape', 'outside', 'back', 'hide'] as const) expect(step(strip, { type }, true)).toEqual(at(0, 'ai'));
+    expect(step(strip, { type: 'search' })).toEqual({ level: 1, tab: 'ai', search: true });
+    expect(step(strip, { type: 'tab', tab: 'music' })).toEqual(at(2, 'music'));
+  });
+});

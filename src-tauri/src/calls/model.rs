@@ -7,6 +7,7 @@
 //!   görünmüyorsa ya da basıştan sonra beklenen değer gelmediyse okunana güvenilmez.
 //! - Discord görünmüyorken görünürken okunan son durum hatırlanır, adadan basınca çevrilir ve `sure: false` ile gider:
 //!   uygulamanın içinden ya da kısayoluyla yapılan değişiklik hep fark edilemez. Kuşku doğarsa "bilinmiyor"a düşer.
+//! - Discord tepsiye inince ağacı boşalır: arama sürer, son durum hatırlanır, düğmelere görev çubuğu yoluyla basılır.
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +43,9 @@ pub enum Op {
     Deaf,
     Leave,
     Open,
+    /// Yalnız gelen aramada.
+    Accept,
+    Reject,
 }
 
 /// Adaya giden süren arama (src/lib/calls.ts Call ile aynı).
@@ -59,6 +63,13 @@ pub struct Call {
     /// `false`: `mic` ve `deaf` okunmadı, hatırlanıyor (ya da bilinmiyor); kesinmiş gibi gösterilmez.
     pub sure: bool,
     pub can: Vec<Op>,
+}
+
+/// Aynı işin birkaç düğmesi: hepsi aynıysa o durum, çelişiyorsa bilinmiyor.
+pub fn agreed(states: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
+    let mut all = states.into_iter();
+    let first = all.next()??;
+    all.all(|s| s == Some(first)).then_some(first)
 }
 
 /// Uygulamanın pencerelerinden tek bakışta okunan.
@@ -126,6 +137,12 @@ impl Memory {
 
     /// Pencere görünmüyorken okunan ağaç hatırlananla çelişiyorsa unutur.
     fn compare(&mut self, seen: Toggles, now: u64) {
+        // Arama boyunca ilk bakış: elde yalnız bu var, kesin değil diye gösterilir.
+        let nothing = (None, None);
+        if [self.now, self.before, self.tree] == [nothing; 3] && !self.foreign && !self.ours(now) {
+            (self.now, self.before, self.tree) = (seen, seen, seen);
+            return;
+        }
         let fits =
             |seen: Option<bool>, now: Option<bool>, before: Option<bool>| seen.is_none() || now.is_none() || seen == now || seen == before;
         let clash = if self.ours(now) {
@@ -157,7 +174,7 @@ pub struct Track {
     /// Pencere son bakışta gizliydi ya da okunan kuşkuluydu: ağaç `fresh_at`e kadar eski durumu gösterebilir.
     stale: bool,
     fresh_at: Option<u64>,
-    /// Görünmeyen pencerenin durumu hatırlansın mı: yalnız Discord ölçüldü.
+    /// Görünmeyen pencerenin durumu hatırlansın ve düğmesi bulunmadan da basılsın mı: yalnız Discord.
     remember: bool,
     memory: Memory,
 }
@@ -305,11 +322,19 @@ impl Track {
     }
 
     fn missing(&mut self, live: bool, now: u64) {
-        self.expect = None;
-        self.memory.forget();
+        let tray = self.remember && !live;
+        let unseen = self.expect.take().is_some() | std::mem::take(&mut self.memory.foreign);
+        if !tray || unseen {
+            self.memory.forget();
+        }
+        if tray && self.shown.is_some() {
+            self.stale = true;
+            self.fresh_at = None;
+        }
         if let Some((_, shown)) = &mut self.shown {
-            // Düğme yokken ne durum bilinir ne de basılır.
-            *shown = Reading { call: true, ..Default::default() };
+            // Düğme yokken ne durum bilinir ne de basılır; tepsideki Discord'a görev çubuğu yoluyla basılır.
+            let can = if tray { vec![Op::Mic, Op::Deaf, Op::Leave] } else { Vec::new() };
+            *shown = Reading { call: true, can, ..Default::default() };
         }
         if let Some(wait) = RETRY.get(self.tries) {
             self.tries += 1;
@@ -323,6 +348,10 @@ impl Track {
     /// Mikrofon kullanılmıyor ve biten arama da kapandı: izlenecek bir şey yok.
     pub fn idle(&self) -> bool {
         self.recording.is_none() && self.shown.is_none()
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.recording.is_some()
     }
 
     pub fn in_call(&self) -> bool {
@@ -455,8 +484,9 @@ mod tests {
         assert!(!t.tick(1000 + GRACE));
         t.recording(Some(Some(9000)), 9000);
         assert!(t.tick(9000));
-        t.read(hidden(false, false), 9000);
-        assert_eq!(mic(&t), None);
+        // Eski aramanın durumu değil, yeni aramanın ilk bakışı.
+        t.read(hidden(true, false), 9000);
+        assert_eq!((mic(&t), sure(&t)), (Some(MicState::Off), false));
 
         let mut t = Track::new(App::Whatsapp);
         t.recording(Some(None), 0);
@@ -507,6 +537,28 @@ mod tests {
         assert!(t.tick(10));
         t.read(seen(true), 10);
         assert_eq!(t.call(App::Discord).unwrap().since, None);
+    }
+
+    #[test]
+    fn two_buttons_count_only_when_they_agree() {
+        assert_eq!(agreed([Some(true), Some(true)]), Some(true));
+        assert_eq!(agreed([Some(false)]), Some(false));
+        for unsure in [vec![], vec![None], vec![Some(true), Some(false)], vec![Some(true), None]] {
+            assert_eq!(agreed(unsure.clone()), None, "{unsure:?}");
+        }
+    }
+
+    /// Zodyvel arama sürerken ve Discord küçükken açıldı.
+    #[test]
+    fn first_look_at_a_hidden_window_is_a_guess() {
+        let mut t = Track::new(App::Discord);
+        t.recording(Some(None), 100);
+        t.read(hidden(false, false), 100);
+        assert_eq!((mic(&t), sure(&t)), (Some(MicState::On), false));
+        // Uygulamanın içinden değişti: artık bilinmiyor.
+        t.toggled(5000, 80);
+        t.read(hidden(true, false), 5080);
+        assert_eq!(mic(&t), None);
     }
 
     #[test]
@@ -606,11 +658,44 @@ mod tests {
                 t.read(Reading { live, ..Default::default() }, due);
                 if std::mem::take(&mut first) {
                     let c = t.call(App::Discord).unwrap();
-                    assert_eq!((c.mic, c.can.len()), (None, 0));
+                    let want = if live { (None, 0) } else { (Some(MicState::On), 3) };
+                    assert_eq!((c.mic, c.can.len(), c.sure), (want.0, want.1, false));
                 }
             }
             assert_eq!(!t.in_call(), ended);
         }
+    }
+
+    #[test]
+    fn tray_keeps_the_memory_and_the_buttons() {
+        let gone = Reading::default;
+        let mut t = call(false);
+        t.read(gone(), 500);
+        t.pressed(Op::Mic, None, true, 1000);
+        t.read(gone(), 1060);
+        assert_eq!((mic(&t), sure(&t)), (Some(MicState::Off), false), "basış hatırlananı çevirir");
+        t.surfaced(5000);
+        t.read(seen(false), 5000);
+        assert_eq!((mic(&t), sure(&t)), (Some(MicState::Off), false), "ağaç daha tazelenmedi");
+        t.read(seen(true), 5000 + SETTLE);
+        assert_eq!((mic(&t), sure(&t)), (Some(MicState::Off), true));
+
+        let mut t = call(false);
+        t.pressed(Op::Mic, Some(false), true, 400);
+        t.read(gone(), 460);
+        assert_eq!(mic(&t), None, "sonucu görülmeden tepsiye indi");
+
+        let mut t = call(false);
+        t.toggled(400, 80);
+        t.read(gone(), 480);
+        assert_eq!(mic(&t), None, "inmeden hemen önce değişti");
+
+        let mut t = Track::new(App::Whatsapp);
+        t.recording(Some(None), 0);
+        t.read(seen(false), 0);
+        t.read(gone(), 500);
+        let c = t.call(App::Whatsapp).unwrap();
+        assert_eq!((c.mic, c.can.len()), (None, 0));
     }
 
     #[test]

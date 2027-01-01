@@ -25,6 +25,7 @@ mod lyrics;
 mod media;
 mod media_focus;
 mod mixer;
+mod msg_photo;
 mod notif_open;
 mod notifs;
 mod osd;
@@ -33,6 +34,7 @@ mod phone;
 mod pointer;
 mod power;
 mod privacy;
+mod profiles;
 mod redact;
 mod remote;
 mod report;
@@ -104,6 +106,7 @@ fn main() {
             dock::dock_get,
             dock::dock_set,
             dock::dock_start_menu,
+            dock::dock_show_desktop,
             dock::guard::dock_pong,
             dock::power::dock_power,
             dock::dock_zody_set,
@@ -194,6 +197,12 @@ fn main() {
             settings::update_settings,
             settings::open_settings,
             settings::open_data_folder,
+            profiles::profiles_get,
+            profiles::profiles_use,
+            profiles::profiles_add,
+            profiles::profiles_rename,
+            profiles::profiles_remove,
+            profiles::profiles_restore,
             updater::update_check,
             updater::update_state,
             updater::update_download,
@@ -250,6 +259,7 @@ fn main() {
             power::power_status,
             power::power_present,
             calls::calls_now,
+            calls::calls_ringing,
             calls::calls_action,
             calls::calls_icon,
             privacy::privacy_now,

@@ -1,5 +1,5 @@
 // Süren aramaların canlı hâli ve düğmeleri. Ayar kapalıyken Rust olay göndermez, liste boştur, hiçbir şey çalışmaz.
-import type { Call, CallApp, CallError, CallOp } from './calls';
+import type { Call, CallApp, CallError, CallOp, Incoming } from './calls';
 import { call, callOrThrow, on } from './ipc';
 
 /** Basıştan sonra yeni durum bu sürede gelmezse düğme yine açılır. */
@@ -10,6 +10,7 @@ const ASK_MS = 1200;
 const ERROR_MS = 4000;
 
 let raw = $state.raw<readonly Call[]>([]);
+let ringing = $state.raw<readonly Incoming[]>([]);
 /** Basış sürüyor: aynı uygulamanın düğmeleri kilitli. */
 let busy = $state.raw<readonly CallApp[]>([]);
 /** Son basış olmadı: durumuna güvenilmez. */
@@ -21,6 +22,8 @@ let litAt = 0;
 const timers = new Set<ReturnType<typeof setTimeout>>();
 
 export const liveCalls = (): readonly Call[] => live;
+export const ringingCalls = (): readonly Incoming[] => ringing;
+export const showRinging = (next: readonly Incoming[]) => void (ringing = next);
 export const callBusy = (app: CallApp): boolean => busy.includes(app);
 export const callFault = (app: CallApp): CallError | null => errors[app] ?? null;
 export const callsLitAt = (): number => litAt;
@@ -48,15 +51,25 @@ export function watchCalls(): () => void {
     told = true;
     showCalls(next);
   });
+  let rang = false;
+  const quiet = on<Incoming[]>('calls://ringing', next => {
+    rang = true;
+    showRinging(next);
+  });
   // Sorulurken olay gelirse olay geçerlidir.
   void call<Call[]>('calls_now').then(next => {
     if (!told && next) showCalls(next);
   });
+  void call<Incoming[]>('calls_ringing').then(next => {
+    if (!rang && next) showRinging(next);
+  });
   return () => {
     stop();
+    quiet();
     timers.forEach(clearTimeout);
     timers.clear();
     raw = [];
+    ringing = [];
     busy = doubt = [];
     errors = {};
   };
@@ -77,7 +90,7 @@ export async function pressCall(app: CallApp, op: CallOp): Promise<void> {
     later(ERROR_MS, () => {
       if (errors[app] === error) errors = { ...errors, [app]: undefined };
     });
-    if (op === 'open') return;
+    if (op === 'open' || op === 'accept' || op === 'reject') return;
     doubt = [...drop(doubt, app), app];
     later(ASK_MS, () =>
       void call<Call[]>('calls_now').then(next => {

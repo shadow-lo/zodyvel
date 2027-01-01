@@ -56,9 +56,11 @@ enum Action {
     Widgets,
     /// Çember menü (cember). Özellik kapalıyken birleşim boş, kaydedilmez.
     Ring,
+    /// Ada'da profil şeridi (profiles.rs).
+    Profiles,
 }
 
-const ACTIONS: [Action; 14] = [
+const ACTIONS: [Action; 15] = [
     Action::Toggle,
     Action::Approve,
     Action::Deny,
@@ -73,6 +75,7 @@ const ACTIONS: [Action; 14] = [
     Action::Ask,
     Action::Widgets,
     Action::Ring,
+    Action::Profiles,
 ];
 
 impl Action {
@@ -98,6 +101,7 @@ impl Action {
             Action::Ask => "ask",
             Action::Widgets => "widgets",
             Action::Ring => "ring",
+            Action::Profiles => "profiles",
         }
     }
     /// Yalnız ada açıkken kaydedilenler.
@@ -106,7 +110,7 @@ impl Action {
     }
     /// Onay kartı beklemeden, her zaman kayıtlı olanlar.
     fn always(self) -> bool {
-        matches!(self, Action::Toggle | Action::Mute | Action::Write | Action::Approval | Action::Terminal | Action::Stop | Action::Search | Action::Ask | Action::Widgets | Action::Ring)
+        matches!(self, Action::Toggle | Action::Mute | Action::Write | Action::Approval | Action::Terminal | Action::Stop | Action::Search | Action::Ask | Action::Widgets | Action::Ring | Action::Profiles)
     }
 }
 
@@ -210,6 +214,7 @@ pub struct StatusSet {
     pub ask: Status,
     pub widgets: Status,
     pub ring: Status,
+    pub profiles: Status,
     /// Geri birleşimi (Shift'li) ayrı gösterilmez.
     #[serde(skip)]
     pub tabs_back: Status,
@@ -232,6 +237,7 @@ impl StatusSet {
             Action::Ask => &mut self.ask,
             Action::Widgets => &mut self.widgets,
             Action::Ring => &mut self.ring,
+            Action::Profiles => &mut self.profiles,
         }
     }
 }
@@ -292,6 +298,7 @@ impl Keys {
                 Combo::parse(&shortcuts.ask),
                 Combo::parse(&shortcuts.widgets),
                 Combo::parse(&shortcuts.ring),
+                Combo::parse(&shortcuts.profiles),
             ];
             want.probe = true;
         }
@@ -463,7 +470,7 @@ fn pressed(keys: &Keys, action: Action) {
         return;
     }
     let id = match action {
-        Action::Toggle | Action::Write | Action::Approval | Action::Terminal | Action::Search => None,
+        Action::Toggle | Action::Write | Action::Approval | Action::Terminal | Action::Search | Action::Profiles => None,
         // Ada zaten açık: ısıtma gerekmez, olay adı da loglanmaz (sık basılır).
         Action::Tab | Action::TabBack => {
             let _ = keys.app.emit_to(island::LABEL, "island://shortcut", ShortcutMsg { action: action.name(), id: None });

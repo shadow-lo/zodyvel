@@ -23,6 +23,7 @@ export const ROWS: { id: ShortcutAction; icon: IconName; title: string; text: st
   { id: 'ask', icon: 'spark', title: "Zody'ye sor", text: "Her yerden; adayı açmadan ekranın üstünde tek satır: hesap orada yapılır, sayaç, yapılacak ve sorular Zody'ye gider. Yalnız Zody asistanı → Zody'ye sor açıkken." },
   { id: 'widgets', icon: 'island', title: "Widget çekmecesi", text: "Widget'lar ekranın sağından kayarak gelir. Fare çekilince, Esc'e basınca ya da tekrar basınca geri gider. Yalnız widget'lar yan çentikteyken." },
   { id: 'ring', icon: 'spark', title: 'Çember menü', text: 'Her yerden; menü imlecin yerinde açılır. Kısa basınca açık kalır. Basılı tutup bir öğeye gidersen bırakınca o açılır. Yalnız Çember menü açıkken.' },
+  { id: 'profiles', icon: 'profiles', title: 'Profil seç', text: 'Her yerden; profillerin adada yan yana çıkar. Oklar, 1–8 ya da yeniden bu kısayol seçer, Enter geçer, Esc kapatır.' },
   { id: 'tabs', icon: 'island', title: 'Sekmeler arası geç', text: 'Yalnız ada açıkken: üst çubukta sıradaki sekmeye geçer, Shift ile öncekine. Ada kapalıyken tuşlar uygulamalara gider. Üst çubukta fare tekerleği de aynı işi görür.' },
 ];
 

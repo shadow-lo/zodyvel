@@ -133,6 +133,8 @@ pub struct Shown {
     pub body: String,
     /// Mesaj kartı: hangi uygulamadan; yoksa sıradan Windows bildirimi.
     pub msg: Option<MsgApp>,
+    /// Mesaj kartı: yazan kişinin fotoğrafı (`data:` adresi). Bellekte kalır.
+    pub photo: Option<String>,
 }
 
 /// Denetim karakterleri, sıfır genişlikliler ve yazı yönünü değiştirenler (sahte ad/metin göstermek için kullanılır).
@@ -169,7 +171,7 @@ fn fresh(list: &[Notif], seen: &mut HashSet<u32>, prefs: &WinNotePrefs, messages
                 }
                 body.clear();
             }
-            Shown { id: n.id, app, aumid: n.aumid.clone(), title, body, msg }
+            Shown { id: n.id, app, aumid: n.aumid.clone(), title, body, msg, photo: None }
         })
         .collect()
 }
@@ -262,7 +264,10 @@ fn listen(app: &AppHandle, rx: &Receiver<Msg>, notify: Sender<Msg>) {
         if news.is_empty() || crate::system::system_quiet() || crate::win::do_not_disturb() {
             continue;
         }
-        for n in news {
+        for mut n in news {
+            if n.msg.is_some() {
+                n.photo = crate::msg_photo::of(n.id, &n.aumid);
+            }
             let _ = app.emit_to(crate::island::LABEL, EVENT, n);
         }
     }

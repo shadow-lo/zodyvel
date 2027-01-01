@@ -144,7 +144,7 @@
         {:else if card.finish}
           <Finish notice={card} reduce={s.reduce} onopen={() => s.router.openNotch()} onaction={s.router.finishAction} />
         {:else}
-          <NoticeCard notice={card} request={stage.request} {icon} onopen={() => s.router.openNotch()} onanswer={s.router.answerCard} onpick={s.router.answerQuestion} canWrite={s.router.canWrite(card.ai?.session)} writing={stage.mode === 'write'} onwrite={() => (stage.mode = 'write')} />
+          <NoticeCard notice={card} request={stage.request} {icon} photo={card.win?.photo ?? null} onopen={() => s.router.openNotch()} onanswer={s.router.answerCard} onpick={s.router.answerQuestion} canWrite={s.router.canWrite(card.ai?.session)} writing={stage.mode === 'write'} onwrite={() => (stage.mode = 'write')} />
         {/if}
         </div>
         {#if listed}

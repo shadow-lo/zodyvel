@@ -14,7 +14,7 @@ import type { Overview } from './localgit';
 import { watchText, type JobEffort, type JobModel, type MergeAsk, type WatchFound } from './jobs';
 import { computerTaskHint } from './commands';
 import { context, data } from './store.svelte';
-import { metersOn, todosOn, type ControlsState } from './types';
+import { metersOn, todoListOn, type ControlsState } from './types';
 
 /** Zincir: önce kurallar, sonra iş eşleştirici (J2), en son model beyni (anlaşılmayan cümleler ona gider). */
 const brains: Brain[] = [rulesBrain, jobsBrain, claudeBrain];
@@ -69,7 +69,7 @@ async function world(text: string): Promise<World> {
     today: ctx.today,
     battery: ctx.battery,
     volume,
-    modules: { agents: m.agents, music: m.music, today: m.today, todos: todosOn(m), meters: metersOn(m), system: m.system, modes: m.modes },
+    modules: { agents: m.agents, music: m.music, today: m.today, todos: todoListOn(m), meters: metersOn(m), system: m.system, modes: m.modes },
     saved: saved.list,
   };
 }
@@ -276,7 +276,7 @@ export async function decideSave(messageId: number, name: string | null) {
 
 /** İş bitti ve sonucunda "Sıradaki adım" var: Zody tek tıklık "yapılacaklara ekle" önerir (Yapılacaklar modülü açıksa). */
 export function offerTodo(text: string) {
-  if (!todosOn(data.settings.modules)) return;
+  if (!todoListOn(data.settings.modules)) return;
   if (chat.messages.some(m => m.todo?.text === text)) return;
   push({ from: 'zody', text: `Sıradaki adım: ${text}`, tone: 'info', todo: { text, state: 'waiting' } });
 }

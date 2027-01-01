@@ -22,6 +22,7 @@ export const VIEWS = {
   cockpit: () => import('./views/CockpitHome.svelte'),
   cockpitPeek: () => import('./views/CockpitPeek.svelte'),
   inbox: () => import('./views/InboxView.svelte'),
+  profiles: () => import('./views/ProfileStrip.svelte'),
   context: () => import('./views/ContextView.svelte'),
   music: () => import('./views/DetailMusic.svelte'),
   today: () => import('./views/DetailToday.svelte'),

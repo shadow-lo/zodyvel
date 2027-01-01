@@ -16,7 +16,7 @@ const dailyRow = (id: ModuleId): string => `gunluk.${id.toLowerCase()}`;
 const DAILY_WORDS: Partial<Record<ModuleId, string>> = { todos: 'todo görev', meters: 'sayaç zamanlayıcı timer', pins: 'kısayol sabit', agenda: 'takvim' };
 
 const CALLS_HELP =
-  "Discord ya da WhatsApp araması sürerken adanın yanında küçük bir hap çıkar: mikrofonu aç ya da kapat, süreyi gör, uygulamayı öne getir. Discord'da sağırlaştırma ve ayrılma da var. Zodyvel sesi dinlemez, ekrandaki mesajları okumaz, kimle konuştuğunu kaydetmez. Discord düğmeleri şimdilik yalnız Discord Türkçeyken çalışır.";
+  "Discord ya da WhatsApp araması sürerken adanın yanında küçük bir hap çıkar: mikrofonu aç ya da kapat, süreyi gör, uygulamayı öne getir. Discord'da sağırlaştırma ve ayrılma da var. Biri ararken kabul edip reddedebileceğin bir kart açılır. Zodyvel sesi dinlemez, ekrandaki mesajları okumaz, kimle konuştuğunu kaydetmez.";
 const MESSAGES_HELP =
   "Discord ya da WhatsApp'tan mesaj gelince adada kısa bir kart çıkar; basınca uygulama açılır. Yazılar kaydedilmez, dışarı gitmez. Rahatsız etme açıkken ve tam ekranda çıkmaz. Uygulamanın Windows bildirimleri açık olmalı.";
 

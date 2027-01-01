@@ -11,6 +11,8 @@ export interface WinNote {
   body: string;
   /** Mesaj kartı (Ayarlar › Özellikler › Mesajlar); yoksa sıradan Windows bildirimi. */
   msg?: MsgApp | null;
+  /** Mesaj kartı: yazan kişinin fotoğrafı (data: adresi). */
+  photo?: string | null;
 }
 
 export function watchWinNotes(show: (n: WinNote) => void): () => void {

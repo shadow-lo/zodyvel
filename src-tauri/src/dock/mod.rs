@@ -40,6 +40,7 @@ pub mod screens;
 pub mod tasks;
 pub mod tray;
 pub mod tuck;
+pub mod volume;
 pub mod watchdog;
 pub mod winwatch;
 // Cila: Win+1…9, pencere önizleme kartı (`peek` pencereyi, `preview` DWM görüntüsünü yönetir).
@@ -48,7 +49,7 @@ pub mod peek;
 mod preview;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -152,6 +153,11 @@ impl DockPrefs {
         self.narrow.clear();
         self.revision = REVISION;
         self
+    }
+
+    /// Dosyadan ya da profilden gelen kayıt: temizlenir, eski sürümse yenilenir.
+    pub fn renewed(self) -> Self {
+        self.clean().migrate()
     }
 
     /// Açık ve "Sade" Dock'un adayı izleyen hâli; değişecek bir şey yoksa None.
@@ -281,13 +287,12 @@ fn prefs_path(app: &AppHandle) -> Option<PathBuf> {
     settings::data_dir(app).map(|d| d.join("dock.json"))
 }
 
+fn read(path: &Path) -> Option<DockPrefs> {
+    std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<DockPrefs>(&bytes).ok()).map(DockPrefs::renewed)
+}
+
 fn load(app: &AppHandle) -> DockPrefs {
-    prefs_path(app)
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|bytes| serde_json::from_slice::<DockPrefs>(&bytes).ok())
-        .unwrap_or_default()
-        .clean()
-        .migrate()
+    prefs_path(app).and_then(|p| read(&p)).unwrap_or_else(|| DockPrefs::default().renewed())
 }
 
 fn save(app: &AppHandle, prefs: &DockPrefs) -> Result<(), String> {
@@ -295,9 +300,37 @@ fn save(app: &AppHandle, prefs: &DockPrefs) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(prefs).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    write(&path, prefs).map_err(|e| e.to_string())
+}
+
+fn write(path: &Path, prefs: &DockPrefs) -> std::io::Result<()> {
+    settings::write_whole(path, &serde_json::to_vec_pretty(prefs)?)
+}
+
+/// Kullanıcının kayıtlı seçimi. Kurtarma Dock'u kapattıysa (`guard`) çalışan hâl kapalıdır ama seçim dosyada açık durur.
+pub fn saved(app: &AppHandle) -> DockPrefs {
+    let now = current_prefs(app);
+    if now.enabled { now } else { prefs_path(app).and_then(|p| read(&p)).unwrap_or(now) }
+}
+
+/// Profil geçişi (`profiles`): kaydeder ve Ayarlar'daki yoldan uygular. Değişen yoksa dokunmaz.
+pub fn wear(app: &AppHandle, change: impl FnOnce(&DockPrefs) -> DockPrefs) -> Result<(), String> {
+    let prefs = change(&saved(app));
+    if prefs == current_prefs(app) {
+        return Ok(());
+    }
+    chosen();
+    save(app, &prefs)?;
+    apply(app, prefs);
+    Ok(())
+}
+
+/// Açılışta yarıda kalan profil geçişi: Dock kurulmadan önce yalnız dosya yazılır.
+pub fn rewrite(dir: &Path, change: impl FnOnce(&DockPrefs) -> DockPrefs) -> std::io::Result<()> {
+    let path = dir.join("dock.json");
+    let now = read(&path).unwrap_or_else(|| DockPrefs::default().renewed());
+    let next = change(&now);
+    if next == now { Ok(()) } else { write(&path, &next) }
 }
 
 /// Açılışta (`settings::init`'ten sonra). Önceki oturumun gizli bıraktığı çubuk her durumda önce geri getirilir.
@@ -436,7 +469,7 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static DISPLAY_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Açık dock pencerelerinin etiketleri (ana + ikincil; panel hariç).
-fn dock_labels(app: &AppHandle) -> Vec<String> {
+pub fn dock_labels(app: &AppHandle) -> Vec<String> {
     app.webview_windows().into_keys().filter(|label| screens::is_dock_label(label, LABEL)).collect()
 }
 
@@ -875,6 +908,28 @@ pub fn dock_start_menu() {
     };
     let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+}
+
+/// Windows tuşu + harf basılmış gibi (`OWN` damgalı: kancamız dokunmaz).
+fn win_chord(letter: u8) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN,
+    };
+    let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, dwExtraInfo: crate::winkey::OWN, ..Default::default() } },
+    };
+    let letter = VIRTUAL_KEY(u16::from(letter));
+    let none = KEYBD_EVENT_FLAGS(0);
+    let inputs = [key(VK_LWIN, none), key(letter, none), key(letter, KEYEVENTF_KEYUP), key(VK_LWIN, KEYEVENTF_KEYUP)];
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+}
+
+/// Dock'un sağ ucundaki ince alan: bütün pencereleri küçültür, yeniden basınca geri getirir. Windows'un kendi
+/// "Masaüstünü göster"i (Win+D): hangi pencerelerin döneceğini Windows tutar.
+#[tauri::command]
+pub fn dock_show_desktop() {
+    win_chord(b'D');
 }
 
 #[derive(Clone, Serialize)]
@@ -1399,6 +1454,11 @@ pub fn panel_open(tile: &str) -> bool {
     fly(|f| f.open && tile_of(&f.kind) == Some(tile))
 }
 
+/// Ses paneli şu an açık mı: ses değişiklikleri yalnız o zaman dinlenir (volume.rs).
+fn volume_panel_open() -> bool {
+    fly(|f| f.open && f.kind == "volume")
+}
+
 /// İçeriğine göre boylanan panellerin en az boyu türü (`panels::dock_flyout_fit`): kısa olabilir mi; boylanmıyorsa None.
 pub(crate) fn fits(kind: &str) -> Option<bool> {
     panel_size(kind).map(|_| tile_of(kind).is_some() || matches!(kind, "menu" | "power"))
@@ -1409,6 +1469,7 @@ fn flyout_closed(app: &AppHandle) {
     if kind == "menu" {
         menu::clear();
     }
+    volume::sync(app);
     // Karo ayarı kapanınca düzenleme de biter (masaüstü de düzenleniyorsa onunla birlikte sürer).
     if kind == "tiles" && !crate::widgets::desktop_editing() {
         edit(app, false);
@@ -1604,6 +1665,7 @@ fn open_panel(
         f.dock = label.clone();
         f.origin = show.origin;
     });
+    volume::sync(app);
     ready();
     // Önce yer, sonra boy: panel başka ölçekli ekrana geçerken Windows'un ölçek boyutlaması üzerine yazılsın.
     let _ = window.set_position(tauri::PhysicalPosition::new(rect.left, rect.top));
@@ -1855,18 +1917,8 @@ pub fn dock_flyout_hide(app: AppHandle) {
 /// Paneldeki "Windows takvimi": bildirim merkezi + takvim (Win+N).
 #[tauri::command]
 pub fn dock_windows_calendar(app: AppHandle) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN,
-    };
     dock_flyout_hide(app);
-    let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, dwExtraInfo: crate::winkey::OWN, ..Default::default() } },
-    };
-    let n = VIRTUAL_KEY(b'N' as u16);
-    let none = KEYBD_EVENT_FLAGS(0);
-    let inputs = [key(VK_LWIN, none), key(n, none), key(n, KEYEVENTF_KEYUP), key(VK_LWIN, KEYEVENTF_KEYUP)];
-    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    win_chord(b'N');
 }
 
 #[cfg(test)]

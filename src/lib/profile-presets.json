@@ -1,0 +1,34 @@
+{
+  "sakin": {
+    "settings": {
+      "appearance": { "layout": "sade", "theme": "grafit", "surface": "grafit" },
+      "features": { "widgets": true, "widgetsDesktop": true, "widgetLook": "island" },
+      "start": { "look": "island" }
+    },
+    "dock": { "style": "pill", "size": "compact", "theme": "same" }
+  },
+  "seker": {
+    "settings": {
+      "appearance": { "layout": "pixel", "pixelTone": "candy" },
+      "features": { "widgets": true, "widgetsDesktop": true, "widgetLook": "color" },
+      "start": { "look": "island" }
+    },
+    "dock": { "style": "islands", "size": "large", "theme": "same" }
+  },
+  "kokpit": {
+    "settings": {
+      "appearance": { "layout": "cockpit", "theme": "okyanus", "surface": "lacivert" },
+      "features": { "widgets": true, "widgetsDesktop": true, "widgetLook": "black" },
+      "start": { "look": "band" }
+    },
+    "dock": { "style": "corners", "size": "large", "theme": "same" }
+  },
+  "saat": {
+    "settings": {
+      "appearance": { "layout": "clock", "theme": "gul", "surface": "siyah" },
+      "features": { "widgets": true, "widgetsDesktop": false, "widgetsEdge": true, "widgetLook": "island" },
+      "start": { "look": "island" }
+    },
+    "dock": { "style": "pill", "size": "large", "theme": "same" }
+  }
+}

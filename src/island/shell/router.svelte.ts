@@ -14,6 +14,7 @@ import { hub, hubOn } from '../../lib/sources.svelte';
 import type { SourceId } from '../../lib/sources';
 import { entryOf, locate, nextGroup, visibleGroups, type Sub } from '../../lib/groups';
 import { bar, barReach, barSource } from '../bar';
+import { listProfiles, useProfile } from '../../profiles/link';
 import { compactTab } from '../../lib/sade';
 import { isTab } from '../../lib/tabs';
 import { barItems, currentItem, nextItem } from '../../lib/tabbar';
@@ -55,7 +56,7 @@ export class Router {
 
   onminiclick = (event: MouseEvent) => {
     const island = this.#s.island;
-    if (island.level !== 1 || island.write || island.search || event.button !== 0) return;
+    if (island.level !== 1 || island.write || island.search || island.profiles || event.button !== 0) return;
     if ((event.target as Element).closest(NO_OPEN) || window.getSelection()?.toString()) return;
     // AI modülü kapalıyken Karşılama Ekranı boşluğu boş bir AI ayrıntısı açmasın.
     if (island.tab === 'ai' && !data.settings.modules.agents) return;
@@ -109,8 +110,8 @@ export class Router {
   // arama sahnesinde çubuk yok, döngü de yok. Grubun girişi tıklamadakiyle aynı (son açılan alt sayfa).
   cycle = (dir: 1 | -1) => {
     const s = this.#s;
-    const { level, tab, write, search } = s.island;
-    if (level === 0 || write || search) return;
+    const { level, tab, write, search, profiles } = s.island;
+    if (level === 0 || write || search || profiles) return;
     const reach = barReach(s.ctx.tabs, s.writeOn);
     if (s.compact) {
       const item = nextItem([...s.sade.bar, 'more'], s.sade.bar.includes(tab) ? tab : 'more', dir);
@@ -348,6 +349,24 @@ export class Router {
     if (error) s.notices.note(`${target.project}: pencere açılamadı`, error);
   }
 
+  /** Profil şeridi. Liste önce gelir: ada açılırken boyu bir kez hesaplanır. Açıkken kısayol seçimi ilerletir. */
+  async #openStrip() {
+    const s = this.#s;
+    if (s.island.profiles) return s.stripNext?.();
+    const now = await listProfiles();
+    if (!now || !s.visible) return;
+    s.strip = now;
+    s.send({ type: 'profiles' });
+  }
+
+  /** Şeritten seçim: önce ada kapanır, görünüm sonra değişir. */
+  pickProfile = (id: number) => {
+    const s = this.#s;
+    const same = id === s.strip?.active;
+    s.send({ type: 'outside' });
+    if (!same) useProfile(id).catch(e => s.notices.note('Profil değişmedi', String(e)));
+  };
+
   shortcut = (action: string, id: string | null) => {
     const s = this.#s;
     if (action === 'toggle') {
@@ -370,6 +389,8 @@ export class Router {
       if (s.ctx.agents.some(a => a.id === id)) this.#openSession(id!);
     } else if (action === 'search') {
       if (s.visible && s.searchOn) s.send({ type: 'search' });
+    } else if (action === 'profiles') {
+      if (s.visible) void this.#openStrip();
     } else if (action === 'dockSearch') {
       // Dock'taki arama tuşu: gizli ada (tam ekran uygulama) da açılır, Rust pencereyi gösterir (island.rs `summon`).
       if (s.searchOn) s.send({ type: 'search' });

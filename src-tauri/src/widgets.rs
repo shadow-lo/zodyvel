@@ -513,6 +513,19 @@ fn drawer_edit(app: &AppHandle, on: bool) {
     let _ = app.emit_to(DRAWER, EDIT_EVENT, on);
 }
 
+/// Masaüstü ya da çekmece düzenleniyor mu.
+pub fn editing() -> bool {
+    desktop_editing() || DRAWER_EDIT.load(Ordering::Acquire)
+}
+
+/// Açık düzenlemeyi bitirir (profil geçişinden önce).
+pub fn end_edit(app: &AppHandle) {
+    desktop_edit(app, false);
+    if DRAWER_EDIT.load(Ordering::Acquire) {
+        drawer_edit(app, false);
+    }
+}
+
 fn is_ours(window: &WebviewWindow) -> bool {
     window.label() == LABEL || window.label() == DRAWER
 }

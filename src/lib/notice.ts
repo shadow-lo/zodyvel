@@ -36,7 +36,7 @@ export interface Notice {
   /** Tuşa basınca çıkan anlık not (ses kapalı, pencere yok): kartta düğmesi olmaz. */
   quick?: boolean;
   /** Windows bildirimi (win-notes.ts): hangi uygulamadan geldiği ve açılacak bildirimin kimliği. */
-  win?: { id: number; app: string; aumid: string; /** Mesaj kartı (messages.ts). */ msg?: MsgApp };
+  win?: { id: number; app: string; aumid: string; /** Mesaj kartı (messages.ts). */ msg?: MsgApp; /** Yazan kişinin fotoğrafı. */ photo?: string | null };
   /** Bir AI oturumundan (İş bitiren kart): proje, kısa bilgi ("14 dk · 3 dosya") ve ne olduğu; kart bunları yazar. */
   ai?: { session: string; project: string; meta: string; said: string };
   /** Küçültülmüş (ya da Rahatsız etme'de bekleyen) onay isteği: hapta "proje bekliyor" ve kalan süre yazar. */

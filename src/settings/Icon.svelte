@@ -4,7 +4,8 @@
     | 'home' | 'palette' | 'island' | 'grid' | 'bell' | 'link' | 'key' | 'power' | 'info'
     | 'ai' | 'music' | 'today' | 'pc' | 'folder' | 'motion' | 'sound' | 'spark' | 'battery' | 'clock'
     | 'plan' | 'chart' | 'search' | 'phone' | 'moon' | 'tray' | 'mail' | 'branch' | 'grip' | 'eyes' | 'drop' | 'sun'
-    | 'timer' | 'note' | 'pin' | 'ring' | 'notch' | 'dock' | 'start' | 'chev' | 'left';
+    | 'timer' | 'note' | 'pin' | 'ring' | 'notch' | 'dock' | 'start' | 'chev' | 'left'
+    | 'profiles' | 'plus' | 'check' | 'more';
 </script>
 
 <script lang="ts">
@@ -32,6 +33,14 @@
     <path d="m9 5 7 7-7 7" />
   {:else if name === 'left'}
     <path d="m15 5-7 7 7 7" />
+  {:else if name === 'profiles'}
+    <rect x="3" y="7" width="13" height="10" rx="2" /><path d="M8 3.5h11a2 2 0 0 1 2 2V14M8 21h5" />
+  {:else if name === 'plus'}
+    <path d="M12 5v14M5 12h14" />
+  {:else if name === 'check'}
+    <path d="m5 12.5 4.5 4.5L19 7" />
+  {:else if name === 'more'}
+    <circle class="f" cx="6" cy="12" r="1.6" /><circle class="f" cx="12" cy="12" r="1.6" /><circle class="f" cx="18" cy="12" r="1.6" />
   {:else if name === 'drop'}
     <path d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z" /><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.5" />
   {:else if name === 'home'}

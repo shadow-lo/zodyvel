@@ -9,12 +9,13 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    GetForegroundWindow, GetMessageW, IsWindow, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, OBJID_WINDOW, PM_NOREMOVE,
+    DispatchMessageW, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    GetForegroundWindow, GetMessageW, GetWindowTextW, IsWindow, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, OBJID_WINDOW, PM_NOREMOVE,
     PM_REMOVE, PeekMessageW, PostThreadMessageW, QS_ALLINPUT, SetForegroundWindow, WINEVENT_OUTOFCONTEXT, WM_QUIT,
 };
 
 use super::Msg;
+use super::names;
 use super::uia::{class_name, known_class, pid_of};
 
 /// Uygulama basıştan en geç 40 ms sonra öne atlıyordu (ölçüm: Dilim 0); kanca bundan uzun durmaz.
@@ -142,16 +143,35 @@ unsafe extern "system" fn on_window(_h: HWINEVENTHOOK, event: u32, hwnd: HWND, o
     });
 }
 
-/// Arama sürerken uygulamanın pencerelerini izler: küçültme, geri açma, gösterme, öne gelme. Yoklama yok.
+/// Discord çalarken başlığını değiştirir. Başlık yalnız bilinen yazıyla karşılaştırılır, saklanmaz ve yazılmaz.
+unsafe extern "system" fn on_title(_h: HWINEVENTHOOK, _e: u32, hwnd: HWND, object: i32, child: i32, _t: u32, _time: u32) {
+    if object != OBJID_WINDOW.0 || child != 0 || !known_class(&class_name(hwnd)) {
+        return;
+    }
+    let mut buf = [0u16; 64];
+    let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
+    if names::is_ringing(&String::from_utf16_lossy(&buf[..len.min(buf.len())])) {
+        let pid = pid_of(hwnd);
+        NOTIFY.with_borrow(|tx| {
+            if let Some(tx) = tx {
+                let _ = tx.send(Msg::Rings(pid));
+            }
+        });
+    }
+}
+
+/// Ayar açıkken uygulamaların pencerelerini izler: küçültme, geri açma, gösterme, başlık (`titles`) ve her uygulamanın
+/// öne gelmesi. Yoklama yok.
 pub struct Watch {
     thread: u32,
     pub pids: Vec<u32>,
+    pub titles: Vec<u32>,
 }
 
 impl Watch {
-    pub fn start(pids: Vec<u32>, tx: Sender<Msg>) -> Option<Self> {
+    pub fn start(pids: Vec<u32>, titles: Vec<u32>, tx: Sender<Msg>) -> Option<Self> {
         let (ready, wait) = mpsc::channel();
-        let list = pids.clone();
+        let (list, named) = (pids.clone(), titles.clone());
         std::thread::Builder::new()
             .name("zodyvel-arama-pencere".into())
             .spawn(move || {
@@ -164,6 +184,9 @@ impl Watch {
                     hooks.push(Hook::new(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, pid, on_window));
                     hooks.push(Hook::new(EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, pid, on_window));
                 }
+                for pid in named {
+                    hooks.push(Hook::new(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, pid, on_title));
+                }
                 let _ = ready.send(unsafe { GetCurrentThreadId() });
                 while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
                     unsafe { DispatchMessageW(&msg) };
@@ -171,7 +194,7 @@ impl Watch {
                 drop(hooks);
             })
             .ok()?;
-        Some(Watch { thread: wait.recv().ok()?, pids })
+        Some(Watch { thread: wait.recv().ok()?, pids, titles })
     }
 }
 
@@ -184,6 +207,34 @@ impl Drop for Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Gizli pencerenin başlığı değişince de haber gelir (tepsideki Discord); başka başlık haber vermez.
+    #[test]
+    fn hidden_window_tells_that_it_rings() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SetWindowTextW, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+        };
+        use windows::core::{HSTRING, w};
+        unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> windows::Win32::Foundation::LRESULT {
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        let (tx, rx) = mpsc::channel();
+        let me = std::process::id();
+        let _watch = Watch::start(vec![me], vec![me], tx).unwrap();
+        let class = WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: w!("Chrome_WidgetWin_1"), ..Default::default() };
+        unsafe {
+            RegisterClassW(&class);
+            let at = WS_OVERLAPPEDWINDOW;
+            let hwnd = CreateWindowExW(Default::default(), class.lpszClassName, w!("Discord"), at, 0, 0, 9, 9, None, None, None, None).unwrap();
+            for (title, rings) in [("Discord | Arkadaşlar", 0), ("Gelen Arama", 1)] {
+                SetWindowTextW(hwnd, &HSTRING::from(title)).unwrap();
+                // Aynı sürecin başlığı pencerenin iletisiyle okunur: kuyruk işlenmeli.
+                pump(Instant::now() + Duration::from_millis(500));
+                assert_eq!(rx.try_iter().filter(|m| matches!(m, Msg::Rings(pid) if *pid == me)).count(), rings, "{title}");
+            }
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
 
     #[test]
     fn gives_back_at_most_twice() {

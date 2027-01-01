@@ -1,6 +1,6 @@
 // Adadaki Discord ve WhatsApp aramaları: Rust'ın (src-tauri/src/calls) gönderdiği biçim.
 export type CallApp = 'discord' | 'whatsapp';
-export type CallOp = 'mic' | 'deaf' | 'leave' | 'open';
+export type CallOp = 'mic' | 'deaf' | 'leave' | 'open' | 'accept' | 'reject';
 /** `calls_action` neden basmadı: arama yok · düğme bulunamadı ya da belirsiz · Windows reddetti · yanıt gelmedi. */
 export type CallError = 'gone' | 'unsure' | 'failed' | 'late';
 
@@ -19,6 +19,23 @@ export interface Call {
   /** Basılabilen düğmeler; `open` hep denenebilir. */
   can: Exclude<CallOp, 'open'>[];
 }
+
+/** Çalan arama. */
+export interface Incoming {
+  app: CallApp;
+  /** Arayan; yalnız WhatsApp verir. */
+  name: string | null;
+  /** Boşsa düğmeler okunamıyor (Discord tepside): yalnız uygulama açılabilir. */
+  can: ('accept' | 'reject')[];
+}
+
+/** Kartlarda yazan sebep. */
+export const FAULT: Record<CallError, string> = {
+  gone: 'Arama bulunamadı, basılmadı.',
+  unsure: 'Düğme bulunamadı, basılmadı.',
+  failed: 'Basılamadı. Uygulamadan dene.',
+  late: 'Uygulama yanıt vermedi.',
+};
 
 const APP_NAME: Record<CallApp, string> = { discord: 'Discord', whatsapp: 'WhatsApp' };
 export const appName = (app: CallApp): string => APP_NAME[app];
@@ -84,6 +101,17 @@ const CARD_PAD = 10;
 const CALL_H = 28 + 9 + 40;
 const NOTE_H = 7 + 16;
 const SPLIT_H = 10 + 1 + 10;
+
+/** Gelen arama kartı (RingCard.svelte): kişi satırı, arası, düğmeler. */
+export const ringHeight = (count: number): number => 2 * CARD_PAD + count * (36 + 10 + 40) + Math.max(0, count - 1) * SPLIT_H;
+
+/** Gelen arama kartının yeri: ana hapın altında ortada; Dock'ta pencerenin sol altında, haplar varsa üstlerinde.
+ *  `over`: o anda görünen hapların ya da bildirim kartının yüksekliği. */
+export function placeRing(count: number, over: number, win: { w: number; h: number }, dock: boolean): Box {
+  const h = ringHeight(count);
+  const gap = over > 0 ? over + CARD_GAP : 0;
+  return dock ? { x: 0, y: win.h - gap - h, w: CARD_W, h } : { x: (win.w - CARD_W) / 2, y: gap, w: CARD_W, h };
+}
 
 /** Yan hap: simge(ler), mikrofon, varsa süre. */
 export function pillWidth(count: number, time: string): number {

@@ -93,6 +93,12 @@ impl Modules {
         self.todos.unwrap_or(self.today)
     }
 
+    /// İş listesi adada kullanılıyor mu: kendi sekmesinde ya da Bugün'ün içinde. Yapılacaklar'ı kapatmak yalnız ayrı
+    /// sekmeyi kaldırır.
+    pub fn todo_list_on(&self) -> bool {
+        self.today || self.todos_on()
+    }
+
     pub fn meters_on(&self) -> bool {
         self.meters.unwrap_or(self.today)
     }
@@ -767,6 +773,8 @@ pub struct Shortcuts {
     pub widgets: String,
     /// Çember menü (özellik kapalıyken kaydedilmez). Ctrl+Alt+Q olmaz: Türkçe Q klavyede AltGr+Q `@` yazar.
     pub ring: String,
+    /// Adada profil şeridi (profiles.rs).
+    pub profiles: String,
 }
 
 impl Default for Shortcuts {
@@ -785,6 +793,7 @@ impl Default for Shortcuts {
             ask: "Ctrl+Alt+A".into(),
             widgets: "Ctrl+Alt+W".into(),
             ring: "Alt+Q".into(),
+            profiles: "Ctrl+Alt+P".into(),
         }
     }
 }
@@ -943,7 +952,7 @@ impl Settings {
         keys
     }
 
-    fn sanitized(mut self) -> Self {
+    pub(crate) fn sanitized(mut self) -> Self {
         self.version = 1;
         if !crate::lang::valid(&self.language) {
             self.language = "tr".into();
@@ -1198,6 +1207,15 @@ impl Settings {
         {
             keys.ring.clear();
         }
+        keys.profiles = shortcuts::normalize(&keys.profiles);
+        if [
+            &keys.toggle, &keys.approve, &keys.deny, &keys.mute, &keys.write, &keys.approval, &keys.terminal, &keys.stop, &keys.search, &keys.tabs, &keys.ask,
+            &keys.widgets, &keys.ring,
+        ]
+        .contains(&&keys.profiles)
+        {
+            keys.profiles.clear();
+        }
         self
     }
 }
@@ -1217,6 +1235,9 @@ pub fn init(app: &AppHandle) -> tauri::Result<Settings> {
         crate::debuglog::line(format!("Sekmeler geçişi kaydedilemedi: {e}"));
     }
     crate::lang::set(&current.language);
+    if let Some(dir) = path.parent() {
+        app.manage(crate::profiles::open(dir, &mut current, |s| save(&path, s)));
+    }
     app.manage(Store { path, current: Mutex::new(current.clone()), write: Mutex::new(()) });
     Ok(current)
 }
@@ -1250,7 +1271,7 @@ fn load(path: &Path) -> Settings {
 }
 
 /// Dosya o an başka bir programca (virüs tarayıcısı, eşitleme) tutuluyorsa bozuk sayılmasın diye kısa süre dener.
-fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
     for _ in 0..4 {
         match fs::read(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(std::time::Duration::from_millis(50)),
@@ -1814,6 +1835,8 @@ mod tests {
         }
         let split = read(r#"{"version":1,"modules":{"today":true,"todos":false}}"#);
         assert!(split.today && !split.todos_on() && split.meters_on());
+        assert!(split.todo_list_on(), "liste Bugün'ün içinde kalır");
+        assert!(!read(r#"{"version":1,"modules":{"today":false,"todos":false}}"#).todo_list_on());
         // Yalnız Bugün kapanınca Yapılacaklar ve Zodymetre yerinde kalır; diske yazılıp geri okununca da.
         let prev = Settings::default().sanitized();
         let next = patched(&prev, &serde_json::json!({ "modules": { "today": false } })).unwrap().sanitized();
@@ -1859,6 +1882,7 @@ mod tests {
             ask: "ctrl+alt+O".into(),
             widgets: "ctrl+alt+o".into(),
             ring: "ALT+ctrl+o".into(),
+            profiles: "ctrl+ALT+o".into(),
         };
         let s = Settings { shortcuts, ..Settings::default() }.sanitized();
         assert_eq!(
@@ -1877,6 +1901,7 @@ mod tests {
                 ask: String::new(),
                 widgets: String::new(),
                 ring: String::new(),
+                profiles: String::new(),
             }
         );
     }

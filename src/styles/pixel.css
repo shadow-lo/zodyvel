@@ -452,7 +452,7 @@
 [data-theme='pixel'] .call-side {
   --call-card: var(--px-sky);
 }
-[data-theme='pixel'] .call-side .card {
+[data-theme='pixel'] .call-side :is(.card, .ring) {
   background:
     radial-gradient(120px 70px at 0 100%, rgb(var(--px-glow) / 0.34), transparent),
     linear-gradient(var(--px-card) 0 0),

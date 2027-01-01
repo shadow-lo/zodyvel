@@ -15,7 +15,7 @@
   import { agentMood, pickLead } from '../../lib/mood';
   import { hhmm, leadMeter, nextEvent, whenLabel } from '../../lib/today';
   import { CARDS, MAX_CARDS, cardGrid, cleanCards, clockText, meterLeft, toggleCard, visibleCards, type CardAvailability, type CardId } from '../../lib/clock-cards';
-  import { metersOn, todosOn, type AgentStatus, type Settings } from '../../lib/types';
+  import { metersOn, todoListOn, type AgentStatus, type Settings } from '../../lib/types';
   import type { Tab } from '../../lib/tabs';
 
   interface Props {
@@ -216,7 +216,7 @@
       <span class="ic">{@render icon('agenda')}</span>
       <span class="tx">
         <b>{next ? next.title : 'Ajanda'}</b>
-        <small>{next ? whenLabel(next, now) : !todosOn(data.settings.modules) ? 'Bugün başka plan yok' : `${ctx.today?.todos.filter(t => !t.done).length ?? 0} yapılacak`}</small>
+        <small>{next ? whenLabel(next, now) : !todoListOn(data.settings.modules) ? 'Bugün başka plan yok' : `${ctx.today?.todos.filter(t => !t.done).length ?? 0} yapılacak`}</small>
       </span>
     {:else if id === 'mail'}
       <span class="ic mailic">{@render icon('mail')}{#if mail && mail.badge > 0}<i class="badge">{mail.badge > 99 ? '99+' : mail.badge}</i>{/if}</span>

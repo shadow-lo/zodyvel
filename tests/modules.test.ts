@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AI_MODULES, MODULE_GROUPS, MODULES, isOn, move, moveTab, noAi, ordered, orderedTabs, setNoAi, setOn } from '../src/lib/modules';
 import { TAB_IDS } from '../src/lib/tabs';
-import { defaultSettings, type Settings } from '../src/lib/types';
+import { defaultSettings, todoListOn, type Settings } from '../src/lib/types';
 
 const fresh = (): Settings => structuredClone(defaultSettings);
 
@@ -79,6 +79,17 @@ describe('modüller', () => {
     expect([isOn(s, 'today'), isOn(s, 'todos'), isOn(s, 'meters')]).toEqual([true, false, true]);
     setOn(s, 'meters', false);
     expect([isOn(s, 'today'), isOn(s, 'todos'), isOn(s, 'meters')]).toEqual([true, false, false]);
+  });
+
+  it('Yapılacaklar kapanınca liste Bugün\'de kalır; ikisi de kapalıyken kalmaz', () => {
+    const s = fresh();
+    setOn(s, 'today', true);
+    setOn(s, 'todos', false);
+    expect([isOn(s, 'todos'), todoListOn(s.modules)]).toEqual([false, true]);
+    setOn(s, 'today', false);
+    expect(todoListOn(s.modules)).toBe(false);
+    setOn(s, 'todos', true);
+    expect(todoListOn(s.modules)).toBe(true);
   });
 
   it('Sabitlenenler adadan kalkar, liste kalır', () => {

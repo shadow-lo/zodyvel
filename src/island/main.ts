@@ -4,8 +4,10 @@ import '../styles/pixel.css';
 import Island from './Island.svelte';
 import { call, on } from '../lib/ipc';
 import { watchLang } from '../lib/i18n/watch';
+import { watchFade } from '../lib/fade';
 
 watchLang();
+watchFade();
 mount(Island, { target: document.getElementById('app')! });
 
 // "Zody'ye sor" köprüsü yalnız özellik açıkken yüklenir: kapalıyken kodu inmez, olay dinlemez.

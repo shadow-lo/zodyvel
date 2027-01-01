@@ -19,6 +19,9 @@ const frames2 = () => new Promise<void>(resolve => requestAnimationFrame(() => r
 export const LEAVE_MS = 200;
 export const LEAVE_LESS_MS = 120;
 
+/** Ekranda çizilen sahne; açılırken adanın durumunu iki kare geriden izler. */
+type Shown = { level: number; tab: Tab; write?: boolean; search?: boolean; profiles?: boolean };
+
 export class Warmup {
   #s: IslandShell;
   // Büyürken yaylı eğri (hafif taşar), küçülürken kısa ve taşmasız. Geçiş tek başına clip-path'tir:
@@ -68,7 +71,7 @@ export class Warmup {
   #sentDock = false;
   // Ada bir üst seviyeye açılırken içerik, büyüme başladıktan iki kare sonra kurulur: bileşenlerin ilk
   // çizimi animasyonun ilk karesini geciktirmez. Kapanırken ve bölüm değişirken hemen güncellenir.
-  shown = $state<{ level: number; tab: Tab; write?: boolean; search?: boolean }>({ level: 0, tab: 'ai' });
+  shown = $state<Shown>({ level: 0, tab: 'ai' });
   #mountFrame = 0;
   // Ada açılışı/kapanışı (18.12.2026: "üstten düşerek, direkt kapanmasın"). Kapalıdan açılınca içerik
   // yukarıdan düşer (dropIn). Kapanırken içerik hemen silinmez: LEAVE_MS boyunca yukarı kalkıp solar (leaving),
@@ -114,7 +117,7 @@ export class Warmup {
       });
     });
     $effect(() => {
-      const next = { level: s.island.level, tab: s.tab, write: s.island.write, search: s.island.search };
+      const next = { level: s.island.level, tab: s.tab, write: s.island.write, search: s.island.search, profiles: s.island.profiles };
       untrack(() => {
         cancelAnimationFrame(this.#mountFrame);
         clearTimeout(this.#leaveTimer);
@@ -130,7 +133,7 @@ export class Warmup {
     });
   }
 
-  #show(next: { level: number; tab: Tab; write?: boolean; search?: boolean }) {
+  #show(next: Shown) {
     const was = this.shown.level;
     this.leaving = false;
     this.dropIn = was === 0 && next.level > 0 && !this.#s.reduce;

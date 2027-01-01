@@ -294,6 +294,7 @@ export const SETTING_PAGES: readonly { id: string; name: string }[] = [
   { id: 'dock', name: 'Dock' },
   { id: 'baslat', name: 'Başlat menüsü' },
   { id: 'cember', name: 'Çember menü' },
+  { id: 'profil', name: 'Profiller' },
   { id: 'gorunum', name: 'Görünüm' },
   { id: 'ai', name: 'Yapay zekâ' },
   { id: 'limit', name: 'Limit ve kullanım' },

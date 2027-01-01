@@ -6,7 +6,7 @@ import { approvalText, readable } from './approval';
 import { percent } from './format';
 import type { Tab } from './tabs';
 import { leadMeter, minutesText, modeLeft, timerLeft } from './today';
-import { todosOn, type AgentSession, type ApprovalRequest, type Battery, type CalEvent, type MeterState, type ModeDef, type ModeRun, type Settings, type ShelfItem, type Todo } from './types';
+import { todoListOn, type AgentSession, type ApprovalRequest, type Battery, type CalEvent, type MeterState, type ModeDef, type ModeRun, type Settings, type ShelfItem, type Todo } from './types';
 
 /** Sıra: önce çubuk, sonra ızgara. */
 export const COMPACT_ORDER = ['ai', 'music', 'mail', 'today', 'zody', 'meters', 'modes', 'shelf', 'github', 'pc', 'apps'] as const satisfies readonly Tab[];
@@ -171,7 +171,7 @@ export function quickSays(m: Pick<Settings['modules'], 'agenda' | 'today' | 'tod
   const focus = '25 dk odaklan';
   return [
     ...(m.agenda ? [{ name: ask, text: ask }] : []),
-    ...(todosOn(m) ? [{ name: 'İş ekle', text: `${'Yapılacak:'} ` }] : []),
+    ...(todoListOn(m) ? [{ name: 'İş ekle', text: `${'Yapılacak:'} ` }] : []),
     ...(m.modes ? [{ name: focus, text: focus }] : []),
   ];
 }

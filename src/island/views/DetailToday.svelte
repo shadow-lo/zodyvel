@@ -12,11 +12,11 @@
   import { data, type IslandContext } from '../../lib/store.svelte';
   import ClockCard from '../parts/ClockCard.svelte';
   import TodoList from '../parts/TodoList.svelte';
-  import { todosOn } from '../../lib/types';
+  import { todoListOn } from '../../lib/types';
 
   let { ctx }: { ctx: IslandContext } = $props();
 
-  const listOn = $derived(todosOn(data.settings.modules));
+  const listOn = $derived(todoListOn(data.settings.modules));
   const agendaOn = $derived(data.settings.modules.agenda);
   const plans = $derived(ctx.today && agendaOn ? plansOn(ctx.today.events, isoDay(new Date())) : []);
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
@@ -108,7 +108,7 @@
                 <span class="t">{time(e.time)}</span><span class="n" title={e.title}>{e.title}</span>
               </li>
             {:else}
-              <li class="rest">Ajanda'dan plan ekleyebilirsin.</li>
+              <li class="rest">Plan yok.</li>
             {/each}
           </ul>
         </section>

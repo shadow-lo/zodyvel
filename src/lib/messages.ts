@@ -10,7 +10,7 @@ import type { WinNote } from './win-notes.svelte';
 export function messageEntry(list: readonly Entry[], n: WinNote, app: MsgApp): Incoming {
   const key = `msg:${app}:${n.title.toLowerCase()}`;
   const last = list.find(e => e.id === key);
-  const toast: Toast = { key, mood: 'idle', title: n.title || n.app, detail: n.body || 'Yeni mesaj', tab: 'pc', win: { id: n.id, app: n.app, aumid: n.aumid, msg: app } };
+  const toast: Toast = { key, mood: 'idle', title: n.title || n.app, detail: n.body || 'Yeni mesaj', tab: 'pc', win: { id: n.id, app: n.app, aumid: n.aumid, msg: app, photo: n.photo ?? null } };
   return { id: key, src: { type: 'toast', toast }, group: `msg:${app}`, folded: last ? last.folded + 1 : 0 };
 }
 

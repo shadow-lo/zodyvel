@@ -61,7 +61,7 @@ interface Reason {
   text: string;
 }
 const NO_TEMP: Record<'cpu' | 'gpu', Partial<Record<NoTemp, Reason>>> = {
-  cpu: { searching: { short: 'aranıyor', text: 'Sıcaklık sensörü aranıyor' }, missing: { text: 'Bilgisayar sıcaklık vermiyor' } },
+  cpu: { searching: { short: 'aranıyor', text: 'Sıcaklık sensörü aranıyor' }, missing: { text: 'Bilgisayar sıcaklık vermiyor' }, lost: { text: "HWiNFO'dan sıcaklık gelmiyor" } },
   gpu: { asleep: { short: 'uyuyor', text: 'Kart uyurken sıcaklık okunmaz' }, missing: { text: 'Kart sıcaklık vermiyor' } },
 };
 

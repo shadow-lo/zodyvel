@@ -952,6 +952,8 @@
   <button class="btn" data-k="power" title="Güç" aria-label="Güç" onclick={e => flyout(e, 'power')}>
     <Px name="power" size={large ? 22 : 18}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8M7.2 6.6a7 7 0 1 0 9.6 0" /></svg></Px>
   </button>
+  <!-- Masaüstünü göster: parçanın en sağ ucunda ince alan; yeniden basınca pencereler geri gelir. -->
+  <button class="desk" data-k="desk" title="Masaüstünü göster" aria-label="Masaüstünü göster" onclick={() => void call('dock_show_desktop')}></button>
 {/snippet}
 
 <!-- Karolarla sistem arasındaki ayraç (Köşeler'de ikisi ayrı parçada). -->
@@ -1421,6 +1423,46 @@
     margin: 0 4px;
     background: var(--dock-line);
   }
+  /* Masaüstünü göster: ince çizgi; basma alanı parçanın sağ kenarına kadar uzanır (çubukta ekranın kenarı). */
+  .desk {
+    position: relative;
+    flex: none;
+    align-self: stretch;
+    width: 14px;
+    margin-right: calc(-1 * var(--pad));
+  }
+  .desk::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 4px;
+    width: 3px;
+    height: 20px;
+    margin-top: -10px;
+    border-radius: 2px;
+    background: var(--text-3);
+    opacity: 0.55;
+    transition:
+      opacity 140ms ease,
+      transform 140ms var(--ease);
+  }
+  .large .desk {
+    width: 17px;
+  }
+  .desk:hover::before {
+    opacity: 1;
+    transform: scaleY(1.5);
+  }
+  .desk:active::before {
+    transform: scaleY(1.2);
+  }
+  .desk:focus-visible {
+    outline: none;
+  }
+  .desk:focus-visible::before {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .clock {
     height: var(--b);
     padding: 0 9px;
@@ -1531,7 +1573,8 @@
   @media (prefers-reduced-motion: reduce) {
     .dk,
     .dk.away,
-    .dk :is(svg, img, b, .face, .run, .app) {
+    .dk :is(svg, img, b, .face, .run, .app),
+    .desk::before {
       transition: none;
     }
     .app.flash::before {

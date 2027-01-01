@@ -2,8 +2,8 @@
 // ve yerini değiştirmez; yalnız tıklanabilir alana eklenir (warm.svelte.ts). Çizimi parts/CallPill.svelte'dedir.
 import { untrack } from 'svelte';
 import { call, inTauri } from '../../lib/ipc';
-import { callFault, liveCalls } from '../../lib/calls.svelte';
-import { callTime, cardHeight, micOf, oldest, pillWidth, place, union, type Box, type Call } from '../../lib/calls';
+import { callFault, liveCalls, ringingCalls } from '../../lib/calls.svelte';
+import { PILL_H, callTime, cardHeight, micOf, oldest, pillWidth, place, placeRing, union, type Box, type Call } from '../../lib/calls';
 import { seconds, tickSeconds } from '../../lib/seconds.svelte';
 import { data } from '../../lib/store.svelte';
 import { WINDOW } from '../levels';
@@ -20,8 +20,11 @@ export const hasNote = (c: Call): boolean => callFault(c.app) !== null || !c.sur
 export class CallsState {
   #s: IslandShell;
   list = $derived(liveCalls());
+  /** Çalan aramalar: kartı ana hapın altında durur, yan hapın kartının yerine geçer. */
+  ringing = $derived(ringingCalls());
   /** Yalnız kapalı adada; karşılama, uyanış ve kış sahnelerinde çizilmez. */
-  on = $derived.by(() => this.list.length > 0 && this.#s.island.level === 0 && !this.#s.warm.leaving && !this.#s.tour && !this.#s.greetSize && this.#s.visible);
+  #free = $derived.by(() => this.#s.island.level === 0 && !this.#s.warm.leaving && !this.#s.tour && !this.#s.greetSize && this.#s.visible);
+  on = $derived(this.list.length > 0 && this.#free);
   mic = $derived(micOf(this.list));
   since = $derived(oldest(this.list));
   time = $derived(callTime(this.since, seconds.now));
@@ -32,8 +35,11 @@ export class CallsState {
   /** Ana hapın genişliği: mikrofon kartı adayı büyütse de hap yerinden oynamaz. */
   #main = $derived.by(() => (this.#s.stage.on ? this.#s.stage.size.w : (this.#s.notch.base?.w ?? this.#s.size.w)));
   at = $derived.by(() => (this.on ? place(this.#main, this.#pillW, this.#cardH, WINDOW, this.#s.dock) : null));
+  /** Ana hapın ya da bildirim kartının yüksekliği; yalnız kart çizilirken sorulur. */
+  #over = $derived.by(() => Math.max(this.at ? PILL_H : 0, this.#s.stage.on ? this.#s.stage.size.h : (this.#s.notch.size?.h ?? this.#s.size.h)));
+  ring = $derived.by<Box | null>(() => (this.ringing.length && this.#free ? placeRing(this.ringing.length, this.#over, WINDOW, this.#s.dock) : null));
   /** Tıklanabilir alana eklenen kutu. */
-  area = $derived.by<Box | null>(() => (this.at ? union([this.at.pill, this.at.card]) : null));
+  area = $derived.by<Box | null>(() => (this.at || this.ring ? union([this.at?.pill ?? null, this.at?.card ?? null, this.ring]) : null));
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(s: IslandShell) {
@@ -43,7 +49,7 @@ export class CallsState {
       if (this.on && this.list.some(c => c.since !== null)) return tickSeconds();
     });
     $effect(() => {
-      if (!this.on) untrack(() => this.#set(false));
+      if (!this.on || this.ringing.length) untrack(() => this.#set(false));
     });
     $effect(() => {
       if (!this.open || !inTauri) return;
@@ -64,7 +70,7 @@ export class CallsState {
   /** Fare hapın ya da kartın üstüne geldi, çıktı. */
   hover = (inside: boolean) => {
     clearTimeout(this.#timer);
-    if (inside === this.open) return;
+    if (inside === this.open || (inside && this.ringing.length)) return;
     this.#timer = setTimeout(() => (this.open = inside), inside ? data.settings.island.hoverDelayMs : CLOSE_MS);
   };
 }

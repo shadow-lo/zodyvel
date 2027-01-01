@@ -92,7 +92,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type Area = { x: number; w: number; h: number };
+type Area = { x: number; y: number; w: number; h: number };
 const CALL = { app: 'discord', name: null, people: null, since: null as number | null, mic: 'on', deaf: false, sure: true, can: ['mic', 'deaf', 'leave'] };
 /** Bildirilen son alan; geçiş varsa sonunda kalan. */
 const area = () => {
@@ -170,6 +170,48 @@ describe('yan hap', () => {
     expect(s.privacy).toBeNull();
     emit('privacy://changed', [{ app: 'Zoom', kind: 'mic', since: null }]);
     expect(s.privacy).toBe('mic');
+  });
+});
+
+describe('gelen arama', () => {
+  const RING = { app: 'whatsapp', name: 'Deniz', can: ['accept', 'reject'] };
+
+  it('kart ana hapın altında ortada çıkar, alan onu kapsar, arama kesilince gider', async () => {
+    await start();
+    const size = { ...s.size };
+    emit('calls://ringing', [RING]);
+    const ring = s.calls.ring!;
+    expect([ring.x + ring.w / 2, ring.y >= s.notch.size!.h, s.size]).toEqual([370, true, size]);
+    expect(area().y + area().h).toBe(ring.y + ring.h);
+    expect(area().x).toBeLessThanOrEqual(ring.x);
+    emit('calls://ringing', []);
+    await wait(700);
+    expect([s.calls.ring, area().h]).toEqual([null, size.h]);
+  });
+
+  it("gizli adada ve Dock'ta da çıkar, süren aramanın hapı kalır ama kartı açılmaz", async () => {
+    await start({ live: false });
+    emit('calls://ringing', [RING]);
+    expect(s.calls.ring).not.toBeNull();
+    stop();
+    await start({ dock: true, calls: [CALL] });
+    emit('calls://ringing', [RING]);
+    const ring = s.calls.ring!;
+    expect([ring.x, ring.y + ring.h]).toEqual([0, s.calls.at!.pill.y - 6]);
+    s.calls.hover(true);
+    await wait(500);
+    expect(s.calls.open).toBe(false);
+  });
+
+  it('cevap bir kez gider; olmazsa sebep yazar', async () => {
+    await start();
+    emit('calls://ringing', [RING]);
+    bus.replies.calls_action = () => {
+      throw 'unsure';
+    };
+    await Promise.all([pressCall('whatsapp', 'accept'), pressCall('whatsapp', 'accept')]);
+    expect(bus.calls.filter(([cmd]) => cmd === 'calls_action')).toEqual([['calls_action', { app: 'whatsapp', op: 'accept' }]]);
+    expect(callFault('whatsapp')).toBe('unsure');
   });
 });
 

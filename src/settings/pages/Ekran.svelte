@@ -1,6 +1,6 @@
 <script lang="ts">
   // Ekranım: ekranın durağan resmi. Parçaya tıklayınca ayar sayfası açılır. Resim ölçüm yapmaz; yalnız açık/kapalı ve
-  // kenar bilgisini okur. Altta sık kullanılan dört ayar (asılları kendi sayfalarında).
+  // kenar bilgisini okur. Altta sık kullanılan ayarlar (asılları kendi sayfalarında).
   import { onMount, type Snippet } from 'svelte';
   import { call, on } from '../../lib/ipc';
   import { noAi, setNoAi } from '../../lib/modules';
@@ -9,6 +9,7 @@
   import Zody from '../../mascot/Zody.svelte';
   import Icon from '../Icon.svelte';
   import { pageOf, type Page } from '../pages';
+  import { here } from '../profiles.svelte';
   import { go, setAutostart, ui, update } from '../state.svelte';
   import Group from '../ui/Group.svelte';
   import Row from '../ui/Row.svelte';
@@ -50,6 +51,7 @@
 </div>
 
 <Group title="Sık kullanılanlar">
+  {#if here()}<Row id="profil.profillerim" title="Profil" text={here()!.name} to="profil" />{/if}
   <Row id="gorunum.tema" text={layoutById(data.settings.appearance.layout).name} to="gorunum" />
   <Row id="bildirim.sesler" checked={data.settings.island.sound} onchange={v => update(s => (s.island.sound = v))} />
   <Row id="ai.yapay-zeka-kullan" checked={!noAi(data.settings)} onchange={v => update(s => setNoAi(s, !v))} />

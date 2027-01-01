@@ -17,6 +17,8 @@
     request?: ApprovalRequest | null;
     /** Windows bildiriminde uygulamanın simgesi (data: adresi). */
     icon?: string | null;
+    /** Mesajı yazanın fotoğrafı; uygulamanın simgesi köşesine iner. */
+    photo?: string | null;
     onopen: () => void;
     /** Onayla/Reddet; hata metni döner (iletilemediyse kart kalır). */
     onanswer: (id: string, decision: 'allow' | 'deny') => Promise<string | null>;
@@ -27,10 +29,13 @@
     writing?: boolean;
     onwrite: () => void;
   }
-  let { notice, request = null, icon = null, onopen, onanswer, onpick, canWrite = false, writing = false, onwrite }: Props = $props();
+  let { notice, request = null, icon = null, photo = null, onopen, onanswer, onpick, canWrite = false, writing = false, onwrite }: Props = $props();
 
   let code = $state<HTMLElement>();
   let fits = $state(true);
+  /** Açılamayan fotoğraf: simge gösterilir. */
+  let broken = $state<string | null>(null);
+  const face = $derived(photo !== broken ? photo : null);
   let busy = $state(false);
   let failed = $state<string | null>(null);
   const view = $derived(cardView(notice, request, fits, canWrite));
@@ -72,7 +77,10 @@
 <div class="card-in">
   <button class="hit" onclick={() => act({ act: 'open' })} aria-label={view.say}></button>
   <span class="zo">
-    {#if icon}<img src={icon} alt="" />{:else}<Crew {who} mood={notice.mood} size={46} alive />{/if}
+    {#if face}
+      <img class="face" src={face} alt="" draggable="false" onerror={() => (broken = face)} />
+      {#if icon}<img class="from" src={icon} alt="" />{/if}
+    {:else if icon}<img src={icon} alt="" />{:else}<Crew {who} mood={notice.mood} size={46} alive />{/if}
   </span>
   <span class="tx">
     <span class="fr"><b>{view.who}</b><span class="cx">{ctx}</span></span>
@@ -130,6 +138,25 @@
     height: 38px;
     border-radius: 10px;
     object-fit: contain;
+  }
+  .zo .face {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .zo .from {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    background: var(--island);
+    box-shadow: 0 0 0 2px var(--island);
+  }
+  :global([data-theme='pixel']) .zo :is(.face, .from) {
+    border-radius: 0;
   }
   .tx {
     flex: 1;

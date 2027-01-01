@@ -1,17 +1,21 @@
 //! Sistem tepsisi: ayarlar, adayı gizle/göster, sesler, Windows ile başlat, Windows görev çubuğunu geri getir ve çıkış.
 
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
 use crate::lang::tr;
 use crate::autostart::{self, Autostart};
-use crate::{island, settings, sound, sources};
+use crate::{debuglog, island, profiles, settings, sound, sources};
 
 /// Ayarlar penceresinden yapılan değişikliğin menüdeki işarete yansıması için.
 struct AutostartItem(CheckMenuItem<Wry>);
 struct SoundItem(CheckMenuItem<Wry>);
 struct SourcesItem(CheckMenuItem<Wry>);
+/// Görünüm profilleri (profiles.rs); öğeler her değişiklikte yeniden kurulur.
+struct ProfilesItem(Submenu<Wry>);
+/// Profil öğesinin kimliği: bu ön ek ve profilin numarası.
+const PROFILE: &str = "profile-";
 /// İşareti olmayan öğeler: ayarlar, adayı gizle/göster, görev çubuğu, çıkış (dil değişince yazıları yenilenir).
 struct PlainItems([MenuItem<Wry>; 4]);
 
@@ -32,10 +36,13 @@ pub fn init(app: &AppHandle, sound_on: bool) -> tauri::Result<()> {
     let taskbar = MenuItem::with_id(app, "taskbar", tr("Windows görev çubuğunu geri getir"), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", tr("Çıkış"), true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &toggle, &sound, &pause, &login, &taskbar, &separator, &quit])?;
+    let looks = Submenu::with_id(app, "profiles", tr("Profil"), true)?;
+    fill_profiles(app, &looks)?;
+    let menu = Menu::with_items(app, &[&open, &toggle, &looks, &sound, &pause, &login, &taskbar, &separator, &quit])?;
     app.manage(AutostartItem(login));
     app.manage(SoundItem(sound));
     app.manage(SourcesItem(pause));
+    app.manage(ProfilesItem(looks));
     app.manage(PlainItems([open, toggle.clone(), taskbar, quit]));
 
     let mut builder = TrayIconBuilder::with_id("zodyvel").tooltip("Zodyvel").menu(&menu).show_menu_on_left_click(false);
@@ -62,7 +69,16 @@ pub fn init(app: &AppHandle, sound_on: bool) -> tauri::Result<()> {
             }
             "taskbar" => crate::dock::restore_now(app),
             "quit" => app.exit(0),
-            _ => {}
+            id => {
+                if let Some(id) = id.strip_prefix(PROFILE).and_then(|id| id.parse().ok()) {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = profiles::switch_to(&app, id) {
+                            debuglog::line(format!("profil: tepsiden geçilemedi: {e}"));
+                        }
+                    });
+                }
+            }
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
@@ -71,6 +87,27 @@ pub fn init(app: &AppHandle, sound_on: bool) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// Menü öğelerine ana iş parçacığında dokunulur.
+fn fill_profiles(app: &AppHandle, menu: &Submenu<Wry>) -> tauri::Result<()> {
+    while menu.remove_at(0)?.is_some() {}
+    let (active, list) = profiles::names(app);
+    for (id, name) in &list {
+        // "&" Windows menüsünde kısayol harfi sayılır.
+        menu.append(&CheckMenuItem::with_id(app, format!("{PROFILE}{id}"), name.replace('&', "&&"), true, *id == active, None::<&str>)?)?;
+    }
+    menu.set_enabled(list.len() > 1)
+}
+
+/// Profil eklendi, silindi, adı ya da seçimi değişti.
+pub fn sync_profiles(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(item) = handle.try_state::<ProfilesItem>() {
+            let _ = fill_profiles(&handle, &item.0);
+        }
+    });
 }
 
 /// Dil değişti: menünün yazıları yeniden yazılır (ana iş parçacığında, beklemeden).
@@ -91,6 +128,9 @@ pub fn sync_lang(app: &AppHandle) {
         }
         if let Some(item) = handle.try_state::<SourcesItem>() {
             let _ = item.0.set_text(tr("Kaynakları duraklat"));
+        }
+        if let Some(item) = handle.try_state::<ProfilesItem>() {
+            let _ = item.0.set_text(tr("Profil"));
         }
     });
 }

@@ -228,6 +228,7 @@
  "Zodyvel",
  "Zodyvel{0}",
  "[data-group=\"{0}\"] [data-id]",
+ "[data-more], .menu",
  "\\\\.\\DISPLAY1",
  "\\\\.\\DISPLAY2",
  "__TAURI_INTERNALS__",
